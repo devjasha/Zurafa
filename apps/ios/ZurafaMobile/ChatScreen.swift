@@ -281,8 +281,6 @@ struct PhoneComposer<Menus: View>: View {
         nonmutating set { if let images { images.wrappedValue = newValue } else { own = newValue } }
     }
     @State private var sent = 0
-    @State private var commands = false
-    @Environment(\.workspaceCommands) private var workspace
     @AppStorage(QuickActions.key) private var quickRaw = ""
 
     private var suggestions: [Suggestion] {
@@ -391,17 +389,12 @@ extension PhoneComposer {
                 .frame(width: 34, height: 34)
                 .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
         } primaryAction: {
-            commands = true
+            // The pane screen around the chat shows the palette.
+            NotificationCenter.default.post(name: .openCommandPalette, object: nil)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Commands")
         .accessibilityHint("Hold for quick actions")
-        .onReceive(NotificationCenter.default.publisher(for: .openCommandPalette)) { _ in commands = true }
-        .sheet(isPresented: $commands) {
-            CommandPalette(keys: ([ControlKey(title: "Escape", symbol: "escape", byte: 0x1b)] + ControlKey.all).map { k in
-                PaletteCommand(title: k.title, symbol: k.symbol) { keys(k.byte) }
-            }, workspace: workspace)
-        }
     }
 
     /// Sends the picks as @-mentions ahead of the text, as the Mac does.

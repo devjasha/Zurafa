@@ -41,13 +41,19 @@ struct TerminalScreen: View {
     @State private var goDirectory = false
     @State private var directory = ""
     @State private var confirmDelete = false
+    @State private var palette = false
+    /// How far the title is pulled down; past 28 pt it opens the palette.
+    @State private var pull: CGFloat = 0
+    /// The palette's Photo Library and Files pickers; what they pick is pasted as paths.
+    @State private var photos = false
+    @State private var files = false
     /// The overview of every workspace, in place of the back button; `leaving` goes back to the list once it closes.
     @State private var overview = false
     @State private var leaving = false
     /// The chat composer's height; the pane bar stops above it.
     @State private var composerHeight: CGFloat = 0
-    /// The pane bar's column: 40 pt wide, 4 pt from the edge.
-    static let barWidth: CGFloat = 44
+    /// The pane bar's column: 32 pt wide, 4 pt from the edge.
+    static let barWidth: CGFloat = 36
     static let barLeftKey = "paneBarLeft"
     /// The pane bar runs down the left edge instead of the right.
     @AppStorage(barLeftKey) private var barLeft = false
@@ -56,8 +62,10 @@ struct TerminalScreen: View {
     private var chat: Bool { block?.hasChat == true && chats != flipped.contains(id) }
     private var view: PhoneTerminal { Terminals.shared.view(for: id) }
 
-    /// `fish ~/src/app`, like the Mac's tab title.
+    /// `fish ~/src/app`, like the Mac's tab title; for an agent, its session's name, which the agent puts
+    /// in the terminal title (without Claude's ✳ or spinner).
     private var title: String {
+        if let block, block.hasChat, let name = block.title?.trimmingPrefix(/[^\p{L}\p{N}]+/), !name.isEmpty { return String(name) }
         guard let process = block?.foreground else { return block?.title ?? "Terminal" }
         let home = process.cwd.replacing(/^\/(Users|home)\/[^\/]+/, with: "~", maxReplacements: 1)
         return "\(process.name) \(home)"
@@ -65,18 +73,62 @@ struct TerminalScreen: View {
 
     var body: some View {
         dialogs(screen)
-            // A swipe down from the top-right corner opens the palette; Control Center takes a second swipe here.
-            .defersSystemGestures(on: .top)
-            .overlay(alignment: .topTrailing) {
-                Color.clear
-                    .frame(width: 140, height: 50)
-                    .contentShape(Rectangle())
-                    .gesture(DragGesture(minimumDistance: 10).onEnded { drag in
-                        if drag.translation.height > 30 { NotificationCenter.default.post(name: .openCommandPalette, object: nil) }
-                    })
-                    .ignoresSafeArea(edges: .top)
-                    .accessibilityHidden(true) // the ⌘ button does the same
+            .onReceive(NotificationCenter.default.publisher(for: .openCommandPalette)) { _ in openPalette() }
+            // Rex's palette is a panel of its own over the screen: no sheet sliding up, its own animation instead.
+            .fullScreenCover(isPresented: $palette) {
+                CommandPalette(commands: workspaceCommands + keyCommands) {
+                    var t = Transaction()
+                    t.disablesAnimations = true
+                    withTransaction(t) { palette = false }
+                }
+                .presentationBackground(.clear)
+                .environment(\.colorScheme, mac.appearance == nil ? .dark : scheme)
             }
+            .attachments(photos: $photos, files: $files) { view.pasteText($0.map(\.path).joined(separator: " ") + " ") }
+    }
+
+    private func openPalette() {
+        var t = Transaction()
+        t.disablesAnimations = true
+        withTransaction(t) { palette = true }
+    }
+
+    /// The palette's Keys: what the key bar's ⌘ list held, for the pane in view.
+    private var keyCommands: [PaletteCommand] {
+        [
+            PaletteCommand(title: "Paste", symbol: "doc.on.clipboard") { view.paste(nil) },
+            PaletteCommand(title: "Photo Library", symbol: "photo.on.rectangle") { photos = true },
+            PaletteCommand(title: "Files", symbol: "folder") { files = true },
+            PaletteCommand(title: "Escape", symbol: "escape") { view.send([0x1b]) },
+        ] + ControlKey.all.map { k in PaletteCommand(title: k.title, symbol: k.symbol) { view.send([k.byte]) } } + [
+            PaletteCommand(title: "Up", symbol: "arrow.up") { view.sendKeyUp() },
+            PaletteCommand(title: "Down", symbol: "arrow.down") { view.sendKeyDown() },
+            PaletteCommand(title: "Left", symbol: "arrow.left") { view.sendKeyLeft() },
+            PaletteCommand(title: "Right", symbol: "arrow.right") { view.sendKeyRight() },
+        ]
+    }
+
+    /// Pull the title down, as in Rex: past the mark it turns into a blue ⌘, and letting go opens the palette.
+    private var pullHeader: some View {
+        let armed = pull > 28
+        return ZStack {
+            header.opacity(armed ? 0 : 1)
+            if armed {
+                Capsule().fill(Color.accentColor).frame(width: 104, height: 38)
+                    .overlay(Image(systemName: "command").font(.title2.weight(.semibold)).foregroundStyle(.black.opacity(0.75)))
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+            }
+        }
+        .animation(.snappy(duration: 0.2), value: armed)
+        .sensoryFeedback(.impact(weight: .light), trigger: armed) { _, now in now }
+        .contentShape(Rectangle())
+        .simultaneousGesture(DragGesture(minimumDistance: 6)
+            .onChanged { pull = $0.translation.height }
+            .onEnded { _ in
+                if pull > 28 { openPalette() }
+                pull = 0
+            })
+        .accessibilityAction(named: "Command Palette", openPalette)
     }
 
     /// The palette's Rename, Go to Directory and Delete Workspace prompts; apart from `screen`, which is long enough for the type checker.
@@ -128,7 +180,7 @@ struct TerminalScreen: View {
                 panes.glassGroup().padding(barLeft ? .leading : .trailing, 4).padding(.bottom, chat ? composerHeight : 0)
             }
             .safeAreaInset(edge: .bottom) {
-                if !chat { KeyBar(view: view).glassGroup().padding(.bottom, 8) }
+                if !chat { KeyBar(view: view).padding(.bottom, 8) }
             }
             // Opposite the pane bar, so it never covers the bar's top panes.
             .overlay(alignment: barLeft ? .topTrailing : .topLeading) {
@@ -162,7 +214,7 @@ struct TerminalScreen: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Workspaces", systemImage: "sidebar.left") { overview = true }
                 }
-                ToolbarItem(placement: .principal) { header }
+                ToolbarItem(placement: .principal) { pullHeader }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu("More", systemImage: "ellipsis") {
                         Button("New Chat", systemImage: "bubble.left.and.text.bubble.right") { newChat = true }
@@ -179,7 +231,6 @@ struct TerminalScreen: View {
             }
             // Without a theme from the Mac the terminal stays dark, so its chrome does too.
             .environment(\.colorScheme, mac.appearance == nil ? .dark : scheme)
-            .environment(\.workspaceCommands, workspaceCommands)
             .sheet(isPresented: $overview, onDismiss: { if leaving { dismiss() } }) {
                 NavigationStack {
                     SessionsList(current: id, pick: { id = $0; overview = false }, open: { id = $0; overview = false }) { gone in
@@ -217,7 +268,7 @@ struct TerminalScreen: View {
                 .onChange(of: id) { _, pane in withAnimation(.snappy) { proxy.scrollTo(pane) } }
             }
         }
-        .frame(width: 40)
+        .frame(width: 32)
     }
 
     private var paneRow: some View {
@@ -228,9 +279,9 @@ struct TerminalScreen: View {
                     let block = session?.blocks[pane]
                     Button { withAnimation(.snappy) { id = pane } } label: {
                         ProgramGlyph(program: block?.program(remote: session?.remote) ?? .shell)
-                            .frame(width: 18, height: 18)
+                            .frame(width: 15, height: 15)
                             .opacity(block?.running == false ? 0.4 : 1) // exited
-                            .frame(width: 36, height: 44)
+                            .frame(width: 28, height: 36)
                             .background {
                                 if pane == id {
                                     Capsule().fill(Color.primary.opacity(0.14)).matchedGeometryEffect(id: "current", in: paneBar)
@@ -253,7 +304,7 @@ struct TerminalScreen: View {
                     .sequenced(before: DragGesture(minimumDistance: 0))
                     .onChanged { value in
                         guard case .second(true, let drag?) = value else { return }
-                        let slot = Int(((drag.location.y - 2) / 46).rounded(.down)) // 44 pt chips, 2 pt apart, 2 pt inset
+                        let slot = Int(((drag.location.y - 2) / 38).rounded(.down)) // 36 pt chips, 2 pt apart, 2 pt inset
                         let pane = ids[min(max(slot, 0), ids.count - 1)]
                         if pane != id { withAnimation(.snappy) { id = pane } }
                     }
@@ -261,12 +312,12 @@ struct TerminalScreen: View {
             .sensoryFeedback(.selection, trigger: id)
             Button("New Pane", systemImage: "plus", action: newPane)
                 .labelStyle(.iconOnly)
-                .frame(width: 40, height: 40)
+                .frame(width: 32, height: 32)
                 .foregroundStyle(.primary)
                 .glass(in: Capsule())
             HermesButton()
                 .labelStyle(.iconOnly)
-                .frame(width: 40, height: 40)
+                .frame(width: 32, height: 32)
                 .foregroundStyle(.primary)
                 .glass(in: Capsule())
         }
@@ -328,7 +379,9 @@ struct TerminalScreen: View {
         let floating = (window.floating ?? []).contains { $0.blockID == id }
         let sessions = mac.sessions
         func item(_ title: String, _ symbol: String, _ section: String, _ detail: String? = nil, _ run: @escaping () -> Void) -> PaletteCommand {
-            PaletteCommand(title: title, symbol: symbol, detail: detail, section: section, run: run)
+            // A chevron, as Rex's, on the ones that ask for more: a name, a folder, a session.
+            PaletteCommand(title: title, symbol: symbol, detail: detail, section: section,
+                           opens: title.hasSuffix("…") || title.hasPrefix("Rename") || title == "Change Session", run: run)
         }
         func act(_ work: @escaping () async throws -> Void) {
             Task { do { try await work() } catch { self.error = error.localizedDescription } }
@@ -544,59 +597,90 @@ struct PaletteCommand: Identifiable {
     var detail: String? = nil
     /// The Mac palette's sections: Workspaces, Commands, Pane; the phone's own keys go under Keys.
     var section = "Keys"
+    /// Leads to another step (a prompt, a picker): a chevron at the end, as Rex's.
+    var opens = false
     let run: () -> Void
     /// Not the title: two workspaces can share a name.
     let id = UUID()
 }
 
-extension EnvironmentValues {
-    /// The pane screen's workspace commands, for the ⌘ buttons under it.
-    @Entry var workspaceCommands: [PaletteCommand] = []
-}
-
-/// Both ⌘ buttons' tap, as the Mac's ⌘⇧P palette: type to filter, tap to run and close.
+/// The ⌘ palette, as Rex's: a panel from the top with the search field focused. Tap a row, or Return
+/// for the highlighted first match; tap outside or ✕ to close.
 struct CommandPalette: View {
-    let keys: [PaletteCommand]
-    let workspace: [PaletteCommand]
-    @Environment(\.dismiss) private var dismiss
+    let commands: [PaletteCommand]
+    let close: () -> Void
     @State private var query = ""
-    /// Run once the sheet has closed, so a picker it opens can present.
-    @State private var pending: (() -> Void)?
+    @State private var shownIn = false
+    @FocusState private var searching: Bool
 
-    var body: some View {
-        NavigationStack {
-            List {
-                // Sections in the Mac palette's order, then the phone's keys.
-                let all = workspace + keys
-                ForEach(all.map(\.section).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }, id: \.self) { title in
-                    section(title, all.filter { $0.section == title })
-                }
-            }
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search Commands")
-            .navigationTitle("Commands")
-            .navigationBarTitleDisplayMode(.inline)
-        }
-        .presentationDetents([.medium, .large])
-        .onDisappear { pending?(); pending = nil }
+    private var shown: [PaletteCommand] {
+        query.isEmpty ? commands : commands.filter { $0.title.localizedStandardContains(query) || $0.detail?.localizedStandardContains(query) == true }
     }
 
-    @ViewBuilder private func section(_ title: String, _ commands: [PaletteCommand]) -> some View {
-        let shown = query.isEmpty ? commands : commands.filter { $0.title.localizedStandardContains(query) || $0.detail?.localizedStandardContains(query) == true }
-        if !shown.isEmpty {
-            Section(title) {
-                ForEach(shown) { c in
-                    Button { pending = c.run; dismiss() } label: {
-                        Label {
-                            HStack {
-                                Text(c.title).lineLimit(1)
-                                Spacer()
-                                if let detail = c.detail { Text(detail).foregroundStyle(.secondary).lineLimit(1) }
-                            }
-                        } icon: { Image(systemName: c.symbol) }
+    var body: some View {
+        ZStack(alignment: .top) {
+            Color.black.opacity(shownIn ? 0.35 : 0).ignoresSafeArea().onTapGesture { dismiss() }
+            VStack(spacing: 10) {
+                HStack(spacing: 8) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                        TextField("Search commands, sessions, tabs…", text: $query)
+                            .focused($searching)
+                            .submitLabel(.go)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .onSubmit { if let first = shown.first { dismiss(then: first.run) } }
                     }
-                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 14)
+                    .frame(height: 40)
+                    .background(Color.primary.opacity(0.08), in: Capsule())
+                    Button("Close", systemImage: "xmark") { dismiss() }
+                        .labelStyle(.iconOnly)
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 40, height: 40)
+                        .background(Color.primary.opacity(0.08), in: Circle())
                 }
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(Array(shown.enumerated()), id: \.element.id) { i, c in
+                            Button { dismiss(then: c.run) } label: {
+                                HStack(spacing: 8) {
+                                    Text(c.title).lineLimit(1)
+                                    Spacer(minLength: 8)
+                                    if let detail = c.detail { Text(detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
+                                    if c.opens { Image(systemName: "chevron.right").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary) }
+                                }
+                                .padding(.horizontal, 16)
+                                .frame(height: 38)
+                                .background(i == 0 ? Color.accentColor.opacity(0.22) : .clear, in: Capsule())
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .scrollIndicators(.hidden)
             }
+            .padding(10)
+            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+            .padding(.horizontal, 8)
+            .padding(.bottom, 8)
+            .offset(y: shownIn ? 0 : -30)
+            .opacity(shownIn ? 1 : 0)
+        }
+        .onAppear {
+            searching = true
+            withAnimation(.snappy(duration: 0.25)) { shownIn = true }
+        }
+    }
+
+    /// Fades out, closes, then runs: a prompt or picker the command opens needs the palette gone first.
+    private func dismiss(then run: (() -> Void)? = nil) {
+        searching = false
+        withAnimation(.snappy(duration: 0.18)) { shownIn = false } completion: {
+            close()
+            run?()
         }
     }
 }
@@ -607,30 +691,27 @@ struct KeyBar: View {
     @State private var alt = false
     @State private var shift = false
     @State private var keyboardUp = false
-    @State private var photos = false
-    @State private var files = false
-    @State private var commands = false
     /// The arrow pad's thumb offset while it is held.
     @State private var knob: CGSize?
-    @Environment(\.workspaceCommands) private var workspace
     @AppStorage(QuickActions.key) private var quickRaw = ""
 
     var body: some View {
         HStack(spacing: 10) {
-            HStack(spacing: 0) {
-                Button(keyboardUp ? "Hide Keyboard" : "Show Keyboard", systemImage: keyboardUp ? "keyboard.chevron.compact.down" : "keyboard") {
-                    _ = keyboardUp ? view.resignFirstResponder() : view.becomeFirstResponder()
+            // As Rex: commands on the left, arrows and keyboard on the right. A tap opens the commands, a hold the quick actions.
+            Menu {
+                let quick = QuickActions.decode(quickRaw)
+                if quick.isEmpty { Text("Add quick actions in Settings") }
+                ForEach(quick) { action in
+                    Button(action.title) { run(action) }
                 }
-                .labelStyle(.iconOnly)
-                .frame(width: 44, height: 44)
-                ArrowPad(view: view, knob: $knob)
+            } label: {
+                Image(systemName: "command").frame(width: 52, height: 44)
+            } primaryAction: {
+                NotificationCenter.default.post(name: .openCommandPalette, object: nil)
             }
             .glass(in: Capsule())
-            // Above the pad and outside the glass, so the thumb on the pad doesn't hide it.
-            .overlay(alignment: .bottomTrailing) {
-                if let knob { ArrowPad.ring(knob).offset(x: ArrowPad.radius - 22, y: -56).transition(.scale(0.6).combined(with: .opacity)) }
-            }
-            .animation(.snappy(duration: 0.2), value: knob == nil)
+            .accessibilityLabel("Commands")
+            .accessibilityHint("Hold for quick actions")
 
             HStack(spacing: 0) {
                 keyButton("Escape", "escape") { key([0x1b]) }
@@ -644,40 +725,28 @@ struct KeyBar: View {
             }
             .glass(in: Capsule())
 
-            // On the right, under the thumb: a tap opens the commands, a hold the quick actions from Settings.
-            Menu {
-                let quick = QuickActions.decode(quickRaw)
-                if quick.isEmpty { Text("Add quick actions in Settings") }
-                ForEach(quick) { action in
-                    Button(action.title) { run(action) }
+
+            HStack(spacing: 0) {
+                ArrowPad(view: view, knob: $knob)
+                Button(keyboardUp ? "Hide Keyboard" : "Show Keyboard", systemImage: keyboardUp ? "keyboard.chevron.compact.down" : "keyboard") {
+                    _ = keyboardUp ? view.resignFirstResponder() : view.becomeFirstResponder()
                 }
-            } label: {
-                Image(systemName: "command").frame(width: 52, height: 44)
-            } primaryAction: {
-                commands = true
+                .labelStyle(.iconOnly)
+                .frame(width: 44, height: 44)
             }
             .glass(in: Capsule())
-            .accessibilityLabel("Commands")
-            .accessibilityHint("Hold for quick actions")
-            .sheet(isPresented: $commands) {
-                CommandPalette(keys: [
-                    PaletteCommand(title: "Paste", symbol: "doc.on.clipboard") { view.paste(nil) },
-                    PaletteCommand(title: "Photo Library", symbol: "photo.on.rectangle") { photos = true },
-                    PaletteCommand(title: "Files", symbol: "folder") { files = true },
-                ] + ControlKey.all.map { k in PaletteCommand(title: k.title, symbol: k.symbol) { key([k.byte]) } } + [
-                    PaletteCommand(title: "Up", symbol: "arrow.up") { view.sendKeyUp() },
-                    PaletteCommand(title: "Down", symbol: "arrow.down") { view.sendKeyDown() },
-                    PaletteCommand(title: "Left", symbol: "arrow.left") { view.sendKeyLeft() },
-                    PaletteCommand(title: "Right", symbol: "arrow.right") { view.sendKeyRight() },
-                ], workspace: workspace)
-            }
         }
+        .glassGroup()
+        // A disc over the pad itself, as Rex's: it grows out of the button while held. Outside the glass
+        // container, which would draw its glass over it. The pad's center is 66 pt in from the trailing edge.
+        .overlay(alignment: .trailing) {
+            if let knob { ArrowPad.ring(knob).offset(x: ArrowPad.disc / 2 - 66).transition(.scale(0.5).combined(with: .opacity)) }
+        }
+        .animation(.snappy(duration: 0.2), value: knob == nil)
         .font(.title3)
         .foregroundStyle(.primary)
-        .attachments(photos: $photos, files: $files) { view.pasteText($0.map(\.path).joined(separator: " ") + " ") }
         .onReceive(NotificationCenter.default.publisher(for: .terminalViewControlModifierReset, object: view)) { _ in ctrl = false }
         .onReceive(NotificationCenter.default.publisher(for: .terminalViewMetaModifierReset, object: view)) { _ in alt = false }
-        .onReceive(NotificationCenter.default.publisher(for: .openCommandPalette)) { _ in commands = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
     }
@@ -714,7 +783,11 @@ struct ArrowPad: View {
     let view: PhoneTerminal
     @Binding var knob: CGSize?
     @State private var direction: Arrow?
-    private enum Arrow { case up, down, left, right }
+    enum Arrow {
+        case up, down, left, right
+        /// Clockwise from pointing right, as SwiftUI's y-down angles run.
+        var degrees: Double { switch self { case .right: 0; case .down: 90; case .left: 180; case .up: 270 } }
+    }
     @State private var strength: CGFloat = 0
     @State private var repeater: Task<Void, Never>?
     static let radius: CGFloat = 56
@@ -740,17 +813,31 @@ struct ArrowPad: View {
             }
     }
 
+    static let disc: CGFloat = 62
+
+    /// Rex's look: a dark disc, a blue quarter toward the drag with a ▶ in it, a grey knob in the middle.
     static func ring(_ knob: CGSize) -> some View {
-        ZStack {
-            Circle().fill(.ultraThinMaterial).overlay(Circle().strokeBorder(.secondary.opacity(0.3)))
-            ForEach([("chevron.up", 0, -1), ("chevron.down", 0, 1), ("chevron.left", -1, 0), ("chevron.right", 1, 0)], id: \.0) { symbol, x, y in
-                Image(systemName: symbol).font(.caption.bold()).foregroundStyle(.secondary)
-                    .offset(x: CGFloat(x) * (radius - 14), y: CGFloat(y) * (radius - 14))
+        let arrow = direction(knob)
+        return ZStack {
+            Circle().fill(.thickMaterial)
+            if let arrow {
+                Wedge(degrees: arrow.degrees).fill(Color.accentColor)
+                Image(systemName: "play.fill").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+                    .rotationEffect(.degrees(arrow.degrees))
+                    .offset(x: cos(arrow.degrees * .pi / 180) * disc * 0.33, y: sin(arrow.degrees * .pi / 180) * disc * 0.33)
             }
-            Circle().fill(Color.accentColor).frame(width: 34, height: 34).offset(knob)
+            Circle().fill(Color.gray.opacity(0.55)).frame(width: 22, height: 22)
         }
-        .frame(width: radius * 2, height: radius * 2)
+        .frame(width: disc, height: disc)
+        .shadow(color: .black.opacity(0.3), radius: 8, y: 2)
         .allowsHitTesting(false)
+    }
+
+    /// The arrow for a thumb offset: none in the dead zone, else along the longer axis.
+    static func direction(_ t: CGSize) -> Arrow? {
+        hypot(t.width, t.height) < dead ? nil
+            : abs(t.width) > abs(t.height) ? (t.width > 0 ? .right : .left)
+            : (t.height > 0 ? .down : .up)
     }
 
     private func moved(_ drag: DragGesture.Value) {
@@ -758,9 +845,7 @@ struct ArrowPad: View {
         let scale = length > Self.radius ? Self.radius / length : 1
         knob = CGSize(width: t.width * scale, height: t.height * scale)
         strength = min(length / Self.radius, 1)
-        let next: Arrow? = length < Self.dead ? nil
-            : abs(t.width) > abs(t.height) ? (t.width > 0 ? .right : .left)
-            : (t.height > 0 ? .down : .up)
+        let next = Self.direction(t)
         guard next != direction else { return }
         direction = next
         repeater?.cancel()
@@ -783,6 +868,19 @@ struct ArrowPad: View {
         case .left: view.sendKeyLeft()
         case .right: view.sendKeyRight()
         }
+    }
+}
+
+/// A quarter of a circle centered on `degrees`.
+struct Wedge: Shape {
+    let degrees: Double
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        let c = CGPoint(x: rect.midX, y: rect.midY)
+        p.move(to: c)
+        p.addArc(center: c, radius: min(rect.width, rect.height) / 2, startAngle: .degrees(degrees - 45), endAngle: .degrees(degrees + 45), clockwise: false)
+        p.closeSubpath()
+        return p
     }
 }
 

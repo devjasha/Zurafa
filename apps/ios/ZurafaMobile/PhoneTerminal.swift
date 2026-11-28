@@ -5,7 +5,7 @@ extension Notification.Name {
     /// A typed key used up the sticky Control (or Option) from the key bar.
     static let terminalViewControlModifierReset = Notification.Name("terminalViewControlModifierReset")
     static let terminalViewMetaModifierReset = Notification.Name("terminalViewMetaModifierReset")
-    /// The swipe down from the pane screen's top-right corner; the key bar or the chat composer opens its palette.
+    /// The ⌘ buttons under a pane (key bar, chat composer); the pane screen opens its palette.
     static let openCommandPalette = Notification.Name("openCommandPalette")
 }
 
