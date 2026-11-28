@@ -232,7 +232,7 @@ import UserNotifications
     }
 
     /// shortcut: any event reloads the whole snapshot (coalesced); apply events one by one if the phone ever shows lag.
-    private func refresh(resync: Bool = false) {
+    func refresh(resync: Bool = false) {
         guard !refreshing || resync else { return }
         refreshing = true
         Task {
@@ -331,10 +331,21 @@ extension MacClient {
         try await request(["type": .string("layout.tab"), "session": .string(session), "label": .string(label), "cols": .number(80), "rows": .number(24)]).terminal
     }
 
-    /// Splits `pane` side by side, as the Mac's Split Right does; returns the new pane.
-    func split(_ pane: String, in session: String) async throws -> String? {
+    /// Splits `pane` side by side (`horizontal`, the Mac's Split Right) or stacked (`vertical`); returns the new pane.
+    func split(_ pane: String, in session: String, axis: String = "horizontal") async throws -> String? {
         try await request(["type": .string("layout.split"), "session": .string(session), "block": .string(pane),
-                           "axis": .string("horizontal"), "cols": .number(80), "rows": .number(24)]).terminal
+                           "axis": .string(axis), "cols": .number(80), "rows": .number(24)]).terminal
+    }
+
+    /// A new tab in `cwd`, as the Mac's Go to Directory does for a pane not at a shell prompt.
+    func openTab(in session: String, cwd: String) async throws -> String? {
+        try await request(["type": .string("layout.tab"), "session": .string(session), "label": .string("Shell"), "cwd": .string(cwd),
+                           "cols": .number(80), "rows": .number(24)]).terminal
+    }
+
+    /// Any `layout.command` (zoom, swap, dock, hide, label, …), as the Mac's Workspace sends it.
+    func command(_ body: [String: JSONValue]) async throws {
+        _ = try await request(["type": .string("layout.command"), "command": .object(body)])
     }
 
     func close(_ pane: String, in session: String) async throws {

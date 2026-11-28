@@ -396,6 +396,7 @@ extension PhoneComposer {
         .buttonStyle(.plain)
         .accessibilityLabel("Commands")
         .accessibilityHint("Hold for quick actions")
+        .onReceive(NotificationCenter.default.publisher(for: .openCommandPalette)) { _ in commands = true }
         .sheet(isPresented: $commands) {
             CommandPalette(keys: ([ControlKey(title: "Escape", symbol: "escape", byte: 0x1b)] + ControlKey.all).map { k in
                 PaletteCommand(title: k.title, symbol: k.symbol) { keys(k.byte) }

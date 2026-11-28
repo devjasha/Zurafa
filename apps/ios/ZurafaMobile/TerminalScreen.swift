@@ -34,6 +34,13 @@ struct TerminalScreen: View {
     /// Agent panes the user switched away from the setting: to their terminal, or to a chat.
     @State private var flipped: Set<String> = []
     @State private var newChat = false
+    /// The palette's Rename Tab (its window) or Rename Session, Go to Directory and Delete Workspace.
+    enum Renaming: Equatable { case tab(String), session }
+    @State private var renaming: Renaming?
+    @State private var renameText = ""
+    @State private var goDirectory = false
+    @State private var directory = ""
+    @State private var confirmDelete = false
     /// The overview of every workspace, in place of the back button; `leaving` goes back to the list once it closes.
     @State private var overview = false
     @State private var leaving = false
@@ -57,6 +64,52 @@ struct TerminalScreen: View {
     }
 
     var body: some View {
+        dialogs(screen)
+            // A swipe down from the top-right corner opens the palette; Control Center takes a second swipe here.
+            .defersSystemGestures(on: .top)
+            .overlay(alignment: .topTrailing) {
+                Color.clear
+                    .frame(width: 140, height: 50)
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 10).onEnded { drag in
+                        if drag.translation.height > 30 { NotificationCenter.default.post(name: .openCommandPalette, object: nil) }
+                    })
+                    .ignoresSafeArea(edges: .top)
+                    .accessibilityHidden(true) // the ⌘ button does the same
+            }
+    }
+
+    /// The palette's Rename, Go to Directory and Delete Workspace prompts; apart from `screen`, which is long enough for the type checker.
+    private func dialogs(_ content: some View) -> some View {
+        content
+        .alert(renaming == .session ? "Rename Session" : "Rename Tab", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField("Name", text: $renameText)
+            Button("Rename") {
+                guard let session, let target = renaming, !renameText.isEmpty else { return }
+                var body: [String: JSONValue] = ["op": .string("label"), "session": .string(session.sessionID), "label": .string(renameText)]
+                if case .tab(let window) = target { body["window"] = .string(window) }
+                Task { do { try await mac.command(body) } catch { self.error = error.localizedDescription } }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+        .alert("Go to Directory", isPresented: $goDirectory) {
+            TextField("~/src/app", text: $directory).textInputAutocapitalization(.never).autocorrectionDisabled()
+            Button("Go") { go(to: directory) }
+            Button("Cancel", role: .cancel) {}
+        }
+        .confirmationDialog("Delete \(session?.label ?? "this workspace")?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete Workspace", role: .destructive) {
+                guard let session else { return }
+                Task {
+                    do { try await mac.deleteSession(session.sessionID); dismiss() } catch { self.error = error.localizedDescription }
+                }
+            }
+        } message: {
+            Text("Its panes close on the Mac too.")
+        }
+    }
+
+    private var screen: some View {
         Group {
             if chat {
                 PhoneChat(pane: id, block: block, remote: session?.remote, composerHeight: $composerHeight)
@@ -266,38 +319,123 @@ struct TerminalScreen: View {
         }
     }
 
-    /// The ⌘ palette's workspace half: the pane bar's and More menu's actions, and a few of the Mac palette's.
+    /// The ⌘ palette's workspace half: the Mac palette's items, in its order and sections, minus the ones that
+    /// only change the Mac's own window (theme, appearance, sidebar, file tree, background, config).
     private var workspaceCommands: [PaletteCommand] {
-        let panes = window?.panes ?? [id]
+        guard let session, let window else { return [] }
+        let sid = session.sessionID
+        let panes = window.panes, docked = window.layout.panes
+        let floating = (window.floating ?? []).contains { $0.blockID == id }
+        let sessions = mac.sessions
+        func item(_ title: String, _ symbol: String, _ section: String, _ detail: String? = nil, _ run: @escaping () -> Void) -> PaletteCommand {
+            PaletteCommand(title: title, symbol: symbol, detail: detail, section: section, run: run)
+        }
+        func act(_ work: @escaping () async throws -> Void) {
+            Task { do { try await work() } catch { self.error = error.localizedDescription } }
+        }
+        func layout(_ op: String, _ extra: [String: JSONValue] = [:]) {
+            act { try await mac.command(extra.merging(["op": .string(op), "session": .string(sid), "block": .string(id)]) { a, _ in a }) }
+        }
         let step = { (by: Int) in withAnimation(.snappy) { id = panes[((panes.firstIndex(of: id) ?? 0) + by + panes.count) % panes.count] } }
-        let attention = mac.sessions.flatMap { s in
+        let workspaceStep = { (by: Int) in
+            let i = sessions.firstIndex { $0.sessionID == sid } ?? 0
+            if let pane = sessions[(i + by + sessions.count) % sessions.count].windows.first?.selectedBlock { id = pane }
+        }
+        let swap = { (by: Int) in
+            guard let i = docked.firstIndex(of: id) else { return }
+            layout("swap", ["with": .string(docked[(i + by + docked.count) % docked.count])])
+        }
+        let attention = sessions.flatMap { s in
             s.windows.flatMap(\.panes).filter { ["blocked", "error"].contains(s.blocks[$0]?.statuses.shownRecord?.state) }
         }.first { $0 != id }
-        var list = [
-            PaletteCommand(title: "New Pane", symbol: "rectangle.split.2x1", run: newPane),
-            PaletteCommand(title: "New Tab", symbol: "plus", run: newTab),
-            PaletteCommand(title: "New Chat", symbol: "bubble.left.and.text.bubble.right") { newChat = true },
-            PaletteCommand(title: "New Session", symbol: "macwindow.badge.plus") {
-                Task {
-                    do { if let pane = try await mac.newSession(remote: nil) { id = pane } } catch { self.error = error.localizedDescription }
-                }
+
+        var list = [item("Change Session", "rectangle.stack", "Workspaces", session.label) { overview = true }]
+        list += sessions.compactMap { s in
+            s.windows.first.map { w in
+                item("Workspace: \(s.label)", "square.stack", "Workspaces", s.sessionID == sid ? "Current" : s.remote?.addressLabel ?? "This Mac") { id = w.selectedBlock }
+            }
+        }
+        list += [
+            item("Rename Tab", "pencil", "Commands", window.label) { renaming = .tab(window.windowID); renameText = window.label },
+            item("Rename Session", "pencil", "Commands", session.label) { renaming = .session; renameText = session.label },
+            item("New Session", "macwindow.badge.plus", "Commands") { act { if let pane = try await mac.newSession(remote: nil) { id = pane } } },
+            item("New Tab", "plus", "Commands", nil, newTab),
+            item("Go to Directory…", "folder", "Commands", block?.foreground?.cwd) { goDirectory = true; directory = "" },
+            item("Close Tab", "xmark.square", "Commands") { closeTab(window) },
+            item("Refresh Sessions", "arrow.clockwise", "Commands") { mac.refresh(resync: true) },
+            item("Delete Workspace", "trash", "Commands", session.label) { confirmDelete = true },
+            item("Hermes Chat", "sparkles", "Commands") { mac.hermesOpen = true },
+            item("Split Pane Right", "rectangle.split.2x1", "Pane") { act { if let new = try await mac.split(id, in: sid) { id = new } } },
+            item("Split Pane Down", "rectangle.split.1x2", "Pane") { act { if let new = try await mac.split(id, in: sid, axis: "vertical") { id = new } } },
+            item("Toggle Pane Zoom", "arrow.up.left.and.arrow.down.right", "Pane", window.zoomedBlock == id ? "Zoomed" : nil) {
+                layout("zoom", ["enabled": .bool(window.zoomedBlock != id)])
             },
-            PaletteCommand(title: "Workspaces", symbol: "sidebar.left") { overview = true },
+            item("Float or Dock Pane", "rectangle.on.rectangle", "Pane", floating ? "Floating" : nil) {
+                if floating, let target = docked.last { layout("dock", ["target": .string(target), "axis": .string("horizontal")]) } else { layout("float") }
+            },
         ]
         if block?.hasChat == true {
-            list.append(PaletteCommand(title: chat ? "Show Terminal" : "Show Chat", symbol: chat ? "terminal" : "text.bubble") {
+            list.append(item("Chat or Terminal", chat ? "terminal" : "text.bubble", "Pane", "For an agent pane") {
                 if flipped.remove(id) == nil { flipped.insert(id) }
             })
         }
+        list += [
+            item("New Chat", "bubble.left.and.text.bubble.right", "Pane", "Start Claude, Codex or Pi in a new tab") { newChat = true },
+            item("Hide Pane", "eye.slash", "Pane", "It keeps running") { layout("hide") },
+        ]
+        if docked.count > 1, docked.contains(id) {
+            list.append(item("Move Pane Forward", "arrow.right.square", "Pane", "Swap with the next pane") { swap(1) })
+            list.append(item("Move Pane Back", "arrow.left.square", "Pane", "Swap with the previous pane") { swap(-1) })
+        }
         if panes.count > 1 {
-            list.append(PaletteCommand(title: "Next Pane", symbol: "chevron.down") { step(1) })
-            list.append(PaletteCommand(title: "Previous Pane", symbol: "chevron.up") { step(-1) })
+            list.append(item("Next Pane", "chevron.down", "Pane") { step(1) })
+            list.append(item("Previous Pane", "chevron.up", "Pane") { step(-1) })
         }
-        if let attention {
-            list.append(PaletteCommand(title: "Jump to Pane Needing You", symbol: "hand.raised") { id = attention })
+        if sessions.count > 1 {
+            list.append(item("Next Workspace", "chevron.right", "Pane") { workspaceStep(1) })
+            list.append(item("Previous Workspace", "chevron.left", "Pane") { workspaceStep(-1) })
         }
-        list.append(PaletteCommand(title: "Close Pane", symbol: "xmark") { close(id) })
+        if let attention { list.append(item("Jump to Pane Needing You", "hand.raised", "Pane") { id = attention }) }
+        list.append(item("Close Pane", "xmark", "Pane") { close(id) })
+        list += (session.hidden ?? []).map { pane in
+            item("Show Hidden Pane: \(session.blocks[pane]?.title ?? "Pane")", "eye", "Pane", session.blocks[pane]?.foreground?.cwd) {
+                act { try await mac.float(pane, in: sid); id = pane }
+            }
+        }
         return list
+    }
+
+    /// Closes every pane of a tab, as the Mac's Close Tab does; on to another tab of the workspace, or back to the list.
+    private func closeTab(_ tab: WindowSnapshot) {
+        guard let session else { return }
+        let next = session.windows.first { $0.windowID != tab.windowID }?.selectedBlock
+        Task {
+            do {
+                for pane in tab.panes { try await mac.close(pane, in: session.sessionID) }
+                if let next { id = next } else { dismiss() }
+            } catch { self.error = error.localizedDescription }
+        }
+    }
+
+    /// As the Mac's Go to Directory: `cd` at a shell prompt, else a new tab there.
+    private func go(to path: String) {
+        guard let session, !path.isEmpty else { return }
+        if block?.program(remote: session.remote) == .shell {
+            // Ctrl-E Ctrl-U clears whatever was half-typed at the prompt first.
+            view.send(Array("\u{5}\u{15}cd \(Self.shellQuoted(path))\r".utf8))
+        } else {
+            Task {
+                do { if let pane = try await mac.openTab(in: session.sessionID, cwd: path) { id = pane } } catch { self.error = error.localizedDescription }
+            }
+        }
+    }
+
+    /// Single-quoted, with a leading `~/` left outside the quotes so the shell still expands it.
+    static func shellQuoted(_ path: String) -> String {
+        let home = path == "~" || path.hasPrefix("~/")
+        let rest = home ? String(path.dropFirst(path == "~" ? 1 : 2)) : path
+        let quoted = rest.isEmpty ? "" : "'" + rest.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        return home ? (path == "~" ? "~" : "~/" + quoted) : quoted
     }
 
     private func newTab() {
@@ -402,8 +540,13 @@ struct ControlKey {
 struct PaletteCommand: Identifiable {
     let title: String
     let symbol: String
+    /// Grey text after the title, as the Mac palette's (the session, the folder, "Current").
+    var detail: String? = nil
+    /// The Mac palette's sections: Workspaces, Commands, Pane; the phone's own keys go under Keys.
+    var section = "Keys"
     let run: () -> Void
-    var id: String { title }
+    /// Not the title: two workspaces can share a name.
+    let id = UUID()
 }
 
 extension EnvironmentValues {
@@ -423,8 +566,11 @@ struct CommandPalette: View {
     var body: some View {
         NavigationStack {
             List {
-                section("Keys", keys)
-                section("Workspace", workspace)
+                // Sections in the Mac palette's order, then the phone's keys.
+                let all = workspace + keys
+                ForEach(all.map(\.section).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }, id: \.self) { title in
+                    section(title, all.filter { $0.section == title })
+                }
             }
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search Commands")
             .navigationTitle("Commands")
@@ -435,12 +581,20 @@ struct CommandPalette: View {
     }
 
     @ViewBuilder private func section(_ title: String, _ commands: [PaletteCommand]) -> some View {
-        let shown = query.isEmpty ? commands : commands.filter { $0.title.localizedStandardContains(query) }
+        let shown = query.isEmpty ? commands : commands.filter { $0.title.localizedStandardContains(query) || $0.detail?.localizedStandardContains(query) == true }
         if !shown.isEmpty {
             Section(title) {
                 ForEach(shown) { c in
-                    Button { pending = c.run; dismiss() } label: { Label(c.title, systemImage: c.symbol) }
-                        .foregroundStyle(.primary)
+                    Button { pending = c.run; dismiss() } label: {
+                        Label {
+                            HStack {
+                                Text(c.title).lineLimit(1)
+                                Spacer()
+                                if let detail = c.detail { Text(detail).foregroundStyle(.secondary).lineLimit(1) }
+                            }
+                        } icon: { Image(systemName: c.symbol) }
+                    }
+                    .foregroundStyle(.primary)
                 }
             }
         }
@@ -456,17 +610,27 @@ struct KeyBar: View {
     @State private var photos = false
     @State private var files = false
     @State private var commands = false
+    /// The arrow pad's thumb offset while it is held.
+    @State private var knob: CGSize?
     @Environment(\.workspaceCommands) private var workspace
     @AppStorage(QuickActions.key) private var quickRaw = ""
 
     var body: some View {
         HStack(spacing: 10) {
-            Button(keyboardUp ? "Hide Keyboard" : "Show Keyboard", systemImage: keyboardUp ? "keyboard.chevron.compact.down" : "keyboard") {
-                _ = keyboardUp ? view.resignFirstResponder() : view.becomeFirstResponder()
+            HStack(spacing: 0) {
+                Button(keyboardUp ? "Hide Keyboard" : "Show Keyboard", systemImage: keyboardUp ? "keyboard.chevron.compact.down" : "keyboard") {
+                    _ = keyboardUp ? view.resignFirstResponder() : view.becomeFirstResponder()
+                }
+                .labelStyle(.iconOnly)
+                .frame(width: 44, height: 44)
+                ArrowPad(view: view, knob: $knob)
             }
-            .labelStyle(.iconOnly)
-            .frame(width: 52, height: 44)
             .glass(in: Capsule())
+            // Above the pad and outside the glass, so the thumb on the pad doesn't hide it.
+            .overlay(alignment: .bottomTrailing) {
+                if let knob { ArrowPad.ring(knob).offset(x: ArrowPad.radius - 22, y: -56).transition(.scale(0.6).combined(with: .opacity)) }
+            }
+            .animation(.snappy(duration: 0.2), value: knob == nil)
 
             HStack(spacing: 0) {
                 keyButton("Escape", "escape") { key([0x1b]) }
@@ -513,6 +677,7 @@ struct KeyBar: View {
         .attachments(photos: $photos, files: $files) { view.pasteText($0.map(\.path).joined(separator: " ") + " ") }
         .onReceive(NotificationCenter.default.publisher(for: .terminalViewControlModifierReset, object: view)) { _ in ctrl = false }
         .onReceive(NotificationCenter.default.publisher(for: .terminalViewMetaModifierReset, object: view)) { _ in alt = false }
+        .onReceive(NotificationCenter.default.publisher(for: .openCommandPalette)) { _ in commands = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
     }
@@ -533,13 +698,91 @@ struct KeyBar: View {
     private func keyButton(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
         Button(title, systemImage: symbol, action: action)
             .labelStyle(.iconOnly)
-            .frame(width: 44, height: 44)
+            .frame(width: 40, height: 44) // 40, not 44: with the arrow pad the bar must still fit a 375 pt phone
     }
 
     private func toggle(_ title: String, _ symbol: String, _ on: Binding<Bool>, apply: @escaping () -> Void) -> some View {
         keyButton(title, symbol) { on.wrappedValue.toggle(); apply() }
             .foregroundStyle(on.wrappedValue ? Color.accentColor : .primary)
             .accessibilityAddTraits(on.wrappedValue ? .isSelected : [])
+    }
+}
+
+/// Hold and drag for arrow keys, like a joystick: a key on entering a direction, then repeats,
+/// faster the farther the thumb goes.
+struct ArrowPad: View {
+    let view: PhoneTerminal
+    @Binding var knob: CGSize?
+    @State private var direction: Arrow?
+    private enum Arrow { case up, down, left, right }
+    @State private var strength: CGFloat = 0
+    @State private var repeater: Task<Void, Never>?
+    static let radius: CGFloat = 56
+    private static let dead: CGFloat = 12
+
+    var body: some View {
+        Image(systemName: "dpad")
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+            .foregroundStyle(knob == nil ? Color.primary : Color.accentColor)
+            .gesture(DragGesture(minimumDistance: 0).onChanged(moved).onEnded { _ in
+                (knob, direction) = (nil, nil)
+                repeater?.cancel()
+            })
+            .accessibilityElement()
+            .accessibilityLabel("Arrow Keys")
+            .accessibilityHint("Hold and drag to send arrow keys")
+            .accessibilityActions {
+                Button("Up") { view.sendKeyUp() }
+                Button("Down") { view.sendKeyDown() }
+                Button("Left") { view.sendKeyLeft() }
+                Button("Right") { view.sendKeyRight() }
+            }
+    }
+
+    static func ring(_ knob: CGSize) -> some View {
+        ZStack {
+            Circle().fill(.ultraThinMaterial).overlay(Circle().strokeBorder(.secondary.opacity(0.3)))
+            ForEach([("chevron.up", 0, -1), ("chevron.down", 0, 1), ("chevron.left", -1, 0), ("chevron.right", 1, 0)], id: \.0) { symbol, x, y in
+                Image(systemName: symbol).font(.caption.bold()).foregroundStyle(.secondary)
+                    .offset(x: CGFloat(x) * (radius - 14), y: CGFloat(y) * (radius - 14))
+            }
+            Circle().fill(Color.accentColor).frame(width: 34, height: 34).offset(knob)
+        }
+        .frame(width: radius * 2, height: radius * 2)
+        .allowsHitTesting(false)
+    }
+
+    private func moved(_ drag: DragGesture.Value) {
+        let t = drag.translation, length = hypot(t.width, t.height)
+        let scale = length > Self.radius ? Self.radius / length : 1
+        knob = CGSize(width: t.width * scale, height: t.height * scale)
+        strength = min(length / Self.radius, 1)
+        let next: Arrow? = length < Self.dead ? nil
+            : abs(t.width) > abs(t.height) ? (t.width > 0 ? .right : .left)
+            : (t.height > 0 ? .down : .up)
+        guard next != direction else { return }
+        direction = next
+        repeater?.cancel()
+        guard let next else { return }
+        repeater = Task {
+            var wait = 350 // as a held key: one press, a pause, then repeats
+            while !Task.isCancelled {
+                send(next)
+                UISelectionFeedbackGenerator().selectionChanged()
+                try? await Task.sleep(for: .milliseconds(wait))
+                wait = Int(200 - 150 * strength)
+            }
+        }
+    }
+
+    private func send(_ arrow: Arrow) {
+        switch arrow {
+        case .up: view.sendKeyUp()
+        case .down: view.sendKeyDown()
+        case .left: view.sendKeyLeft()
+        case .right: view.sendKeyRight()
+        }
     }
 }
 
