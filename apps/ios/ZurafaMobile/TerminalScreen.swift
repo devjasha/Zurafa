@@ -48,7 +48,7 @@ struct TerminalScreen: View {
     /// The palette's Photo Library and Files pickers; what they pick is pasted as paths.
     @State private var photos = false
     @State private var files = false
-    /// The overview of every workspace, in place of the back button; `leaving` goes back to the list once it closes.
+    /// The overview of every workspace, from the palette; `leaving` goes back to the list once it closes.
     @State private var overview = false
     @State private var leaving = false
     /// The chat composer's height; the pane bar stops above it.
@@ -187,6 +187,8 @@ struct TerminalScreen: View {
             // The pill animates a pane switch; the terminal swaps at once instead of crossfading two live grids.
             .transaction { $0.animation = nil }
             .background((mac.appearance.map { Color(hex: $0.colors(scheme).background) } ?? Color(white: 0.08)).ignoresSafeArea())
+            // Left for the next pane, right for the previous; above the insets, so the bars keep their own drags.
+            .background(PaneSwipe(enabled: (window?.panes.count ?? 0) > 1, bottomInset: chat ? composerHeight : 0, step: stepPane))
             // The pane bar runs down the chosen edge, clear of the composer and the key bar.
             .safeAreaInset(edge: barLeft ? .leading : .trailing, spacing: 0) {
                 // In a chat the composer runs full width under the bar, so the bar ends above it.
@@ -195,15 +197,16 @@ struct TerminalScreen: View {
             .safeAreaInset(edge: .bottom) {
                 if !chat { KeyBar(view: view).padding(.bottom, 8) }
             }
-            // Opposite the pane bar, so it never covers the bar's top panes.
-            .overlay(alignment: barLeft ? .topTrailing : .topLeading) {
+            // Centered under the title, clear of the pane bar on either side.
+            .overlay(alignment: .top) {
                 if mapShown, let layout = window?.layout, layout.panes.count > 1 {
                     PaneMap(layout: layout, current: id)
                         .frame(width: 36, height: 24)
                         .padding(6)
                         .glass(in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .padding(barLeft ? .trailing : .leading, 12).padding(.top, 6)
-                        .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: barLeft ? .topTrailing : .topLeading)))
+                        .tint(mac.appearance.map { Color(hex: $0.colors(scheme).accent) })
+                        .padding(.top, 6)
+                        .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .top)))
                         .accessibilityHidden(true) // the pane bar says the same
                 }
             }
@@ -222,11 +225,7 @@ struct TerminalScreen: View {
                 if !Task.isCancelled { withAnimation(.easeOut(duration: 0.4)) { mapShown = false } }
             }
             .navigationBarTitleDisplayMode(.inline)
-            .navigationBarBackButtonHidden()
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Workspaces", systemImage: "sidebar.left") { overview = true }
-                }
                 ToolbarItem(placement: .principal) { pullHeader }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu("More", systemImage: "ellipsis") {
@@ -339,6 +338,12 @@ struct TerminalScreen: View {
         .animation(.snappy, value: ids)
     }
 
+    /// The tab's next (1) or previous (-1) pane, around the ends.
+    private func stepPane(_ by: Int) {
+        guard let panes = window?.panes, !panes.isEmpty else { return }
+        withAnimation(.snappy) { id = panes[((panes.firstIndex(of: id) ?? 0) + by + panes.count) % panes.count] }
+    }
+
     /// Splits the tab's last pane, so the new one always comes last in the bar.
     private func newPane() {
         guard let session else { return }
@@ -402,7 +407,6 @@ struct TerminalScreen: View {
         func layout(_ op: String, _ extra: [String: JSONValue] = [:]) {
             act { try await mac.command(extra.merging(["op": .string(op), "session": .string(sid), "block": .string(id)]) { a, _ in a }) }
         }
-        let step = { (by: Int) in withAnimation(.snappy) { id = panes[((panes.firstIndex(of: id) ?? 0) + by + panes.count) % panes.count] } }
         let workspaceStep = { (by: Int) in
             let i = sessions.firstIndex { $0.sessionID == sid } ?? 0
             if let pane = sessions[(i + by + sessions.count) % sessions.count].windows.first?.selectedBlock { id = pane }
@@ -458,8 +462,8 @@ struct TerminalScreen: View {
             list.append(item("Move Pane Back", "arrow.left.square", "Pane", "Swap with the previous pane") { swap(-1) })
         }
         if panes.count > 1 {
-            list.append(item("Next Pane", "chevron.down", "Pane") { step(1) })
-            list.append(item("Previous Pane", "chevron.up", "Pane") { step(-1) })
+            list.append(item("Next Pane", "chevron.down", "Pane") { stepPane(1) })
+            list.append(item("Previous Pane", "chevron.up", "Pane") { stepPane(-1) })
         }
         if sessions.count > 1 {
             list.append(item("Next Workspace", "chevron.right", "Pane") { workspaceStep(1) })
@@ -571,7 +575,8 @@ struct PaneMap: View {
         switch layout {
         case .pane(let pane):
             RoundedRectangle(cornerRadius: 2, style: .continuous)
-                .fill(pane == current ? Color.primary : Color.primary.opacity(0.25))
+                // The accent: glass renders primary as the same gray at any opacity.
+                .fill(pane == current ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.primary.opacity(0.25)))
         case .split(let axis, let ratio, let first, let second):
             GeometryReader { g in
                 let gap: CGFloat = 1.5
@@ -714,37 +719,41 @@ struct KeyBar: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            // As Rex: commands on the left, arrows and keyboard on the right. A tap opens the commands, a hold the quick actions.
-            Menu {
-                let quick = QuickActions.decode(quickRaw)
-                if quick.isEmpty { Text("Add quick actions in Settings") }
-                ForEach(quick) { action in
-                    Button(action.title) { run(action) }
+            // The keys come and go with the keyboard; without it only its own button stays.
+            if keyboardUp {
+                // As Rex: commands on the left, arrows and keyboard on the right. A tap opens the commands, a hold the quick actions.
+                Menu {
+                    let quick = QuickActions.decode(quickRaw)
+                    if quick.isEmpty { Text("Add quick actions in Settings") }
+                    ForEach(quick) { action in
+                        Button(action.title) { run(action) }
+                    }
+                } label: {
+                    Image(systemName: "command").frame(width: 52, height: 44)
+                } primaryAction: {
+                    NotificationCenter.default.post(name: .openCommandPalette, object: nil)
                 }
-            } label: {
-                Image(systemName: "command").frame(width: 52, height: 44)
-            } primaryAction: {
-                NotificationCenter.default.post(name: .openCommandPalette, object: nil)
+                .glass(in: Capsule())
+                .accessibilityLabel("Commands")
+                .accessibilityHint("Hold for quick actions")
+
+                HStack(spacing: 0) {
+                    keyButton("Escape", "escape") { key([0x1b]) }
+                    toggle("Control", "control", $ctrl) { view.controlModifier = ctrl }
+                    toggle("Option", "option", $alt) { view.metaModifier = alt }
+                    toggle("Shift", "shift", $shift) {}
+                    keyButton("Tab", "arrow.right.to.line") {
+                        key(shift ? [0x1b, 0x5b, 0x5a] : [0x09]) // Shift-Tab is CSI Z
+                        shift = false
+                    }
+                }
+                .glass(in: Capsule())
+            } else {
+                Spacer()
             }
-            .glass(in: Capsule())
-            .accessibilityLabel("Commands")
-            .accessibilityHint("Hold for quick actions")
 
             HStack(spacing: 0) {
-                keyButton("Escape", "escape") { key([0x1b]) }
-                toggle("Control", "control", $ctrl) { view.controlModifier = ctrl }
-                toggle("Option", "option", $alt) { view.metaModifier = alt }
-                toggle("Shift", "shift", $shift) {}
-                keyButton("Tab", "arrow.right.to.line") {
-                    key(shift ? [0x1b, 0x5b, 0x5a] : [0x09]) // Shift-Tab is CSI Z
-                    shift = false
-                }
-            }
-            .glass(in: Capsule())
-
-
-            HStack(spacing: 0) {
-                ArrowPad(view: view, knob: $knob)
+                if keyboardUp { ArrowPad(view: view, knob: $knob) }
                 Button(keyboardUp ? "Hide Keyboard" : "Show Keyboard", systemImage: keyboardUp ? "keyboard.chevron.compact.down" : "keyboard") {
                     _ = keyboardUp ? view.hideKeyboard() : view.showKeyboard()
                 }
@@ -753,6 +762,7 @@ struct KeyBar: View {
             }
             .glass(in: Capsule())
         }
+        .padding(.trailing, keyboardUp ? 0 : 12)
         .glassGroup()
         // A disc over the pad itself, as Rex's: it grows out of the button while held. Outside the glass
         // container, which would draw its glass over it. The pad's center is 66 pt in from the trailing edge.
@@ -765,7 +775,19 @@ struct KeyBar: View {
         .onReceive(NotificationCenter.default.publisher(for: .terminalViewControlModifierReset, object: view)) { _ in ctrl = false }
         .onReceive(NotificationCenter.default.publisher(for: .terminalViewMetaModifierReset, object: view)) { _ in alt = false }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            keyboardUp = false
+            // Out of sight, a sticky modifier must not wait for the next key.
+            (ctrl, alt, shift) = (false, false, false)
+            view.controlModifier = false
+            view.metaModifier = false
+        }
+        // Switching panes hides the keyboard too, by when `view` is already the next pane's.
+        .onChange(of: view) { old, _ in
+            (ctrl, alt, shift) = (false, false, false)
+            old.controlModifier = false
+            old.metaModifier = false
+        }
     }
 
     /// A quick action: its text as typed, then Return if it runs.
@@ -819,6 +841,11 @@ struct ArrowPad: View {
                 (knob, direction) = (nil, nil)
                 repeater?.cancel()
             })
+            // Removed mid-hold, as when the keyboard goes, the drag never ends.
+            .onDisappear {
+                (knob, direction) = (nil, nil)
+                repeater?.cancel()
+            }
             .accessibilityElement()
             .accessibilityLabel("Arrow Keys")
             .accessibilityHint("Hold and drag to send arrow keys")
@@ -918,14 +945,70 @@ extension View {
     }
 }
 
-/// Keeps the edge swipe back on screens that hide the back button, as the pane screen does.
-extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
-    override open func viewDidLoad() {
-        super.viewDidLoad()
-        interactivePopGestureRecognizer?.delegate = self
+/// Swipes over the area it backs. A UIKit recognizer, on the screen's own view: SwiftUI's drag would
+/// take over the scrolling of chats and code blocks, and a view in front would take the taps.
+private struct PaneSwipe: UIViewRepresentable {
+    let enabled: Bool
+    /// The chat composer, at the bottom of the area, keeps its own drags.
+    let bottomInset: CGFloat
+    let step: (Int) -> Void
+
+    func makeUIView(context: Context) -> Area { Area() }
+
+    func updateUIView(_ area: Area, context: Context) {
+        (area.enabled, area.bottomInset, area.step) = (enabled, bottomInset, step)
     }
 
-    public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        viewControllers.count > 1
+    final class Area: UIView, UIGestureRecognizerDelegate {
+        var enabled = false
+        var bottomInset: CGFloat = 0
+        var step: (Int) -> Void = { _ in }
+        private lazy var pan: UIPanGestureRecognizer = {
+            let pan = UIPanGestureRecognizer(target: self, action: #selector(panned))
+            pan.maximumNumberOfTouches = 1
+            pan.delegate = self
+            return pan
+        }()
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            pan.view?.removeGestureRecognizer(pan)
+            guard window != nil else { return }
+            sequence(first: self as UIResponder, next: \.next).lazy
+                .compactMap { $0 as? UIViewController }.first { $0.navigationController != nil }?
+                .view.addGestureRecognizer(pan)
+        }
+
+        @objc private func panned(_ pan: UIPanGestureRecognizer) {
+            guard pan.state == .ended, enabled else { return }
+            let x = pan.translation(in: self).x, v = pan.velocity(in: self).x
+            // Dragged far enough, or flicked; not when the finger came back.
+            guard abs(x) > 60 || abs(v) > 500, x * v >= 0 else { return }
+            step(x < 0 ? 1 : -1)
+        }
+
+        override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            guard recognizer === pan else { return super.gestureRecognizerShouldBegin(recognizer) }
+            let v = pan.velocity(in: self)
+            return abs(v.x) > abs(v.y)
+        }
+
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            var area = bounds
+            area.size.height -= bottomInset
+            // The left edge belongs to the system's back swipe. A terminal takes sideways drags even with nothing
+            // to switch to, so they never leave the screen.
+            guard enabled || touch.view is PhoneTerminal,
+                  area.contains(touch.location(in: self)), touch.location(in: nil).x > 24 else { return false }
+            // Code, diffs and tables that scroll sideways do that instead.
+            return !sequence(first: touch.view, next: { $0?.superview }).contains {
+                ($0 as? UIScrollView).map { $0.contentSize.width > $0.bounds.width + 1 } ?? false
+            }
+        }
+
+        /// iOS 26 goes back on a right swipe anywhere; here only from the edge.
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            other.view?.next is UINavigationController
+        }
     }
 }

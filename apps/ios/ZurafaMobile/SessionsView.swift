@@ -20,18 +20,22 @@ struct SessionsView: View {
         NavigationStack(path: $path) {
             SessionsList { path.append($0) }
             .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: String.self) { TerminalScreen(id: $0) }
             .toolbar {
-                HermesIndicator()
-                Menu("New", systemImage: "plus") {
-                    Button("New Session", systemImage: "laptopcomputer") { newSession(remote: nil) }
-                    Menu("New SSH Session", systemImage: "network") {
-                        ForEach(mac.hosts) { host in Button(host.label) { newSession(remote: host) } }
-                        if mac.hosts.isEmpty { Text("Add hosts in Zurafa on your Mac") }
+                ToolbarItem(placement: .topBarTrailing) { HermesIndicator() }
+                ToolbarItemGroup(placement: .bottomBar) {
+                    Button("Settings", systemImage: "gearshape") { settings = true }
+                    Menu("New", systemImage: "plus") {
+                        Button("New Session", systemImage: "laptopcomputer") { newSession(remote: nil) }
+                        Menu("New SSH Session", systemImage: "network") {
+                            ForEach(mac.hosts) { host in Button(host.label) { newSession(remote: host) } }
+                            if mac.hosts.isEmpty { Text("Add hosts in Zurafa on your Mac") }
+                        }
                     }
+                    .disabled(mac.state != .connected)
+                    Spacer()
                 }
-                .disabled(mac.state != .connected)
-                Button("Settings", systemImage: "gearshape") { settings = true }
             }
             .sheet(isPresented: $settings) { SettingsView() }
             // Here, at the root, so the busy light and a tapped notification open it over any screen.

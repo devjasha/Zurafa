@@ -389,6 +389,13 @@ final class PhoneTerminal: UIView, UIKeyInput, UIEditMenuInteractionDelegate {
         showKeyboard()
     }
 
+    /// Only vertical drags scroll; sideways ones are left for switching panes.
+    override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+        guard let pan = recognizer as? UIPanGestureRecognizer, pan.view === self else { return super.gestureRecognizerShouldBegin(recognizer) }
+        let v = pan.velocity(in: self)
+        return abs(v.y) >= abs(v.x)
+    }
+
     /// Scrollback, arrow keys on the alternate screen (mode 1007), or wheel reports while a program tracks the mouse.
     @objc private func panned(_ pan: UIPanGestureRecognizer) {
         if pan.state == .began { panRemainder = 0; flingVelocity = 0 }
