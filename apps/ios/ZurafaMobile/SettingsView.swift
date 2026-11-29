@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// What only the phone decides; the look and everything else come from the Mac.
+/// What the phone decides, and the Mac's theme, which the phone follows.
 struct SettingsView: View {
     @ObservedObject private var mac = MacClient.shared
     @AppStorage("macAddress") private var address = ""
@@ -21,6 +21,15 @@ struct SettingsView: View {
                         dismiss()
                         mac.disconnect()
                         address = ""
+                    }
+                }
+                if let look = mac.appearance, look.themes != nil {
+                    Section {
+                        NavigationLink { ThemePicker() } label: { LabeledContent("Theme", value: look.theme ?? "Default") }
+                    } header: {
+                        Text("Look")
+                    } footer: {
+                        Text("Changes the Mac's theme too.")
                     }
                 }
                 Section {

@@ -214,6 +214,9 @@ enum Request {
     /// With `appearance` the Mac app publishes its look; without, a client asks for it.
     #[serde(rename = "ui.appearance")]
     UiAppearance { id: u64, appearance: Option<Value> },
+    /// A phone picks the Mac app's theme; "" is its default.
+    #[serde(rename = "ui.theme")]
+    UiTheme { id: u64, theme: String },
     /// A pane's agent conversation as `zurafa-orch follow` lines, from index `from` (see chat.rs).
     #[serde(rename = "ui.chat.read")]
     UiChatRead {
@@ -557,10 +560,14 @@ async fn request(
         Request::PushList { id } => json!({"id":id,"type":"push.list","devices":terms.push.lock().unwrap().list()}),
         Request::UiAppearance { id, appearance } => {
             if let Some(a) = appearance {
-                terms.set_appearance(a);
+                terms.set_appearance(a, late);
             }
             json!({"id":id,"type":"ui.appearance","appearance":terms.appearance()})
         }
+        Request::UiTheme { id, theme } => match terms.set_theme(&theme) {
+            Ok(()) => json!({"id":id,"type":"ok"}),
+            Err(e) => error(id, e),
+        },
         Request::UiActionsRegister { id, label, actions } => match terms.actions.register(late, label, actions) {
             Ok(client) => json!({"id":id,"type":"ui.actions.registered","client":client}),
             Err(e) => error(id, e),
@@ -1111,6 +1118,18 @@ mod tests {
         assert_eq!(sent, json!({"type":"appearance","appearance":look}));
         let got = request(json!({"id":2,"type":"ui.appearance"}), "c", &terms, &mut subs, &tx, &mut generation, &late).await.unwrap();
         assert_eq!(got["appearance"], look);
+    }
+    #[tokio::test]
+    async fn theme_pick_goes_to_the_app_that_published_the_look() {
+        let terms = Terminals::new();
+        let (mut app, mut phone) = (Conn::new(&terms), Conn::new(&terms));
+        let pick = json!({"id":1,"type":"ui.theme","theme":"TokyoNight"});
+        assert_eq!(phone.send(pick.clone()).await.unwrap()["type"], "error");
+        app.send(json!({"id":1,"type":"ui.appearance","appearance":{"mode":"dark"}})).await;
+        assert_eq!(phone.send(pick.clone()).await.unwrap()["type"], "ok");
+        assert_eq!(app.next().await, json!({"type":"ui.theme","theme":"TokyoNight"}));
+        drop(app);
+        assert_eq!(phone.send(pick).await.unwrap()["type"], "error");
     }
     /// One client connection's request path: what `handle` gives `request` for it.
     struct Conn {

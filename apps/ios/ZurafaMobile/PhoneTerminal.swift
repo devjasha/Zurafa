@@ -219,8 +219,10 @@ final class PhoneTerminal: UIView, UIKeyInput, UIEditMenuInteractionDelegate {
 
     // MARK: Keys
 
-    private func type(_ data: Data?) {
+    private func type(_ data: Data?, fromField: Bool = false) {
         guard let data, !data.isEmpty else { return }
+        // Arrows, Escape, a paste: the agent's input line is no longer what the field holds.
+        if prose, !fromField { field.forget() }
         engine.clearSelection()
         engine.scrollToBottom()
         (scrollFraction, flingVelocity) = (0, 0)
@@ -285,6 +287,41 @@ final class PhoneTerminal: UIView, UIKeyInput, UIEditMenuInteractionDelegate {
 
     override var canBecomeFirstResponder: Bool { true }
 
+    // MARK: Prose
+
+    /// An agent runs here: the keyboard types through a text field, with autocorrect, predictions and dictation.
+    var prose = false {
+        didSet {
+            guard prose != oldValue else { return }
+            field.forget()
+            guard isFirstResponder || field.isFirstResponder else { return }
+            showKeyboard()
+        }
+    }
+    private lazy var field = ProseField(self)
+
+    func showKeyboard() {
+        guard prose else { return _ = becomeFirstResponder() }
+        if field.superview == nil { addSubview(field) }
+        field.becomeFirstResponder()
+    }
+
+    func hideKeyboard() { _ = field.isFirstResponder ? field.resignFirstResponder() : resignFirstResponder() }
+
+    /// Turns the line the program has into the one the field now holds: backspaces, then the new end.
+    fileprivate func retype(_ old: String, as new: String) {
+        let edit = ProseField.edit(old, new)
+        var data = Data()
+        for _ in 0..<edit.deletes { data += engine.encodeKey(GHOSTTY_KEY_BACKSPACE, mods: 0, text: nil, unshifted: nil, optionAsAlt: true) ?? Data() }
+        type(data + Data(edit.insert.utf8), fromField: true)
+    }
+
+    fileprivate func press(_ key: UIKey) -> Bool {
+        guard let data = encode(key) else { return false }
+        type(data)
+        return true
+    }
+
     /// Hardware keys the text path cannot carry: Escape, arrows, and modified letters.
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         var unhandled = Set<UIPress>()
@@ -295,7 +332,7 @@ final class PhoneTerminal: UIView, UIKeyInput, UIEditMenuInteractionDelegate {
         if !unhandled.isEmpty { super.pressesBegan(unhandled, with: event) }
     }
 
-    private func encode(_ k: UIKey) -> Data? {
+    fileprivate func encode(_ k: UIKey) -> Data? {
         var mods: Int32 = 0
         if k.modifierFlags.contains(.shift) { mods |= GHOSTTY_MODS_SHIFT }
         if k.modifierFlags.contains(.control) { mods |= GHOSTTY_MODS_CTRL }
@@ -349,7 +386,7 @@ final class PhoneTerminal: UIView, UIKeyInput, UIEditMenuInteractionDelegate {
             return
         }
         if engine.selectionText() != nil { engine.clearSelection(); scheduleFrame(); return }
-        _ = isFirstResponder ? nil : becomeFirstResponder()
+        showKeyboard()
     }
 
     /// Scrollback, arrow keys on the alternate screen (mode 1007), or wheel reports while a program tracks the mouse.
@@ -444,4 +481,100 @@ private final class FrameTick: NSObject {
     @objc func step(_ link: CADisplayLink) {
         if let view { view.tick() } else { link.invalidate() }
     }
+}
+
+/// The invisible text field an agent's terminal types through. UIKit edits it as any text field; each change
+/// goes to the program as backspaces and text. It holds what was typed since the last Return or other key.
+private final class ProseField: UITextView, UITextViewDelegate {
+    private weak var terminal: PhoneTerminal?
+    /// What the program has been sent of `text`.
+    private var sent = ""
+
+    init(_ terminal: PhoneTerminal) {
+        self.terminal = terminal
+        super.init(frame: CGRect(x: 0, y: 0, width: 1, height: 1), textContainer: nil)
+        delegate = self
+        alpha = 0
+        isScrollEnabled = false
+        isAccessibilityElement = false
+        // Commands and code: curly quotes and long dashes would break them.
+        smartQuotesType = .no
+        smartDashesType = .no
+        smartInsertDeleteType = .no
+        inlinePredictionType = .no // drawn in the field, where nobody sees it
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { false }
+
+    /// How many characters to delete from the end of `old`, and what to type then, to get `new`.
+    static func edit(_ old: String, _ new: String) -> (deletes: Int, insert: String) {
+        let common = zip(old, new).prefix { $0 == $1 }.count
+        return (old.count - common, String(new.dropFirst(common)))
+    }
+
+    /// The program's line changed some other way: start over, without touching it.
+    func forget() {
+        guard !sent.isEmpty || !text.isEmpty else { return }
+        sent = ""
+        text = ""
+        correct()
+    }
+
+    /// Slash commands and shell lines are typed as they are.
+    private func correct() {
+        let type: UITextAutocorrectionType = text.hasPrefix("/") || text.hasPrefix("!") ? .no : .default
+        guard type != autocorrectionType else { return }
+        autocorrectionType = type
+        reloadInputViews()
+    }
+
+    /// Return, Tab and anything with the key bar's Control or Option are keys, not text.
+    private func press(_ new: String) -> Bool {
+        guard let terminal, new == "\n" || new == "\t" || (!new.isEmpty && (terminal.controlModifier || terminal.metaModifier)) else { return false }
+        // Whatever composition is left (Japanese, dictation) goes first.
+        if markedTextRange != nil { unmarkText(); flush() }
+        terminal.insertText(new)
+        return true
+    }
+
+    // The keyboard asks the delegate; text put in directly does not.
+    func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText new: String) -> Bool { !press(new) }
+    override func insertText(_ text: String) { if !press(text) { super.insertText(text) } }
+
+    func textViewDidChange(_ view: UITextView) {
+        // A composition (Chinese, Japanese) is sent once chosen.
+        if markedTextRange == nil { flush() }
+        correct()
+    }
+
+    private func flush() {
+        guard text != sent else { return }
+        let old = sent
+        sent = text
+        terminal?.retype(old, as: text)
+    }
+
+    /// Nothing left here may still be something there: Backspace goes on to the program.
+    override var hasText: Bool { true }
+    override func deleteBackward() {
+        if text.isEmpty || terminal?.controlModifier == true || terminal?.metaModifier == true { terminal?.deleteBackward() } else { super.deleteBackward() }
+    }
+
+    /// The program's cursor stays at the end, so the space bar's drag must not move this one.
+    override func updateFloatingCursor(at point: CGPoint) {}
+    override func beginFloatingCursor(at point: CGPoint) {}
+    override func endFloatingCursor() {}
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        let rest = presses.filter { press in press.key.map { terminal?.press($0) != true } ?? true }
+        if !rest.isEmpty { super.pressesBegan(rest, with: event) }
+    }
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        terminal?.canPerformAction(action, withSender: sender) ?? false
+    }
+    override func copy(_ sender: Any?) { terminal?.copy(sender) }
+    override func paste(_ sender: Any?) { terminal?.paste(sender) }
 }

@@ -138,6 +138,8 @@ pub struct Terminals {
     next: AtomicU64,
     /// The Mac app's resolved look, opaque here, for the phone to draw the same.
     appearance: Mutex<Value>,
+    /// The connection that published it: the Mac app, which a phone's theme pick goes to.
+    stylist: Mutex<Option<tokio::sync::mpsc::Sender<Value>>>,
     pub push: Mutex<crate::push::Devices>,
     pub owners: Mutex<crate::server::Owners>,
     /// UI actions the connected apps offer, for `zurafa do`.
@@ -218,6 +220,7 @@ impl Terminals {
             hosts: Mutex::new(HostRegistry::load()),
             next: AtomicU64::new(1),
             appearance: Mutex::new(Value::Null),
+            stylist: Mutex::new(None),
             push: Mutex::new(crate::push::Devices::load()),
             owners: Mutex::default(),
             actions: Default::default(),
@@ -228,7 +231,14 @@ impl Terminals {
         self.appearance.lock().unwrap().clone()
     }
 
-    pub fn set_appearance(&self, appearance: Value) {
+    /// Hands a phone's theme pick to the Mac app, which checks it, writes its config and publishes the new look.
+    pub fn set_theme(&self, theme: &str) -> Result<(), String> {
+        let sent = self.stylist.lock().unwrap().as_ref().is_some_and(|tx| tx.try_send(json!({"type":"ui.theme","theme":theme})).is_ok());
+        if sent { Ok(()) } else { Err("Open Zurafa on your Mac to change its theme.".into()) }
+    }
+
+    pub fn set_appearance(&self, appearance: Value, from: &tokio::sync::mpsc::Sender<Value>) {
+        *self.stylist.lock().unwrap() = Some(from.clone());
         *self.appearance.lock().unwrap() = appearance.clone();
         self.emit(json!({"type":"appearance","appearance":appearance}));
     }

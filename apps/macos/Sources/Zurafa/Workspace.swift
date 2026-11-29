@@ -188,6 +188,11 @@ enum EditorKind: String, Identifiable {
         }
         daemon.onEvent = { [weak self] event in self?.apply(event) }
         daemon.onAction = { [weak self] m in self?.answer(m) }
+        daemon.onTheme = { [weak self] name in
+            // Only a listed name: it ends up in the config file.
+            guard let self, name.isEmpty || self.themes().contains(where: { $0.name == name }) else { return }
+            self.setTheme(name)
+        }
         daemon.onHermes = { [weak self] m in self?.hermesChanged(m) }
         daemon.onDisconnect = { [weak self] in self?.commandError = "Reconnecting to daemon…" }
         daemon.start()
@@ -657,7 +662,8 @@ enum EditorKind: String, Identifiable {
         let look = MacAppearance(mode: appearance.rawValue,
                                  light: store.resolvedColors(dark: false, accent: Theme.customAccent),
                                  dark: store.resolvedColors(dark: true, accent: Theme.customAccent),
-                                 animation: style.animationColor)
+                                 animation: style.animationColor,
+                                 theme: themeName, themes: themes().map(\.name))
         Task { _ = try? await daemon.request(Msg(type: "ui.appearance", appearance: look)) }
     }
 

@@ -57,6 +57,7 @@ struct Msg: Codable {
     var action: String?
     var args: [String: JSONValue]?
     var ok: Bool?
+    var theme: String? // ui.theme: a phone's theme pick; "" is the default
 }
 
 /// One Hermes chat, a tab in the chat panel.
@@ -109,6 +110,8 @@ struct MacAppearance: Codable, Equatable {
     var light: Colors
     var dark: Colors
     var animation: UInt32? // the chat's animation color; nil keeps the star's colors
+    var theme: String? // the theme's name; nil is the default
+    var themes: [String]? // every name a phone may pick; nil from an older Mac app
 }
 
 struct DaemonError: LocalizedError {

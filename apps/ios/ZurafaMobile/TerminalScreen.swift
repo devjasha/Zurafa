@@ -42,6 +42,7 @@ struct TerminalScreen: View {
     @State private var directory = ""
     @State private var confirmDelete = false
     @State private var palette = false
+    @State private var themePicker = false
     /// How far the title is pulled down; past 28 pt it opens the palette.
     @State private var pull: CGFloat = 0
     /// The palette's Photo Library and Files pickers; what they pick is pasted as paths.
@@ -84,6 +85,18 @@ struct TerminalScreen: View {
                 .presentationBackground(.clear)
                 .environment(\.colorScheme, mac.appearance == nil ? .dark : scheme)
             }
+            .sheet(isPresented: $themePicker) {
+                NavigationStack {
+                    ThemePicker().toolbar {
+                        ToolbarItem(placement: .confirmationAction) { Button("Done", systemImage: "checkmark") { themePicker = false } }
+                    }
+                }
+                .presentationDetents([.medium, .large])
+            }
+            // Typing to an agent is prose: autocorrect, predictions and dictation, as in any text field.
+            .onAppear { view.prose = block?.hasChat == true }
+            .onChange(of: id) { view.prose = block?.hasChat == true }
+            .onChange(of: block?.hasChat) { _, agent in view.prose = agent == true }
             .attachments(photos: $photos, files: $files) { view.pasteText($0.map(\.path).joined(separator: " ") + " ") }
     }
 
@@ -371,7 +384,7 @@ struct TerminalScreen: View {
     }
 
     /// The ⌘ palette's workspace half: the Mac palette's items, in its order and sections, minus the ones that
-    /// only change the Mac's own window (theme, appearance, sidebar, file tree, background, config).
+    /// only change the Mac's own window (appearance, sidebar, file tree, background, config).
     private var workspaceCommands: [PaletteCommand] {
         guard let session, let window else { return [] }
         let sid = session.sessionID
@@ -427,6 +440,10 @@ struct TerminalScreen: View {
                 if floating, let target = docked.last { layout("dock", ["target": .string(target), "axis": .string("horizontal")]) } else { layout("float") }
             },
         ]
+        if mac.appearance?.themes != nil {
+            list.insert(item("Change Theme…", "paintpalette", "Commands", mac.appearance?.theme ?? "Default") { themePicker = true },
+                        at: list.firstIndex { $0.title == "Hermes Chat" } ?? list.endIndex)
+        }
         if block?.hasChat == true {
             list.append(item("Chat or Terminal", chat ? "terminal" : "text.bubble", "Pane", "For an agent pane") {
                 if flipped.remove(id) == nil { flipped.insert(id) }
@@ -729,7 +746,7 @@ struct KeyBar: View {
             HStack(spacing: 0) {
                 ArrowPad(view: view, knob: $knob)
                 Button(keyboardUp ? "Hide Keyboard" : "Show Keyboard", systemImage: keyboardUp ? "keyboard.chevron.compact.down" : "keyboard") {
-                    _ = keyboardUp ? view.resignFirstResponder() : view.becomeFirstResponder()
+                    _ = keyboardUp ? view.hideKeyboard() : view.showKeyboard()
                 }
                 .labelStyle(.iconOnly)
                 .frame(width: 44, height: 44)
