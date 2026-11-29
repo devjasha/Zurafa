@@ -1,0 +1,2 @@
+- **Change the theme from your iPhone.** Pick any theme in the iPhone app's Settings or command palette (build 23 or newer): the Mac changes, and the phone follows.
+- **Snappier typing.** Terminals draw new output right away instead of waiting for the next frame, and replies to the phone travel in fewer packets.

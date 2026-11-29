@@ -2,6 +2,13 @@
 
 What changed in each Zurafa release. Zurafa installs updates itself through Sparkle, so you get these without downloading again. Downloads for every version are on [GitHub releases](https://github.com/devjasha/Zurafa/releases).
 
+## 0.1.47
+
+**November 29, 2026**
+
+- **Change the theme from your iPhone.** Pick any theme in the iPhone app's Settings or command palette (build 23 or newer): the Mac changes, and the phone follows.
+- **Snappier typing.** Terminals draw new output right away instead of waiting for the next frame, and replies to the phone travel in fewer packets.
+
 ## 0.1.46
 
 **November 27, 2026**
