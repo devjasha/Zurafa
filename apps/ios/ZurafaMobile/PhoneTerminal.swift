@@ -221,8 +221,8 @@ final class PhoneTerminal: UIView, UIKeyInput, UIEditMenuInteractionDelegate {
 
     private func type(_ data: Data?, fromField: Bool = false) {
         guard let data, !data.isEmpty else { return }
-        // Arrows, Escape, a paste: the agent's input line is no longer what the field holds.
-        if prose, !fromField { field.forget() }
+        // Arrows, Escape, a paste: the program's input line is no longer what the field holds.
+        if !fromField { field.forget() }
         engine.clearSelection()
         engine.scrollToBottom()
         (scrollFraction, flingVelocity) = (0, 0)
@@ -289,19 +289,13 @@ final class PhoneTerminal: UIView, UIKeyInput, UIEditMenuInteractionDelegate {
 
     // MARK: Prose
 
-    /// An agent runs here: the keyboard types through a text field, with autocorrect, predictions and dictation.
+    /// An agent runs here: what is typed is prose, with autocorrect, predictions and capitals.
     var prose = false {
-        didSet {
-            guard prose != oldValue else { return }
-            field.forget()
-            guard isFirstResponder || field.isFirstResponder else { return }
-            showKeyboard()
-        }
+        didSet { if prose != oldValue { field.newLine() } }
     }
     private lazy var field = ProseField(self)
 
     func showKeyboard() {
-        guard prose else { return _ = becomeFirstResponder() }
         if field.superview == nil { addSubview(field) }
         field.becomeFirstResponder()
     }
@@ -314,6 +308,12 @@ final class PhoneTerminal: UIView, UIKeyInput, UIEditMenuInteractionDelegate {
         var data = Data()
         for _ in 0..<edit.deletes { data += engine.encodeKey(GHOSTTY_KEY_BACKSPACE, mods: 0, text: nil, unshifted: nil, optionAsAlt: true) ?? Data() }
         type(data + Data(edit.insert.utf8), fromField: true)
+    }
+
+    /// The space bar's drag: the program's cursor, one arrow per character.
+    fileprivate func moveCursor(by cells: Int) {
+        let arrow = engine.encodeKey(cells < 0 ? GHOSTTY_KEY_ARROW_LEFT : GHOSTTY_KEY_ARROW_RIGHT, mods: 0, text: nil, unshifted: nil, optionAsAlt: true) ?? Data()
+        type(Data(repeatElement(arrow, count: abs(cells)).joined()), fromField: true)
     }
 
     fileprivate func press(_ key: UIKey) -> Bool {
@@ -490,18 +490,28 @@ private final class FrameTick: NSObject {
     }
 }
 
-/// The invisible text field an agent's terminal types through. UIKit edits it as any text field; each change
+/// The invisible text field the terminal types through, for what UIKit's keyboard does in one (space bar drag,
+/// dictation, composition, and for an agent autocorrect). UIKit edits it as any text field; each change
 /// goes to the program as backspaces and text. It holds what was typed since the last Return or other key.
 private final class ProseField: UITextView, UITextViewDelegate {
     private weak var terminal: PhoneTerminal?
-    /// What the program has been sent of `text`.
+    /// Always ahead of the line, never sent: in an empty field a held Backspace stops repeating.
+    private static let pad = "\n"
+    private var line: String { text.hasPrefix(Self.pad) ? String(text.dropFirst(Self.pad.count)) : text }
+    /// What the program has been sent of `line`.
     private var sent = ""
+    private var midLine = false
+    /// Where the space bar's drag began, and the characters it has moved the program's cursor.
+    private var floatStart: CGFloat?
+    private var floated = 0
 
     init(_ terminal: PhoneTerminal) {
         self.terminal = terminal
         super.init(frame: CGRect(x: 0, y: 0, width: 1, height: 1), textContainer: nil)
         delegate = self
+        (autocorrectionType, spellCheckingType, autocapitalizationType) = (.no, .no, .none)
         alpha = 0
+        text = Self.pad
         isScrollEnabled = false
         isAccessibilityElement = false
         // Commands and code: curly quotes and long dashes would break them.
@@ -523,17 +533,28 @@ private final class ProseField: UITextView, UITextViewDelegate {
 
     /// The program's line changed some other way: start over, without touching it.
     func forget() {
-        guard !sent.isEmpty || !text.isEmpty else { return }
         sent = ""
-        text = ""
+        if text != Self.pad { text = Self.pad }
+        midLine = true
         correct()
     }
 
-    /// Slash commands and shell lines are typed as they are.
+    /// Return went out: what comes next starts a line.
+    func newLine() {
+        forget()
+        midLine = false
+        correct()
+    }
+
+    /// A shell types everything as it is; so do slash commands and shell lines to an agent. No capital in
+    /// the middle of a line the field no longer holds.
     private func correct() {
-        let type: UITextAutocorrectionType = text.hasPrefix("/") || text.hasPrefix("!") ? .no : .default
-        guard type != autocorrectionType else { return }
-        autocorrectionType = type
+        guard floatStart == nil else { return } // reloading would end the space bar's drag
+        let prose = terminal?.prose == true && !line.hasPrefix("/") && !line.hasPrefix("!")
+        let traits: (UITextAutocorrectionType, UITextAutocapitalizationType) = (prose ? .default : .no, prose && !(midLine && line.isEmpty) ? .sentences : .none)
+        // The capitals trait alone waits for the next line: reloading on each key would slow typing.
+        guard traits.0 != autocorrectionType || (line.isEmpty && traits.1 != autocapitalizationType) else { return }
+        (autocorrectionType, spellCheckingType, autocapitalizationType) = (traits.0, prose ? .default : .no, traits.1)
         reloadInputViews()
     }
 
@@ -543,11 +564,16 @@ private final class ProseField: UITextView, UITextViewDelegate {
         // Whatever composition is left (Japanese, dictation) goes first.
         if markedTextRange != nil { unmarkText(); flush() }
         terminal.insertText(new)
+        if new == "\n" { newLine() }
         return true
     }
 
     // The keyboard asks the delegate; text put in directly does not.
-    func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText new: String) -> Bool { !press(new) }
+    func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText new: String) -> Bool {
+        // A held Backspace that reaches the pad goes on to what the program holds.
+        if new.isEmpty, line.isEmpty { terminal?.deleteBackward(); return false }
+        return !press(new)
+    }
     override func insertText(_ text: String) { if !press(text) { super.insertText(text) } }
 
     func textViewDidChange(_ view: UITextView) {
@@ -557,22 +583,38 @@ private final class ProseField: UITextView, UITextViewDelegate {
     }
 
     private func flush() {
-        guard text != sent else { return }
+        if !text.hasPrefix(Self.pad) { text = Self.pad + text }
+        guard line != sent else { return }
         let old = sent
-        sent = text
-        terminal?.retype(old, as: text)
+        sent = line
+        terminal?.retype(old, as: line)
     }
 
     /// Nothing left here may still be something there: Backspace goes on to the program.
     override var hasText: Bool { true }
     override func deleteBackward() {
-        if text.isEmpty || terminal?.controlModifier == true || terminal?.metaModifier == true { terminal?.deleteBackward() } else { super.deleteBackward() }
+        if line.isEmpty || terminal?.controlModifier == true || terminal?.metaModifier == true { terminal?.deleteBackward() } else { super.deleteBackward() }
     }
 
-    /// The program's cursor stays at the end, so the space bar's drag must not move this one.
-    override func updateFloatingCursor(at point: CGPoint) {}
-    override func beginFloatingCursor(at point: CGPoint) {}
-    override func endFloatingCursor() {}
+    // Holding the space bar and dragging moves the program's cursor. Sideways only: up and down would
+    // leave the line, for a shell's history.
+    override func beginFloatingCursor(at point: CGPoint) {
+        if markedTextRange != nil { unmarkText() }
+        flush()
+        (floatStart, floated) = (point.x, 0)
+    }
+    override func updateFloatingCursor(at point: CGPoint) {
+        guard let floatStart, let terminal else { return }
+        let cells = Int((point.x - floatStart) / max(terminal.renderer.cellSize.width, 1))
+        guard cells != floated else { return }
+        terminal.moveCursor(by: cells - floated)
+        floated = cells
+    }
+    override func endFloatingCursor() {
+        guard floatStart != nil else { return }
+        floatStart = nil
+        if floated != 0 { forget() }
+    }
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         let rest = presses.filter { press in press.key.map { terminal?.press($0) != true } ?? true }

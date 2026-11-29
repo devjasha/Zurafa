@@ -93,7 +93,7 @@ struct TerminalScreen: View {
                 }
                 .presentationDetents([.medium, .large])
             }
-            // Typing to an agent is prose: autocorrect, predictions and dictation, as in any text field.
+            // Typing to an agent is prose: autocorrect, predictions and capitals, as in any text field.
             .onAppear { view.prose = block?.hasChat == true }
             .onChange(of: id) { view.prose = block?.hasChat == true }
             .onChange(of: block?.hasChat) { _, agent in view.prose = agent == true }
