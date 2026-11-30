@@ -22,6 +22,10 @@ jobs:
           sparse-checkout: |
             /*
             !/website/dist/releases/
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: tailscale/go.mod
+          cache-dependency-path: tailscale/go.sum
       - name: Rust
         working-directory: rust
         run: cargo test --locked
