@@ -36,4 +36,9 @@ jobs:
         working-directory: apps/macos
         run: swift --version && swift test
       - name: Website
-        run: python3 website/build.py && python3 website/check.py
+        run: |
+          # The checkout leaves the installers out; empty stand-ins for the committed ones keep the link check honest.
+          mkdir -p website/dist/releases
+          git ls-files -z website/dist/releases | xargs -0 touch
+          python3 website/build.py
+          python3 website/check.py
