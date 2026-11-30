@@ -218,7 +218,7 @@ import Network
         posix_spawn_file_actions_init(&files)
         defer { posix_spawn_file_actions_destroy(&files) }
         for fd: Int32 in 0...2 { posix_spawn_file_actions_addopen(&files, fd, "/dev/null", fd == 0 ? O_RDONLY : O_WRONLY, 0) }
-        let argv = [path, "--socket", Self.socket].map { strdup($0) } + [nil]
+        let argv: [UnsafeMutablePointer<CChar>?] = [path, "--socket", Self.socket].map { (s: String) in strdup(s) } + [nil]
         defer { argv.forEach { free($0) } }
         var pid = pid_t()
         let r = posix_spawn(&pid, path, &files, &attr, argv, environ)

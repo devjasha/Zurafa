@@ -34,6 +34,6 @@ jobs:
         run: go vet ./...
       - name: Swift
         working-directory: apps/macos
-        run: swift test
+        run: swift --version && swift test
       - name: Website
         run: python3 website/build.py && python3 website/check.py
