@@ -10,6 +10,7 @@ case "$variant" in
     bundle_identifier="app.zurafa.zurafa-development"
     app_support_name="ZurafaDevelopment"
     offers_cli_install="false"
+    feed=""
     ;;
   release|production|prod)
     app_name="Zurafa"
@@ -17,6 +18,7 @@ case "$variant" in
     bundle_identifier="app.zurafa.Zurafa"
     app_support_name="Zurafa"
     offers_cli_install="true"
+    feed="<key>SUFeedURL</key><string>https://zurafa-website.vercel.app/appcast.xml</string>"
     ;;
   *)
     echo "unknown ZURAFA_BUILD_VARIANT: $variant (expected development or release)" >&2
@@ -135,7 +137,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <key>UTTypeDescription</key><string>Zurafa pane</string>
     <key>UTTypeConformsTo</key><array><string>public.data</string></array>
   </dict></array>
-  <key>SUFeedURL</key><string>https://zurafa-website.vercel.app/appcast.xml</string>
+  $feed
   <key>SUPublicEDKey</key><string>Ck60GZlfckjuZg1qeMfyvfWzsEVAHlkGHdDyX0hG630=</string>
   <key>ZURAFAApplicationSupportName</key><string>$app_support_name</string>
   <key>ZURAFAOffersCLIInstall</key><$offers_cli_install/>

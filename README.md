@@ -17,7 +17,7 @@
 
 A macOS terminal workspace: a SwiftUI app (`apps/macos`) whose terminals and workspace state live in a Rust daemon (`rust/`). The `zurafa-events` crate owns typed events, subscriptions, and snapshots; the socket protocol is documented in `docs/ipc-protocol.md`.
 
-**Website:** [zurafa.rare-haven-5290.chatgpt.site](https://zurafa.rare-haven-5290.chatgpt.site) · **Documentation:** [Getting started and reference](https://zurafa.rare-haven-5290.chatgpt.site/docs/)
+**Website:** [zurafa-website.vercel.app](https://zurafa-website.vercel.app) · **Documentation:** [Getting started and reference](https://zurafa-website.vercel.app/docs/)
 
 ## Achievements
 
@@ -35,7 +35,7 @@ A macOS terminal workspace: a SwiftUI app (`apps/macos`) whose terminals and wor
 
 ## Download for macOS
 
-Download the latest macOS DMG from [GitHub Releases](https://github.com/devjasha/Zurafa/releases), open it, and drag `Zurafa.app` into Applications. The current beta supports Apple Silicon Macs running macOS 14 or newer.
+Download the latest macOS DMG from [GitHub Releases](https://github.com/devjasha/Zurafa/releases), open it, and drag `Zurafa.app` into Applications. The current beta supports Apple silicon and Intel Macs running macOS 14 or newer.
 
 Release builds are signed with Developer ID and can be notarized with Apple before publishing. The app includes Sparkle auto-updates and checks `https://zurafa-website.vercel.app/appcast.xml`.
 

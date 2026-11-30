@@ -58,7 +58,7 @@ import UserNotifications
     private var heard = ContinuousClock.now
 
     /// `my-mac-zurafa.tail1234.ts.net`, optionally as `https://…` or with `:port`.
-    /// Port 443 is TLS; any other port (a Linux host's 7297) is plain TCP inside the tailnet.
+    /// Port 443 is TLS; any other port (a Linux host's 7297) is plain TCP, allowed only inside the tailnet.
     static func endpoint(_ address: String) -> (host: String, port: UInt16) {
         var trimmed = address.trimmingCharacters(in: .whitespaces)
         if trimmed.lowercased().hasPrefix("https://") { trimmed.removeFirst(8) }
@@ -67,6 +67,18 @@ import UserNotifications
             return (String(trimmed[..<colon]), port)
         }
         return (trimmed, defaultPort)
+    }
+
+    /// Tailscale's own ranges, 100.64.0.0/10 and fd7a:115c:a1e0::/48, and this device (the simulator).
+    nonisolated static func isTailnet(_ endpoint: NWEndpoint?) -> Bool {
+        guard case .hostPort(let host, _)? = endpoint else { return false }
+        switch host {
+        case .ipv4(let a):
+            let b = [UInt8](a.rawValue)
+            return b[0] == 127 || (b[0] == 100 && b[1] & 0xC0 == 64)
+        case .ipv6(let a): return a.isLoopback || [UInt8](a.rawValue.prefix(6)) == [0xFD, 0x7A, 0x11, 0x5C, 0xA1, 0xE0]
+        default: return false
+        }
     }
 
     func connect(to address: String) {
@@ -83,7 +95,12 @@ import UserNotifications
             MainActor.assumeIsolated {
                 guard let self, self.conn === c else { return }
                 switch s {
-                case .ready: self.upgrade(c, host: host)
+                case .ready:
+                    // Checked on the address really reached, before anything is sent: only Tailscale encrypts plain TCP.
+                    guard port == 443 || Self.isTailnet(c.currentPath?.remoteEndpoint) else {
+                        return self.drop(c, reason: "\(host) is not a Tailscale address, so nothing would encrypt this connection. Use its Tailscale name or 100.x address.")
+                    }
+                    self.upgrade(c, host: host)
                 case .waiting(let e), .failed(let e):
                     self.drop(c, reason: "Can't reach \(host) (\(e.localizedDescription)). Is Tailscale on here and on the Mac?")
                 default: break
@@ -193,6 +210,9 @@ import UserNotifications
                         }
                         let status = String(decoding: self.head[..<end.lowerBound], as: UTF8.self).split(separator: " ").dropFirst().first ?? ""
                         guard status == "101" else { throw DaemonError(Self.explain(String(status))) }
+                        guard String(decoding: self.head[..<end.lowerBound], as: UTF8.self).lowercased().components(separatedBy: "\r\n").contains("upgrade: zurafa") else {
+                            throw DaemonError("Unexpected reply from the Mac")
+                        }
                         bytes = self.head[end.upperBound...]
                         self.upgraded = true
                         self.handshake(c)

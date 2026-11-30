@@ -681,10 +681,15 @@ struct ServerPane: View {
     /// The app relaunches the daemon as soon as it goes away. Daemons from before server.status
     /// do not report their pid, so find those by the socket the app started them with.
     private func restart() {
-        if let pid = status?.pid { kill(pid, SIGTERM); return }
+        if let pid = status?.pid {
+            // By name, not path: after an update the running daemon's file is gone, and its path with it.
+            var name = [CChar](repeating: 0, count: 64)
+            if pid > 1, proc_name(pid, &name, UInt32(name.count)) > 0, String(cString: name) == "zurafa-daemon" { kill(pid, SIGTERM) }
+            return
+        }
         let pkill = Process()
         pkill.executableURL = URL(fileURLWithPath: "/usr/bin/pkill")
-        pkill.arguments = ["-TERM", "-f", "zurafa-daemon --socket \(DaemonClient.socket)$"]
+        pkill.arguments = ["-TERM", "-f", "(^|/)zurafa-daemon --socket \(DaemonClient.socket)$"]
         try? pkill.run()
     }
 

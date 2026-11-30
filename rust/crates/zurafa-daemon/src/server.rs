@@ -398,7 +398,8 @@ fn save_image(bytes: &[u8], name: Option<&str>) -> std::io::Result<String> {
         _ => format!("zurafa-paste-{nanos}.{}", if bytes.starts_with(b"\x89PNG") { "png" } else { "jpg" }),
     };
     let path = std::env::temp_dir().join(file);
-    std::io::Write::write_all(&mut std::fs::OpenOptions::new().write(true).create_new(true).open(&path)?, bytes)?;
+    use std::os::unix::fs::OpenOptionsExt;
+    std::io::Write::write_all(&mut std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path)?, bytes)?;
     Ok(path.to_string_lossy().into_owned())
 }
 fn label() -> String {
@@ -639,6 +640,7 @@ async fn request(
         Request::UiChatRead { id, block, from, .. } => {
             // A remote pane's agent runs on its host: the chat comes from the daemon there.
             let snapshot = terms.dispatcher.snapshot();
+            crate::chat::retain(|b| snapshot.sessions.values().any(|s| s.blocks.contains_key(b)));
             let Some((pid, remote)) = snapshot.sessions.values().find_map(|s| {
                 let b = s.blocks.get(&block)?;
                 Some((b.foreground.as_ref().map(|p| p.pid), s.remote.as_ref().map(crate::hosts::ssh_destination)))
@@ -900,7 +902,7 @@ where
     S: AsyncRead + AsyncWrite + Send + 'static,
 {
     let (mut r, mut w) = tokio::io::split(stream);
-    let Some(first) = recv(&mut r).await else {
+    let Ok(Some(first)) = tokio::time::timeout(std::time::Duration::from_secs(30), recv(&mut r)).await else {
         return;
     };
     let id = first.get("id").cloned();

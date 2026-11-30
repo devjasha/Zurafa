@@ -50,7 +50,7 @@ fn bridge_script(build: &str) -> String {
 
 fn upload_script(build: &str, name: &str) -> String {
     remote_command(&format!(
-        "d=\"$HOME/.zurafa/{build}\"; mkdir -p -m 700 \"$d\" && cat > \"$d/{name}.tmp\" && chmod 755 \"$d/{name}.tmp\" && mv \"$d/{name}.tmp\" \"$d/{name}\""
+        "d=\"$HOME/.zurafa/{build}\"; umask 077; mkdir -p \"$d\" && chmod 700 \"$HOME/.zurafa\" \"$d\" && t=$(mktemp \"$d/{name}.XXXXXX\") && cat > \"$t\" && chmod 755 \"$t\" && mv \"$t\" \"$d/{name}\" || {{ rm -f \"$t\"; exit 1; }}"
     ))
 }
 

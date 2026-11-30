@@ -1,7 +1,7 @@
 //! Phones that asked for agent notifications. The iOS app registers its APNs token here; the Mac
 //! app reads the list and sends each notification through the push relay.
 use serde::{Deserialize, Serialize};
-use std::{fs, path::PathBuf};
+use std::{fs, io::Write, os::unix::fs::OpenOptionsExt, path::PathBuf};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Device {
@@ -19,6 +19,8 @@ pub struct Device {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub activity_token: Option<String>,
 }
+
+const MAX_DEVICES: usize = 32;
 
 pub struct Devices {
     path: PathBuf,
@@ -66,6 +68,9 @@ impl Devices {
         // One entry per phone: a reinstall gets a new token under the same name.
         self.list.retain(|d| d.token != device.token && (device.name.is_empty() || d.name != device.name));
         self.list.push(device);
+        if self.list.len() > MAX_DEVICES {
+            self.list.remove(0); // the phone that registered longest ago
+        }
         self.save()
     }
 
@@ -79,7 +84,10 @@ impl Devices {
             fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
         let tmp = self.path.with_extension("json.tmp");
-        fs::write(&tmp, serde_json::to_vec_pretty(&self.list).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        // Whoever knows a token can push to that phone. A leftover temp file would keep its old mode.
+        let _ = fs::remove_file(&tmp);
+        let mut file = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp).map_err(|e| e.to_string())?;
+        file.write_all(&serde_json::to_vec_pretty(&self.list).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
         fs::rename(tmp, &self.path).map_err(|e| e.to_string())
     }
 }
@@ -97,6 +105,13 @@ mod tests {
         devices.register(json(&"a".repeat(64))).unwrap();
         devices.register(json(&"b".repeat(64))).unwrap();
         assert_eq!(Devices::at(path.clone()).list(), vec![device(&"b".repeat(64))]);
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        for i in 0..40 {
+            devices.register(serde_json::json!({"token": format!("{i:064x}"), "name": format!("phone {i}")})).unwrap();
+        }
+        assert_eq!((devices.list().len(), devices.list()[0].name.as_str()), (MAX_DEVICES, "phone 8"));
+        devices.list = vec![device(&"b".repeat(64))];
         assert!(devices.register(json("not-hex")).is_err());
         devices.unregister(&"b".repeat(64)).unwrap();
         assert!(Devices::at(path.clone()).list().is_empty());

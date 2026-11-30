@@ -10,7 +10,7 @@
 //! An admitted caller sends an HTTP/1.1 `GET` with `Upgrade: zurafa`; after the 101 the
 //! connection carries the same length-prefixed frames as the daemon's own Unix socket.
 use crate::{hosts::tailscale, login, pty::Terminals, server};
-use tokio::task::AbortHandle;
+use tokio::{sync::Semaphore, task::AbortHandle};
 use serde_json::{json, Value};
 use std::{
     fs,
@@ -25,6 +25,12 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWrite
 use tokio::net::{TcpListener, UnixListener};
 
 pub const DEFAULT_PORT: u16 = 7297;
+
+/// Admitted connections at once, and unadmitted callers being looked up: both stay well below
+/// tokio's 512 blocking threads, which each of them may hold one of.
+static OPEN: Semaphore = Semaphore::const_new(256);
+static WHOIS: Semaphore = Semaphore::const_new(16);
+const HEAD_TIME: Duration = Duration::from_secs(10);
 
 #[derive(Debug, PartialEq)]
 pub enum Listen {
@@ -137,6 +143,10 @@ async fn hand_off<S>(mut stream: BufReader<S>, target: &Target, principal: Value
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
+    let Ok(_open) = OPEN.try_acquire() else {
+        let _ = respond(&mut stream, BUSY).await;
+        return;
+    };
     match target {
         Target::Daemon(terms) => {
             if respond(&mut stream, SWITCHING).await.is_ok() {
@@ -226,12 +236,14 @@ async fn serve_tailnet<S>(stream: S, peer: IpAddr, target: Target, me: Arc<Value
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
+    let Ok(asking) = WHOIS.acquire().await else { return };
     let whois = tokio::task::spawn_blocking(move || tailscale(&["whois", "--json", &peer.to_string()]))
         .await
         .ok()
         .flatten()
         .and_then(|out| serde_json::from_slice(&out).ok())
         .unwrap_or(Value::Null);
+    drop(asking);
     let mut stream = BufReader::new(stream);
     // Admit before reading anything from the caller. Any Tailscale-User-* headers are ignored here:
     // only Serve can vouch for those.
@@ -308,6 +320,7 @@ fn admit_serve(login: Option<&str>, owner: Option<&str>, allow_identified: bool)
 }
 
 pub const SWITCHING: &str = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: zurafa\r\nConnection: Upgrade\r\n\r\n";
+const BUSY: &str = "HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n";
 const UPGRADE_REQUIRED: &str = "HTTP/1.1 426 Upgrade Required\r\nUpgrade: zurafa\r\nConnection: close\r\nContent-Length: 0\r\n\r\n";
 
 pub fn forbidden(why: &str) -> String {
@@ -334,6 +347,10 @@ fn is_upgrade(line: &str, headers: &[(String, String)]) -> bool {
 
 /// Reads an HTTP/1.1 request head (at most 8 KiB): its request line and headers, names lowercased.
 async fn read_head<S: AsyncRead + Unpin>(stream: &mut BufReader<S>) -> io::Result<(String, Vec<(String, String)>)> {
+    tokio::time::timeout(HEAD_TIME, read_head_lines(stream)).await?
+}
+
+async fn read_head_lines<S: AsyncRead + Unpin>(stream: &mut BufReader<S>) -> io::Result<(String, Vec<(String, String)>)> {
     let mut head = (&mut *stream).take(8192);
     let mut line = String::new();
     head.read_line(&mut line).await?;
@@ -427,6 +444,14 @@ mod tests {
         let mut rest = [0; 6];
         server.read_exact(&mut rest).await.unwrap();
         assert_eq!(&rest, b"FRAMES");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_caller_that_never_finishes_its_request_is_dropped() {
+        let (mut client, server) = tokio::io::duplex(1024);
+        client.write_all(b"GET / HTTP/1.1\r\n").await.unwrap();
+        let err = read_upgrade(&mut BufReader::new(server)).await.unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::TimedOut);
     }
 
     #[tokio::test]

@@ -4,7 +4,7 @@ The source repository is [devjasha/Zurafa on GitHub](https://github.com/devjasha
 
 ## Prerequisites
 
-Use a Mac with Xcode/Swift tooling and Rust/Cargo installed. The Swift package targets macOS 14 or newer; the release currently builds for Apple Silicon. Dependencies are resolved through SwiftPM and Cargo.
+Use a Mac with Xcode/Swift tooling and Rust/Cargo installed. The Swift package targets macOS 14 or newer; the release builds for Apple silicon and Intel. Dependencies are resolved through SwiftPM and Cargo.
 
 ## Build the app bundle
 

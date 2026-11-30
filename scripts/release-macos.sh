@@ -95,7 +95,7 @@ create_zip() {
 }
 
 create_appcast() {
-  [[ -x "$generate_appcast" ]] || { echo "missing Sparkle generate_appcast: $generate_appcast" >&2; return 0; }
+  [[ -x "$generate_appcast" ]] || { echo "missing Sparkle generate_appcast: $generate_appcast" >&2; exit 1; }
 
   mkdir -p "$sparkle_dir"
   # generate_appcast reuses existing deltas by name, so a rebuilt release would ship deltas of the old build.
@@ -112,6 +112,12 @@ create_appcast() {
     --download-url-prefix "$feed_origin/releases/" \
     --link "$feed_origin/" \
     "$sparkle_dir"
+
+  # Without the signing key in the keychain the feed comes out unsigned, and Sparkle refuses every update in it.
+  if ! awk 'BEGIN { RS = "<" } /^enclosure/ { n++; if (!/edSignature="[^"]/) bad = 1 } END { exit bad || !n }' "$sparkle_dir/appcast.xml"; then
+    echo "appcast.xml has no updates or unsigned ones: is the Sparkle key in this keychain?" >&2
+    exit 1
+  fi
 
   mkdir -p "$root/website/dist/releases"
   cp "$sparkle_dir/appcast.xml" "$root/website/dist/appcast.xml"

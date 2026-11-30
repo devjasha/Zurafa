@@ -2,11 +2,23 @@
 // The Mac app posts {token, sandbox, title, subtitle, body, pane, thread, category}; this holds the key.
 // With kind "activity" it drives the "Zurafa agents" Live Activity instead: {token, sandbox, event, state, attributes?, alert?, dismissal?}.
 // Vercel env: APNS_KEY (contents of the .p8 file), APNS_KEY_ID, APNS_TEAM_ID, optional APNS_TOPIC.
-// shortcut: no auth or rate limit; anyone holding a phone's token could push to it. Add a per-Mac secret if abused.
+// The token is the credential: it is unguessable, and only the phone and its Mac have it.
+// shortcut: limits count per server instance; add a Vercel Firewall rate limit on /api/push if abused.
 const http2 = require('node:http2');
 const crypto = require('node:crypto');
 
 let cached = { token: null, at: 0 };
+
+let counts = { minute: 0, seen: new Map() };
+
+/** Whether `key` is still within `limit` requests this minute. */
+function allowed(key, limit, now = Date.now()) {
+  const minute = Math.floor(now / 60000);
+  if (counts.minute !== minute || counts.seen.size > 10000) counts = { minute, seen: new Map() };
+  const n = (counts.seen.get(key) || 0) + 1;
+  counts.seen.set(key, n);
+  return n <= limit;
+}
 
 /** APNs provider token: ES256 JWT, valid an hour, which Apple asks to refresh at most every 20 minutes. */
 function providerToken(now = Math.floor(Date.now() / 1000)) {
@@ -76,8 +88,12 @@ function activityPayload(b) {
 
 module.exports = async (req, res) => {
   if (req.method !== 'POST') return res.status(405).json({ error: 'POST only' });
+  // Vercel sets x-real-ip itself; a caller cannot choose it.
+  if (!allowed(`ip ${req.headers['x-real-ip']}`, 300)) return res.status(429).json({ error: 'too many requests' });
   const b = req.body || {};
   if (typeof b.token !== 'string' || !/^[0-9a-f]{32,200}$/i.test(b.token)) return res.status(400).json({ error: 'invalid token' });
+  // A Mac pushes an activity every 5 s at most, plus one whenever an agent blocks.
+  if (!allowed(`token ${b.token.toLowerCase()}`, 60)) return res.status(429).json({ error: 'too many requests' });
   const activity = b.kind === 'activity';
   const payload = activity ? activityPayload(b) : {
     aps: {
@@ -98,5 +114,6 @@ module.exports = async (req, res) => {
   }
 };
 
+module.exports.allowed = allowed;
 module.exports.providerToken = providerToken;
 module.exports.activityPayload = activityPayload;

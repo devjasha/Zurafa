@@ -26,6 +26,8 @@ struct Term {
 
 /// Recent output kept so a client that reconnects can catch up on what it missed.
 const REPLAY_BYTES: usize = 256 * 1024;
+/// Each terminal holds about four threads and a PTY, and macOS has 511 PTYs in all.
+const MAX_TERMINALS: usize = 256;
 
 #[derive(Default)]
 struct Replay {
@@ -386,6 +388,9 @@ impl Terminals {
         let session = session.as_str();
         let split = split.as_deref();
         let _guard = self.control.lock().unwrap();
+        if self.map.lock().unwrap().len() >= MAX_TERMINALS {
+            return Err(format!("{MAX_TERMINALS} terminals are already open; close some first"));
+        }
         if cols == 0 || rows == 0 {
             return Err("terminal dimensions must be positive".into());
         }

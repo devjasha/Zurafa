@@ -653,22 +653,25 @@ impl Drop for BodyFile {
 /// in a private file, kept until the returned guard drops (after curl is done).
 fn curl(cfg: &Config, method: &str, path: &str, body: Option<&Value>, stream: bool) -> std::io::Result<(Child, Option<BodyFile>)> {
     let q = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
-    let mut conf = format!("url = {}\nrequest = {method}\nconnect-timeout = 5\n", q(&format!("{}{path}", cfg.url)));
+    let mut conf = format!("url = {}\nrequest = {method}\nconnect-timeout = 5\nproto = \"=http,https\"\n", q(&format!("{}{path}", cfg.url)));
     if !cfg.key.is_empty() {
         conf += &format!("header = {}\n", q(&format!("Authorization: Bearer {}", cfg.key)));
     }
     let file = match body {
         Some(b) => {
             static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-            let path = std::env::temp_dir().join(format!("zurafa-hermes-{}-{}.json", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+            let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
+            let path = std::env::temp_dir().join(format!("zurafa-hermes-{nanos}-{}-{}.json", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+            // create_new follows no planted link; the guard comes after it, so only our own file is ever removed.
+            let mut out = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path)?;
             let file = BodyFile(path);
-            OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&file.0)?.write_all(b.to_string().as_bytes())?;
+            out.write_all(b.to_string().as_bytes())?;
             conf += &format!("header = \"Content-Type: application/json\"\ndata-binary = {}\n", q(&format!("@{}", file.0.display())));
             Some(file)
         }
         None => None,
     };
-    conf += if stream { "no-buffer\nheader = \"Accept: text/event-stream\"\n" } else { "max-time = 20\n" };
+    conf += if stream { "no-buffer\nspeed-limit = 1\nspeed-time = 1800\nheader = \"Accept: text/event-stream\"\n" } else { "max-time = 20\n" };
     let mut child = Command::new("curl")
         .args(["--silent", "--show-error", "--fail-with-body", "--config", "-"])
         .stdin(Stdio::piped())

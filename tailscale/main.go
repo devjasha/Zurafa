@@ -112,7 +112,9 @@ func main() {
 		}},
 		FlushInterval: -1,
 	}
-	log.Fatal(http.Serve(ln, proxy))
+	// No read or write timeout: terminals stay connected for days.
+	server := &http.Server{Handler: proxy, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+	log.Fatal(server.Serve(ln))
 }
 
 // watch reports the device's state, starts sign-in when it needs one, and fetches the certificate.

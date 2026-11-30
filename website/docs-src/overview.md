@@ -21,4 +21,4 @@ Multiple sessions, tabs, split panes, focus and zoom controls, file previews, im
 
 ## Current limits
 
-This is an Apple Silicon build only. It is signed with Developer ID and notarized by Apple. Open sessions live in daemon memory and do not survive a daemon restart. Zurafa does not yet include Lua scripting or mosh transport. [Read the full limits and troubleshooting guide](/docs/troubleshooting/).
+The app runs on Apple silicon and Intel Macs. It is signed with Developer ID and notarized by Apple. Open sessions live in daemon memory and do not survive a daemon restart. Zurafa does not yet include Lua scripting or mosh transport. [Read the full limits and troubleshooting guide](/docs/troubleshooting/).

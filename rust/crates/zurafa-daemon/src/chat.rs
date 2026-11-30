@@ -65,12 +65,16 @@ fn command(args: &[String]) -> Result<Command, String> {
     Ok(cmd)
 }
 
+/// Stops the follows of panes `open` no longer knows.
+pub fn retain(open: impl Fn(&str) -> bool) {
+    follows().lock().unwrap().retain(|block, _| open(block));
+}
+
 /// The chat lines of `block` from `from` on, and the index to ask from next. The first read starts
 /// following the agent in front, process `pid`; later lines arrive as it writes them. Another
 /// process in front (the agent restarted, or wasn't running yet) starts a new follow, numbered on
 /// from the old one, which a client reads from its start. `remote` is the SSH destination of a
 /// remote pane's host, where `pid` runs.
-// shortcut: a pane's last follow runs until the daemon exits, even after the pane closes; drop them with their panes if many pile up.
 pub fn read(block: &str, from: usize, pid: u32, remote: Option<Vec<String>>) -> Result<(Vec<String>, usize), String> {
     let follow = {
         let mut map = follows().lock().unwrap();

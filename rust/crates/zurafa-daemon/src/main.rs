@@ -17,7 +17,7 @@ mod server;
 mod service;
 mod tsnet;
 
-use std::os::unix::fs::{DirBuilderExt, FileTypeExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, FileTypeExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::process::CommandExt;
 use std::process::Stdio;
 use std::{env, fs, io, path::PathBuf};
@@ -127,6 +127,9 @@ async fn main() -> io::Result<()> {
             .mode(0o700)
             .create(dir)?;
     }
+    // Held until the socket is bound, so two daemons starting at once cannot both take it over.
+    let takeover = fs::OpenOptions::new().write(true).create(true).truncate(false).mode(0o600).open(path.with_extension("lock"))?;
+    takeover.lock()?;
     if UnixStream::connect(&path).await.is_ok() {
         println!("zurafa-daemon is already running at {}", path.display());
         return Ok(());
@@ -135,9 +138,13 @@ async fn main() -> io::Result<()> {
     if fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_socket()) {
         fs::remove_file(&path)?;
     }
-    let listener = UnixListener::bind(&path)?;
-    // shortcut: chmod after bind leaves a brief umask-mode window, covered by the 0700 parent dir; upgrade to umask(0o177) around bind if --socket may sit in a shared dir
+    // SAFETY: umask cannot fail. Nothing is spawned yet that could inherit it.
+    let umask = unsafe { libc::umask(0o177) };
+    let listener = UnixListener::bind(&path);
+    unsafe { libc::umask(umask) };
+    let listener = listener?;
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
+    drop(takeover);
 
     let _hup = signal(SignalKind::hangup())?; // installing a handler (not SIG_IGN) keeps children's default dispositions
     let (mut term, mut int) = (

@@ -1,3 +1,4 @@
+import Network
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -220,6 +221,10 @@ struct HermesPane: View {
                                       color: Binding(get: { color }, set: { color = $0; look() }))
                 }
                 TextField("Server URL", text: $url)
+                if Self.unencrypted(url) {
+                    Label("This address is not encrypted: others on the network could read your API key and messages. Use https, or Hermes' Tailscale address.", systemImage: "exclamationmark.triangle")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
                 SecureField("API Key", text: $key, prompt: Text(status?.hasKey == true ? "Saved" : "API_SERVER_KEY"))
                 LabeledContent {
                     Button("Connect") { Task { await config(save: true) } }
@@ -287,6 +292,17 @@ struct HermesPane: View {
         } catch {
             self.error = error.localizedDescription
         }
+    }
+
+    /// Plain http to anything but this Mac or a Tailscale device (100.64.0.0/10, *.ts.net).
+    static func unencrypted(_ url: String) -> Bool {
+        guard let parts = URLComponents(string: url.trimmingCharacters(in: .whitespaces)), parts.scheme?.lowercased() == "http",
+              let host = parts.host?.lowercased(), !host.isEmpty else { return false }
+        if host == "localhost" || host == "[::1]" || host.hasSuffix(".ts.net") || host.hasPrefix("[fd7a:115c:a1e0:") { return false }
+        // Only a literal address counts: 127.evil.com is a name.
+        guard let ip = IPv4Address(host), host.split(separator: ".").count == 4 else { return true }
+        let b = [UInt8](ip.rawValue)
+        return !(b[0] == 127 || (b[0] == 100 && b[1] & 0xC0 == 64))
     }
 
     /// Without `save` only asks how things stand; with it saves the URL, and the key when one was typed.

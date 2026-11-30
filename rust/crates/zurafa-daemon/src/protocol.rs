@@ -3,6 +3,8 @@ use std::io::{Error, ErrorKind, Result};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 pub const MAX_FRAME: usize = 16 * 1024 * 1024;
+/// Long enough for a phone to send a big image over a slow link.
+const BODY_TIME: std::time::Duration = std::time::Duration::from_secs(300);
 
 /// Client-to-daemon messages. Requests carry an id, fire-and-forget ones do not.
 #[derive(Deserialize)]
@@ -62,8 +64,12 @@ pub async fn read_frame<R: AsyncRead + Unpin>(r: &mut R) -> Result<Vec<u8>> {
     if len > MAX_FRAME {
         return Err(Error::new(ErrorKind::InvalidData, "frame too large"));
     }
-    let mut body = vec![0; len];
-    r.read_exact(&mut body).await?;
+    // Grows as bytes arrive, so a length alone reserves nothing; the wait for the next frame stays unbounded.
+    let mut body = Vec::new();
+    tokio::time::timeout(BODY_TIME, r.take(len as u64).read_to_end(&mut body)).await??;
+    if body.len() < len {
+        return Err(ErrorKind::UnexpectedEof.into());
+    }
     Ok(body)
 }
 
@@ -97,6 +103,22 @@ mod tests {
         );
         assert_eq!(read_frame(&mut r).await.unwrap(), b"");
         assert!(read_frame(&mut r).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn rejects_a_frame_cut_short() {
+        let mut wire = 10u32.to_be_bytes().to_vec();
+        wire.extend_from_slice(b"short");
+        let err = read_frame(&mut &wire[..]).await.unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::UnexpectedEof);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn gives_up_on_a_frame_that_never_arrives() {
+        let (mut client, mut server) = tokio::io::duplex(64);
+        client.write_all(&10u32.to_be_bytes()).await.unwrap();
+        let err = read_frame(&mut server).await.unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::TimedOut);
     }
 
     #[tokio::test]

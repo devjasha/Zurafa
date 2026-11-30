@@ -3,7 +3,9 @@ import SwiftUI
 
 /// An `ObservableObject`, so SwiftUI puts it in every view's environment.
 final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject, SPUUpdaterDelegate {
-    private lazy var updaterController = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: self, userDriverDelegate: nil)
+    private lazy var updaterController = SPUStandardUpdaterController(startingUpdater: Self.updates, updaterDelegate: self, userDriverDelegate: nil)
+    /// Development builds have no feed: they must never replace themselves with a release.
+    private static let updates = Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil
     /// Version of a newer release Sparkle found; drives the update indicators.
     @Published private(set) var availableUpdate: String?
 
@@ -14,7 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject, SPUU
         CLIInstaller.offerInstallIfNeeded()
         LidAwake.shared.start()
         // Silent probe: reports through the delegate without showing Sparkle's window.
-        updaterController.updater.checkForUpdateInformation()
+        if Self.updates { updaterController.updater.checkForUpdateInformation() }
     }
     func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
         availableUpdate = item.displayVersionString
@@ -28,7 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject, SPUU
         set { objectWillChange.send(); updaterController.updater.automaticallyChecksForUpdates = newValue }
     }
     func checkForUpdates() {
-        updaterController.checkForUpdates(nil)
+        if Self.updates { updaterController.checkForUpdates(nil) }
     }
 
     func applicationWillTerminate(_ n: Notification) {
