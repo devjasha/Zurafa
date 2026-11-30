@@ -12,7 +12,9 @@ enum ZurafaResources {
         bundles = bundles.filter { seenBundlePaths.insert($0.bundlePath).inserted }
 
         let baseURLs = bundles.flatMap { bundle in
-            [bundle.resourceURL, bundle.bundleURL, bundle.privateFrameworksURL].compactMap { $0 }
+            [bundle.resourceURL, bundle.bundleURL, bundle.privateFrameworksURL,
+             // Swift before 6.4 builds resources beside the test bundle, not inside it. Tests only: an app must not load from its parent folder.
+             bundle.bundleURL.pathExtension == "xctest" ? bundle.bundleURL.deletingLastPathComponent() : nil].compactMap { $0 }
         }
 
         var seenPaths = Set<String>()
