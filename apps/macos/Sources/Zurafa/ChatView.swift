@@ -228,6 +228,17 @@ struct ChatView: View {
                      },
                      earlier: turns.count > shown ? { shown += ChatView.page } : nil,
                      feed: feed, ws: ws, pinned: $pinned)
+                .overlay {
+                    if turns.isEmpty, !live, feed.problem == nil, feed.log.statusOnly {
+                        ContentUnavailableView {
+                            Label("No Messages to Show", systemImage: "bubble.left.and.bubble.right")
+                        } description: {
+                            Text(ChatLog.statusOnlyNote)
+                        } actions: {
+                            Button("Show Terminal") { ws.toggleChat(pane) }
+                        }
+                    }
+                }
             Group {
                 if live, let asked = feed.log.items.last(where: { !$0.questions.isEmpty && $0.result == nil }), !answered.contains(asked.id) {
                     QuestionCard(questions: asked.questions) { answers in

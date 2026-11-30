@@ -145,6 +145,8 @@ struct ChatLog {
     /// The agent has no transcript zurafa-orch can read: only its answers come in, so the view
     /// keeps the messages it sends itself.
     private(set) var statusOnly = false
+    /// What such a chat says while it is empty.
+    static let statusOnlyNote = "Zurafa can't read this agent's conversation. Only answers it reports show here; the terminal has everything."
     /// The model, effort and permission mode the agent last showed running with.
     private(set) var settings = AgentSettings()
     /// How full the context is and how much of the plan limit is spent, as the agent last reported.

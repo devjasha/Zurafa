@@ -134,6 +134,8 @@ struct PhoneChat: View {
                     }
                     if live && turns.isEmpty {
                         Label("\(name) working…", systemImage: "circle.dotted").foregroundStyle(.secondary).font(.subheadline)
+                    } else if turns.isEmpty, feed.log.statusOnly {
+                        ContentUnavailableView("No Messages to Show", systemImage: "bubble.left.and.bubble.right", description: Text(ChatLog.statusOnlyNote))
                     }
                     Color.clear.frame(height: 1).id("end")
                 }
