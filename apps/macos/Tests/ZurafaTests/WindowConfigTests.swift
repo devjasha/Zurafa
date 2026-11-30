@@ -9,7 +9,7 @@ import XCTest
                               backing: .buffered,
                               defer: false)
 
-        WindowConfig.configure(window, appearance: .system)
+        WindowConfig.configure(window, scheme: nil)
 
         XCTAssertTrue(window.isOpaque)
         XCTAssertNotEqual(window.backgroundColor, .clear)

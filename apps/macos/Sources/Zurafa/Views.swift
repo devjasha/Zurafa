@@ -236,23 +236,23 @@ struct WindowDragView: NSViewRepresentable {
 
 /// Hidden title bar with an empty compact toolbar (traffic lights 14 pt in every style); the top bar is sized from where they land.
 struct WindowConfig: NSViewRepresentable {
-    let appearance: AppearanceMode
+    let scheme: ColorScheme?
     var translucent = false
     /// Where the traffic lights end (width) and twice their centre line (height), in window points.
     var onControls: (CGSize) -> Void = { _ in }
     func makeNSView(context: Context) -> NSView { NSView() }
     func updateNSView(_ v: NSView, context: Context) {
-        let appearance = appearance, translucent = translucent, onControls = onControls
+        let scheme = scheme, translucent = translucent, onControls = onControls
         DispatchQueue.main.async {
             guard let w = v.window else { return }
-            Self.configure(w, appearance: appearance, translucent: translucent)
+            Self.configure(w, scheme: scheme, translucent: translucent)
             if let zoom = w.standardWindowButton(.zoomButton), let frame = zoom.superview?.convert(zoom.frame, to: nil) {
                 onControls(CGSize(width: frame.maxX + 14, height: 2 * (w.frame.height - frame.midY)))
             }
         }
     }
 
-    @MainActor static func configure(_ w: NSWindow, appearance: AppearanceMode, translucent: Bool = false) {
+    @MainActor static func configure(_ w: NSWindow, scheme: ColorScheme?, translucent: Bool = false) {
         w.titleVisibility = .hidden
         w.titlebarAppearsTransparent = true
         w.styleMask.insert(.fullSizeContentView)
@@ -264,14 +264,15 @@ struct WindowConfig: NSViewRepresentable {
         // for a translucent window with `window-opacity`.
         w.isOpaque = !translucent
         w.backgroundColor = translucent ? .clear : .windowBackgroundColor
-        w.appearance = appearance == .system ? nil : NSAppearance(named: appearance == .dark ? .darkAqua : .aqua)
+        w.appearance = scheme.flatMap { NSAppearance(named: $0 == .dark ? .darkAqua : .aqua) }
         w.minSize = NSSize(width: 760, height: 480)
     }
 }
 
 struct RootView: View {
     @EnvironmentObject var ws: Workspace
-    @Environment(\.colorScheme) private var systemScheme
+    /// The app's appearance, not the window's: the theme's scheme overrides the window's, which would hide system changes.
+    private static let systemAppearance = NSApplication.shared.publisher(for: \.effectiveAppearance, options: [.new])
     @State private var windowSize = CGSize.zero
 
     var body: some View {
@@ -310,12 +311,13 @@ struct RootView: View {
         .environment(\.paneBackgroundImage, ws.backgroundImageEnabled ? ws.backgroundImage.map {
             PaneBackgroundImage(image: $0, opacity: ws.style.backgroundImageOpacity, filter: ws.backgroundFilter, window: windowSize)
         } : nil)
-        .background(WindowConfig(appearance: ws.appearance, translucent: ws.style.windowOpacity < 1) { controls in
+        .background(WindowConfig(scheme: Theme.scheme ?? ws.appearance.colorScheme, translucent: ws.style.windowOpacity < 1) { controls in
             if ws.windowControls != controls { ws.windowControls = controls } // unguarded, every publish would re-run this
         })
-        .preferredColorScheme(ws.appearance.colorScheme)
-        .onAppear { ws.syncTerminalAppearance(systemScheme) }
-        .onChange(of: systemScheme) { _, newScheme in ws.syncTerminalAppearance(newScheme) }
+        // The theme decides first: a light theme with the appearance set to dark would get dark glass and pane edges.
+        .preferredColorScheme(Theme.scheme ?? ws.appearance.colorScheme)
+        .onAppear { ws.syncTerminalAppearance() }
+        .onReceive(Self.systemAppearance) { _ in ws.syncTerminalAppearance() }
         .sheet(isPresented: $ws.newChatOpen) { NewChat().environmentObject(ws) }
         .confirmationDialog("Delete \(ws.name)?", isPresented: $ws.confirmCloseSession) {
             Button("Delete Workspace", role: .destructive) { ws.closeSession() }

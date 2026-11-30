@@ -639,9 +639,8 @@ enum EditorKind: String, Identifiable {
         setTabStripLayout(tabStripLayout == .horizontal ? .vertical : .horizontal)
     }
 
-    func syncTerminalAppearance(_ systemScheme: ColorScheme? = nil) {
-        let systemDark = systemScheme.map { $0 == .dark } ??
-            (NSApplication.shared.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua)
+    func syncTerminalAppearance() {
+        let systemDark = NSApplication.shared.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         TerminalStore.shared.setDark(appearance == .dark || (appearance == .system && systemDark))
         refreshTheme()
     }
