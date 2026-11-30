@@ -3,6 +3,23 @@
     <channel>
         <title>Zurafa</title>
         <item>
+            <title>0.1.48</title>
+            <pubDate>Mon, 30 Nov 2026 10:22:28 +0100</pubDate>
+            <link>https://zurafa-website.vercel.app/</link>
+            <sparkle:version>49</sparkle:version>
+            <sparkle:shortVersionString>0.1.48</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <sparkle:releaseNotesLink>https://zurafa-website.vercel.app/Zurafa-0.1.48-macos-universal.md</sparkle:releaseNotesLink>
+            <enclosure url="https://zurafa-website.vercel.app/releases/Zurafa-0.1.48-macos-universal.zip" length="44972398" type="application/octet-stream" sparkle:edSignature="UV+xkqOY9hb/0xa5PsKl68dHiUZX60U0QDydaj0WwtwaaeQ7k9nQwlr5rdSK7YroA/+XGAfVDXdNjgxVE0VcDA=="/>
+            <sparkle:deltas>
+                <enclosure url="https://zurafa-website.vercel.app/releases/Zurafa49-48.delta" sparkle:deltaFrom="48" length="3043874" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="976432" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="HpjLhZQODC09a7H9hzcv+tPrkMaB3uInFCw0ynBeu8K9bAjA2KhA/Kz8r/2Tr0Y3FaLuV2NDbDkbbfJkkpCVCA=="/>
+                <enclosure url="https://zurafa-website.vercel.app/releases/Zurafa49-47.delta" sparkle:deltaFrom="47" length="3115886" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="976432" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="eGQ5yTXTSuClRKuAI6uubnLzR6w521TBTE5Bs7bB8gpI2g5SQ1f/aUoOkynER59Oai7Y1CY0LtZEZGCbRiHMCQ=="/>
+                <enclosure url="https://zurafa-website.vercel.app/releases/Zurafa49-46.delta" sparkle:deltaFrom="46" length="3620122" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="976432" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="wPIFaXyXTHNzIZikLxVTr69p1Orwnq6PHgCEd/lzRqIepjQU5wFn4x0aZegEtzoen3rrKthMsTRZ7T7IhogkAg=="/>
+                <enclosure url="https://zurafa-website.vercel.app/releases/Zurafa49-45.delta" sparkle:deltaFrom="45" length="3695030" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="976432" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="0D6BfhlyZ7ia4EqpmCkHnskLMGz3hgiW4XSv39Dsxo/uQlq+WzgSpdMtCXMxX7TJX4HTDGRw8+oM1gJBIgdvCg=="/>
+                <enclosure url="https://zurafa-website.vercel.app/releases/Zurafa49-44.delta" sparkle:deltaFrom="44" length="3996218" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="976432" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="XSMT5ImvIWSU7ifzej0eXvEVOlc+PP9pOFtkgGxDTHO9gYpik81/IjJ9UEuC5d+DFOSvQLgDmi1UcUN/S9sZDw=="/>
+            </sparkle:deltas>
+        </item>
+        <item>
             <title>0.1.47</title>
             <pubDate>Sun, 29 Nov 2026 10:32:28 +0100</pubDate>
             <link>https://zurafa-website.vercel.app/</link>
@@ -34,23 +51,6 @@
                 <enclosure url="https://zurafa-website.vercel.app/releases/Zurafa47-44.delta" sparkle:deltaFrom="44" length="1923254" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="976432" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="czyEPifx4ojySYaa6D5mJJZpxdPhl+tIisYXPk961lBcmrFP2VU9P/T+BZbXuxwRYAuQTv+gjL4uQXJTWsFiAw=="/>
                 <enclosure url="https://zurafa-website.vercel.app/releases/Zurafa47-43.delta" sparkle:deltaFrom="43" length="4135766" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="976432" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="gVVaT0U7xBTXJk6o5EOAdgQ9OzoHUfbIASEhqlMjlXWLgEXoM2Xa9+ol5kU+9WInTFldDhPmcD0K3iKkhCJrAQ=="/>
                 <enclosure url="https://zurafa-website.vercel.app/releases/Zurafa47-40.delta" sparkle:deltaFrom="40" length="5616846" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="976432" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="hQ2LqARmN9YIrLzmifPk0T/biAwRLbngWGP757Qai51B1hu7Q+IEraVGuA6O69OfxGc/DK6H4kxR4mnj7eheAw=="/>
-            </sparkle:deltas>
-        </item>
-        <item>
-            <title>0.1.45</title>
-            <pubDate>Thu, 26 Nov 2026 10:58:39 +0100</pubDate>
-            <link>https://zurafa-website.vercel.app/</link>
-            <sparkle:version>46</sparkle:version>
-            <sparkle:shortVersionString>0.1.45</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <sparkle:releaseNotesLink>https://zurafa-website.vercel.app/Zurafa-0.1.45-macos-universal.md</sparkle:releaseNotesLink>
-            <enclosure url="https://zurafa-website.vercel.app/releases/Zurafa-0.1.45-macos-universal.zip" length="44722120" type="application/octet-stream" sparkle:edSignature="XutHEn31l+ACfF/qP+ycqxc/11Wml5VTl+z5NQP6v9pCRziYBNXmQzftOaYHF0lEwFtrQxjB9DaR3VEdakXqAw=="/>
-            <sparkle:deltas>
-                <enclosure url="https://zurafa-website.vercel.app/releases/Zurafa46-45.delta" sparkle:deltaFrom="45" length="1170182" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="976432" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="QpQclPM0tNq113s+1ceQWOETbmObHz18B7skZbl6SrMOS8KEnQnGhAoN75lK/WN+puk2ruvprIU1IMGT0JmlBg=="/>
-                <enclosure url="https://zurafa-website.vercel.app/releases/Zurafa46-44.delta" sparkle:deltaFrom="44" length="1542878" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="976432" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="tUSPNJa62KtJk3bFeOuFR6C5TQGUDNePySZdPNKhL3sNSi7+aWrFcj5EerRDA5DDcu2ugOphIwPCiZmNSrWbAQ=="/>
-                <enclosure url="https://zurafa-website.vercel.app/releases/Zurafa46-43.delta" sparkle:deltaFrom="43" length="3880782" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="976432" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="wAxXrks60BARtvD5HxAG0u7XpmnFRmO5ecH22FGi+0+u4yqNENOV7hFHu7vhEpB+LIlpIlvE7XZKqSJJbSIFAA=="/>
-                <enclosure url="https://zurafa-website.vercel.app/releases/Zurafa46-40.delta" sparkle:deltaFrom="40" length="5425466" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="976432" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="TzOTc5iBRIyZiYcjW8pmSIL85FW3uRR/zRawD1pDmThmuVfkzLWtmu3rIWc8VYwzDe/IR/b2SUxjhMVS1VmCCA=="/>
-                <enclosure url="https://zurafa-website.vercel.app/releases/Zurafa46-39.delta" sparkle:deltaFrom="39" length="6522558" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="976432" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="yON8rqKRKlbPtwRTIqlt2kCmTyOVSmGEB83Jg7aUQoLJ2OgOUNTnbkiP8+opH7F+5XSrIyEKmLy0JQBa/V4gDg=="/>
             </sparkle:deltas>
         </item>
         <item>

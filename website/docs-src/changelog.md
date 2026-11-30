@@ -2,6 +2,15 @@
 
 What changed in each Zurafa release. Zurafa installs updates itself through Sparkle, so you get these without downloading again. Downloads for every version are on [GitHub releases](https://github.com/devjasha/Zurafa/releases).
 
+## 0.1.48
+
+**November 30, 2026**
+
+- **Safer remote access.** The daemon limits open connections and terminals and drops callers that never finish a request. The Tailscale helper does the same for idle and slow connections.
+- **Private files stay private.** Temporary files, pasted images, phone notification tokens and the daemon's socket can only be read by you from the moment they are created.
+- **Hermes warns about unencrypted addresses.** Settings → Hermes tells you when your API key would travel over plain http.
+- **Windows follow the theme.** A light theme gets light window glass and pane edges even when the appearance is set to dark, and the other way around.
+
 ## 0.1.47
 
 **November 29, 2026**
