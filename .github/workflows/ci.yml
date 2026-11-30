@@ -1,0 +1,35 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          # website/dist/releases holds gigabytes of installers no test needs.
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/website/dist/releases/
+      - name: Rust
+        working-directory: rust
+        run: cargo test --locked
+      - name: Go
+        working-directory: tailscale
+        run: go vet ./...
+      - name: Swift
+        working-directory: apps/macos
+        run: swift test
+      - name: Website
+        run: python3 website/build.py && python3 website/check.py
