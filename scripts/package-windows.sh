@@ -1,32 +1,42 @@
 #!/usr/bin/env bash
-# Cross-builds the Windows daemon and CLI from a Mac: scripts/package-windows.sh <version>
-# Needs llvm-mingw (github.com/mstorsjo/llvm-mingw) in PATH.
+# Cross-builds Zurafa for Windows from a Mac: scripts/package-windows.sh <version>
+# Needs llvm-mingw (github.com/mstorsjo/llvm-mingw) in PATH, Go and npm. Not code signed.
+# ZURAFA_ORCH_SRC=<checkout> builds a local zurafa-orch instead of the pinned commit.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 version="${1:?usage: package-windows.sh <version>}"
 target_dir="${CARGO_TARGET_DIR:-$root/rust/target}"
 export CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER=x86_64-w64-mingw32-clang
 export CARGO_TARGET_AARCH64_PC_WINDOWS_GNULLVM_LINKER=aarch64-w64-mingw32-clang
-# No libunwind.dll beside the programs.
-export RUSTFLAGS="-C target-feature=+crt-static"
 linux=(x86_64-unknown-linux-musl aarch64-unknown-linux-musl)
 windows=(x86_64-pc-windows-gnullvm aarch64-pc-windows-gnullvm)
-cd "$root/rust"
 rustup target add "${linux[@]}" "${windows[@]}" >/dev/null
-cargo build --release --locked $(printf -- '--target %s ' "${windows[@]}")
-# The daemons remote sessions upload to Linux hosts.
-env -u RUSTFLAGS cargo build --release --locked -p zurafa-daemon $(printf -- '--target %s ' "${linux[@]}")
-mkdir -p "$root/build"
-cd "$root/build"
+static="-C target-feature=+crt-static" # no libunwind.dll beside the programs
+(cd "$root/rust"
+  RUSTFLAGS="$static" cargo build --release --locked $(printf -- '--target %s ' "${windows[@]}")
+  # The daemons remote sessions upload to Linux hosts.
+  cargo build --release --locked -p zurafa-daemon $(printf -- '--target %s ' "${linux[@]}"))
+if [ -n "${ZURAFA_ORCH_SRC:-}" ]; then orch_src=(--path "$ZURAFA_ORCH_SRC")
+else orch_src=(--git https://github.com/devjasha/zurafa-orch --rev "$(cat "$root/scripts/zurafa-orch.rev")"); fi
+rm -rf "$root/build/windows" "$root/build/orch-target-windows"
 for t in "${windows[@]}"; do
-  name="Zurafa-$version-windows-${t%%-*}-preview"
-  rm -rf "$name" "$name.zip"
-  mkdir -p "$name/bin"
-  cp "$target_dir/$t/release/zurafa.exe" "$target_dir/$t/release/zurafa-daemon.exe" "$name/bin/"
+  case "$t" in x86_64*) arch=x64 goarch=amd64 ;; *) arch=arm64 goarch=arm64 ;; esac
+  out="$root/build/windows/$arch"
+  mkdir -p "$out/bin"
+  RUSTFLAGS="$static" CARGO_NET_GIT_FETCH_WITH_CLI=true cargo install --quiet --locked --force "${orch_src[@]}" \
+    --target "$t" --target-dir "$root/build/orch-target-windows" --root "$root/build/orch-$t" zurafa-orch
+  cp "$target_dir/$t/release/"{zurafa,zurafa-daemon}.exe "$root/build/orch-$t/bin/zurafa-orch.exe" "$out/bin/"
+  (cd "$root/tailscale" && CGO_ENABLED=0 GOOS=windows GOARCH=$goarch go build -trimpath -ldflags="-s -w" -o "$out/bin/zurafa-tailscale.exe" .)
   for l in "${linux[@]}"; do
-    mkdir -p "$name/Resources/remote/$l"
-    cp "$target_dir/$l/release/zurafa-daemon" "$name/Resources/remote/$l/"
+    mkdir -p "$out/Resources/remote/$l"
+    cp "$target_dir/$l/release/zurafa-daemon" "$out/Resources/remote/$l/"
   done
-  zip -qr "$name.zip" "$name"
-  (cd "$root" && shasum -a 256 "build/$name.zip" > "build/$name.zip.sha256")
+done
+cd "$root/apps/windows"
+npm ci --no-audit --no-fund
+npx electron-builder --win --x64 --arm64 -c.extraMetadata.version="$version"
+cd "$root"
+for f in build/windows/dist/Zurafa-"$version"-windows-*.{exe,zip}; do
+  cp "$f" build/
+  shasum -a 256 "build/$(basename "$f")" > "build/$(basename "$f").sha256"
 done

@@ -50,7 +50,9 @@ jobs:
         with:
           persist-credentials: false
           filter: blob:none
-          sparse-checkout: rust
+          sparse-checkout: |
+            rust
+            apps/windows
       - name: Rust
         working-directory: rust
         # Unit tests assume a Unix machine; these are the ones that don't.
@@ -58,3 +60,6 @@ jobs:
           cargo test --locked -p zurafa-daemon --test windows
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo test --locked -p zurafa-daemon --bin zurafa-daemon win::
+      - name: App
+        working-directory: apps/windows
+        run: node --test test.js

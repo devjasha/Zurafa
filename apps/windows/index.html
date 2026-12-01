@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'">
+<title>Zurafa</title>
+<link rel="stylesheet" href="node_modules/@xterm/xterm/css/xterm.css">
+<link rel="stylesheet" href="style.css">
+<nav id="side" aria-label="Workspaces">
+  <div id="spaces"></div>
+  <div class="foot">
+    <button id="new-space">New workspace</button>
+    <button id="new-chat">New chat</button>
+    <button id="settings">Settings</button>
+  </div>
+</nav>
+<main>
+  <header>
+    <div id="tabs" role="tablist"></div>
+    <button id="new-tab" title="New tab (Ctrl+Shift+T)" aria-label="New tab">+</button>
+    <span class="grow"></span>
+    <button id="chat" title="Show this pane as a chat">Chat</button>
+    <button id="right" title="Split right (Ctrl+Shift+D)">Split right</button>
+    <button id="down" title="Split down (Ctrl+Shift+E)">Split down</button>
+  </header>
+  <div id="notice" role="status" hidden></div>
+  <div id="stage"></div>
+</main>
+<dialog id="dialog"></dialog>
+<script src="node_modules/@xterm/xterm/lib/xterm.js"></script>
+<script src="node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
+<script src="model.js"></script>
+<script src="renderer.js"></script>
+</html>

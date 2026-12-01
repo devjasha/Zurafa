@@ -590,6 +590,17 @@ impl Terminals {
 
     pub fn kill(&self, id: &str) -> Result<(), String> {
         let t = self.get(id).ok_or("unknown terminal")?;
+        // Closing the console tells the program, so a remote tab can close its shell; then it is ended.
+        #[cfg(windows)]
+        if let Some(console) = t.master.lock().unwrap().take() {
+            let t = t.clone();
+            thread::spawn(move || {
+                thread::spawn(move || drop(console));
+                thread::sleep(Duration::from_secs(3));
+                let _ = t.killer.lock().unwrap().kill();
+            });
+            return Ok(());
+        }
         let r = t.killer.lock().unwrap().kill();
         r.map_err(err)
     }

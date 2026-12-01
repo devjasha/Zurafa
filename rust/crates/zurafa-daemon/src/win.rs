@@ -129,24 +129,121 @@ fn processes() -> Vec<(u32, u32, String)> {
     all
 }
 
-/// Windows has no foreground process group: takes what the shell started, at most two levels down
-/// (an agent, perhaps behind its .cmd launcher), not the tools an agent runs in turn.
-/// shortcut: `cwd` stays the pane's starting folder and there is no argv; read the PEB if restore or icons need them.
-pub fn foreground(shell: u32, cwd: &str) -> Option<zurafa_events::Process> {
-    let all = processes();
-    pick(&all, shell).map(|(pid, name)| zurafa_events::Process { name, cwd: cwd.to_owned(), pid, extra: Default::default() })
+/// Windows has no foreground process group: the program in front is the first one found below the
+/// pane's own that is neither a shell nor a launcher. What an agent runs in turn doesn't count.
+pub fn foreground(root: u32, cwd: &str) -> Option<zurafa_events::Process> {
+    let (pid, name) = pick(&processes(), root)?;
+    let (argv, folder) = details(pid);
+    let mut extra = std::collections::BTreeMap::new();
+    if let Some(exe) = argv.first().filter(|a| Path::new(a).is_absolute()) {
+        extra.insert("executable".to_owned(), exe.clone().into());
+    }
+    if !argv.is_empty() {
+        extra.insert("argv".to_owned(), argv.into());
+    }
+    Some(zurafa_events::Process { name, cwd: folder.unwrap_or_else(|| cwd.to_owned()), pid, extra })
 }
 
-fn pick(all: &[(u32, u32, String)], shell: u32) -> Option<(u32, String)> {
-    let child = |of: u32| all.iter().find(|p| p.1 == of && p.0 != of && !p.2.eq_ignore_ascii_case("conhost"));
-    let mut p = all.iter().find(|p| p.0 == shell)?;
-    if let Some(c) = child(shell) {
-        p = c;
-        if p.2.eq_ignore_ascii_case("cmd") {
-            p = child(p.0).unwrap_or(p);
+fn pick(all: &[(u32, u32, String)], root: u32) -> Option<(u32, String)> {
+    let mut p = all.iter().find(|p| p.0 == root)?;
+    // Bounded: parent ids are reused, so the table may hold a cycle.
+    for depth in 0..8 {
+        let passes = depth == 0 || ["cmd", "pwsh", "powershell", "zurafa-orch"].iter().any(|s| p.2.eq_ignore_ascii_case(s));
+        let child = all.iter().find(|c| c.1 == p.0 && c.0 != p.0 && !c.2.eq_ignore_ascii_case("conhost"));
+        match child.filter(|_| passes) {
+            Some(c) => p = c,
+            None => break,
         }
     }
     Some((p.0, p.2.clone()))
+}
+
+/// A process's arguments and current folder, as far as Windows lets this user see them.
+/// shortcut: reads 64-bit processes only; a 32-bit program's folder falls back to the pane's.
+fn details(pid: u32) -> (Vec<String>, Option<String>) {
+    use windows_sys::Wdk::System::Threading::{NtQueryInformationProcess, ProcessBasicInformation, ProcessCommandLineInformation};
+    use windows_sys::Win32::Foundation::UNICODE_STRING;
+    use windows_sys::Win32::System::{Diagnostics::Debug::ReadProcessMemory, Threading::*};
+    // SAFETY: every read checks its result and stays within a buffer sized here.
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, 0, pid);
+        if process.is_null() {
+            return (Vec::new(), None);
+        }
+        let mut argv = Vec::new();
+        let mut buf = vec![0u64; 8 * 1024];
+        let mut len = 0u32;
+        if NtQueryInformationProcess(process, ProcessCommandLineInformation, buf.as_mut_ptr().cast(), (buf.len() * 8) as u32, &mut len) == 0 {
+            let s = &*(buf.as_ptr() as *const UNICODE_STRING);
+            if !s.Buffer.is_null() {
+                let line = std::slice::from_raw_parts(s.Buffer, s.Length as usize / 2);
+                argv = split_command_line(&String::from_utf16_lossy(line));
+            }
+        }
+        let read = |at: usize, out: *mut core::ffi::c_void, n: usize| {
+            let mut got = 0;
+            ReadProcessMemory(process, at as _, out, n, &mut got) != 0 && got == n
+        };
+        let mut info: PROCESS_BASIC_INFORMATION = mem::zeroed();
+        let mut folder = None;
+        if NtQueryInformationProcess(process, ProcessBasicInformation, (&mut info as *mut PROCESS_BASIC_INFORMATION).cast(), mem::size_of_val(&info) as u32, &mut len) == 0 && !info.PebBaseAddress.is_null() {
+            // PEB.ProcessParameters, then its CurrentDirectory.DosPath; stable on 64-bit Windows.
+            let (mut params, mut path) = (0usize, mem::zeroed::<UNICODE_STRING>());
+            if read(info.PebBaseAddress as usize + 0x20, (&mut params as *mut usize).cast(), 8)
+                && params != 0
+                && read(params + 0x38, (&mut path as *mut UNICODE_STRING).cast(), mem::size_of::<UNICODE_STRING>())
+            {
+                let mut text = vec![0u16; path.Length as usize / 2];
+                if read(path.Buffer as usize, text.as_mut_ptr().cast(), text.len() * 2) {
+                    let text = String::from_utf16_lossy(&text);
+                    // "C:\" keeps its slash; any other folder loses the trailing one.
+                    folder = Some(if text.len() > 3 { text.trim_end_matches('\\').to_owned() } else { text }).filter(|t| !t.is_empty());
+                }
+            }
+        }
+        CloseHandle(process);
+        (argv, folder)
+    }
+}
+
+/// Splits like CommandLineToArgvW, as far as finding an agent's name needs: quotes and `\"`.
+fn split_command_line(line: &str) -> Vec<String> {
+    let (mut args, mut arg, mut quoted, mut any) = (Vec::new(), String::new(), false, false);
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if chars.peek() == Some(&'"') => arg.push(chars.next().unwrap()),
+            '"' => (quoted, any) = (!quoted, true),
+            ' ' | '\t' if !quoted => {
+                if any || !arg.is_empty() {
+                    args.push(mem::take(&mut arg));
+                }
+                any = false;
+            }
+            c => arg.push(c),
+        }
+    }
+    if any || !arg.is_empty() {
+        args.push(arg);
+    }
+    args
+}
+
+/// Runs `f` when this process's console closes, which ends the process once it returns.
+pub fn on_close(f: fn()) {
+    static F: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
+    unsafe extern "system" fn handler(event: u32) -> i32 {
+        if event != CTRL_CLOSE_EVENT {
+            return 0;
+        }
+        F.get().unwrap()();
+        // Windows ends the process when this returns; the program exits by itself before.
+        std::thread::sleep(std::time::Duration::from_secs(4));
+        1
+    }
+    F.get_or_init(|| f);
+    // SAFETY: the handler only touches a static set above.
+    unsafe { SetConsoleCtrlHandler(Some(handler), 1) };
 }
 
 /// ConPTY asks for the cursor position before it starts anything. The daemon answers, as no viewer
@@ -189,11 +286,21 @@ mod tests {
     }
 
     #[test]
+    fn this_process_tells_its_arguments_and_folder() {
+        let (argv, folder) = details(std::process::id());
+        assert!(argv[0].contains("zurafa"), "{argv:?}");
+        assert_eq!(folder.as_deref().map(Path::new), std::env::current_dir().ok().as_deref());
+        assert_eq!(split_command_line(r#""C:\Program Files\a.exe" x "y z" "" q\"r"#), [r"C:\Program Files\a.exe", "x", "y z", "", "q\"r"]);
+    }
+
+    #[test]
     fn foreground_is_the_agent_not_its_tools() {
         let p = |pid, parent, name: &str| (pid, parent, name.to_owned());
         let all = [p(1, 0, "pwsh"), p(2, 1, "conhost"), p(3, 1, "cmd"), p(4, 3, "codex"), p(5, 4, "git")];
         assert_eq!(pick(&all, 1), Some((4, "codex".into())));
         assert_eq!(pick(&all[..2], 1), Some((1, "pwsh".into())));
+        let spawned = [p(1, 0, "zurafa-orch"), p(2, 1, "pwsh"), p(3, 2, "claude"), p(4, 3, "git")];
+        assert_eq!(pick(&spawned, 1), Some((3, "claude".into())));
         assert_eq!(pick(&all, 9), None);
     }
 }

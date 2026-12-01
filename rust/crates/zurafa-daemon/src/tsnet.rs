@@ -59,7 +59,7 @@ pub fn switch(terms: Arc<Terminals>, on: bool, limit: bool, hostname: String) ->
         let socket = dir.join("serve.sock");
         let owner: Owner = Arc::new(Mutex::new(None));
         let serve = listen::start_serve(socket.clone(), owner.clone(), Target::Daemon(terms), !limit)?;
-        let helper = std::env::current_exe()?.with_file_name("zurafa-tailscale");
+        let helper = std::env::current_exe()?.with_file_name(if cfg!(windows) { "zurafa-tailscale.exe" } else { "zurafa-tailscale" });
         let mut child = match Command::new(&helper)
             .arg("-dir")
             .arg(dir.join("state"))

@@ -1,0 +1,91 @@
+const { app, BrowserWindow, Menu, ipcMain, shell, dialog, clipboard } = require('electron');
+const { spawn, execFile } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const { encode, decoder } = require('./frames');
+
+const win32 = process.platform === 'win32';
+// Where the daemon, CLI, orch and Tailscale helper are. ZURAFA_BIN runs a local build.
+const bin = path.join(process.env.ZURAFA_BIN || path.join(process.resourcesPath, 'zurafa', 'bin'));
+const program = (name) => path.join(bin, win32 ? `${name}.exe` : name);
+const socket = process.env.ZURAFA_SOCKET || path.join(os.homedir(), '.zurafa', 'daemon.sock');
+let window, bridge, quitting = false;
+
+if (!app.requestSingleInstanceLock()) app.quit();
+app.on('second-instance', () => { if (window) { window.restore(); window.focus(); } });
+
+const tell = (channel, value) => { if (window && !window.isDestroyed()) window.webContents.send(channel, value); };
+
+function startDaemon() {
+  fs.mkdirSync(path.dirname(socket), { recursive: true });
+  // Outlives the app, so terminals keep running. A second one leaves at once.
+  // ELECTRON_RUN_AS_NODE and friends must not reach the user's shells.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('ELECTRON_')));
+  const child = spawn(program('zurafa-daemon'), ['--socket', socket], { detached: true, windowsHide: true, stdio: 'ignore', cwd: os.homedir(), env });
+  child.on('error', (e) => tell('link', { up: false, error: `Cannot start zurafa-daemon: ${e.message}` }));
+  child.unref();
+}
+
+/** Node has no Unix sockets on Windows, so the daemon's own `bridge` carries the connection. */
+function connect() {
+  let up = false;
+  const child = spawn(program('zurafa-daemon'), ['bridge', '--no-start', '--socket', socket], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+  bridge = child;
+  child.stdin.on('error', () => {});
+  const feed = decoder((msg) => {
+    if (msg.id === 0 && msg.type === 'hello_ok') {
+      up = true;
+      tell('link', { up: true, stale: msg.stale === true, platform: process.platform });
+    } else if (up) tell('message', msg);
+  });
+  child.stdout.on('data', (d) => { try { feed(d); } catch { child.kill(); } });
+  child.on('error', (e) => tell('link', { up: false, error: e.message }));
+  child.on('close', () => {
+    if (bridge !== child) return;
+    bridge = null;
+    if (quitting) return;
+    if (up) tell('link', { up: false, error: 'Lost the Zurafa server; reconnecting…' });
+    startDaemon();
+    setTimeout(connect, 500);
+  });
+  child.stdin.write(encode({ id: 0, type: 'hello', protocol: 2 }));
+}
+
+// Only this app's own page may call these.
+const own = (e) => e.senderFrame === window?.webContents.mainFrame;
+ipcMain.on('send', (e, msg) => { if (own(e) && bridge) bridge.stdin.write(encode(msg)); });
+ipcMain.on('ready', (e) => { if (own(e)) { const old = bridge; bridge = null; old?.kill(); connect(); } });
+ipcMain.on('copy', (e, text) => { if (own(e)) clipboard.writeText(String(text)); });
+ipcMain.handle('paste', (e) => (own(e) ? clipboard.readText() : ''));
+ipcMain.handle('folder', async (e) => {
+  if (!own(e)) return null;
+  const r = await dialog.showOpenDialog(window, { properties: ['openDirectory'] });
+  return r.canceled ? null : r.filePaths[0];
+});
+ipcMain.on('open', (e, url) => { if (own(e)) openLink(url); });
+ipcMain.handle('type', (e, pane, text) => new Promise((done) => {
+  if (!own(e)) return done('refused');
+  execFile(program('zurafa'), ['--socket', socket, 'send', String(pane), '--enter', '--', String(text)], { windowsHide: true }, (err, _out, stderr) => done(err ? stderr || err.message : null));
+}));
+
+/** Text from a terminal may hold any link; only web links leave the app. */
+function openLink(url) {
+  try {
+    if (['https:', 'http:'].includes(new URL(url).protocol)) shell.openExternal(url);
+  } catch { /* not a URL */ }
+}
+
+app.whenReady().then(() => {
+  Menu.setApplicationMenu(null);
+  window = new BrowserWindow({
+    width: 1200, height: 780, minWidth: 560, minHeight: 360, backgroundColor: '#0d1117', title: 'Zurafa',
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false },
+  });
+  window.webContents.setWindowOpenHandler(({ url }) => { openLink(url); return { action: 'deny' }; });
+  window.webContents.on('will-navigate', (e) => e.preventDefault());
+  window.webContents.session.setPermissionRequestHandler((_w, _p, done) => done(false));
+  window.loadFile(path.join(__dirname, 'index.html'));
+});
+app.on('before-quit', () => { quitting = true; bridge?.kill(); });
+app.on('window-all-closed', () => app.quit());

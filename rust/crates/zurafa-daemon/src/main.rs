@@ -95,6 +95,8 @@ fn socket_path() -> PathBuf {
 async fn bridge(path: PathBuf) -> io::Result<()> {
     let stream = match connect(&path).await {
         Ok(stream) => stream,
+        // The Windows app starts its own daemon, which restores the layout and stays.
+        Err(e) if env::args().any(|a| a == "--no-start") => return Err(e),
         Err(_) => {
             let mut daemon = std::process::Command::new(env::current_exe()?);
             daemon.args(["--exit-when-idle", "--socket"]).arg(&path).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());

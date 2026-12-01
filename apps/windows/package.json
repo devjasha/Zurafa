@@ -1,0 +1,62 @@
+{
+  "name": "zurafa",
+  "productName": "Zurafa",
+  "version": "0.1.49",
+  "description": "Zurafa for Windows",
+  "author": "Zurafa",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test.js"
+  },
+  "build": {
+    "appId": "app.zurafa.Zurafa",
+    "files": [
+      "*.js",
+      "index.html",
+      "style.css",
+      "!test.js",
+      "node_modules/@xterm/**/lib/*.js",
+      "node_modules/@xterm/xterm/css/*"
+    ],
+    "extraResources": [
+      {
+        "from": "../../build/windows/${arch}",
+        "to": "zurafa"
+      }
+    ],
+    "electronLanguages": [
+      "en-US"
+    ],
+    "directories": {
+      "output": "../../build/windows/dist"
+    },
+    "win": {
+      "icon": "icon.png",
+      "target": [
+        "nsis",
+        "zip"
+      ],
+      "artifactName": "Zurafa-${version}-windows-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": false,
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "Zurafa-${version}-windows-${arch}-setup.${ext}",
+      "include": "installer.nsh"
+    },
+    "toolsets": { "nsis": "1.2.1" },
+    "publish": null
+  },
+  "dependencies": {
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0"
+  },
+  "devDependencies": {
+    "electron": "45.5.0",
+    "electron-builder": "26.18.0"
+  }
+}

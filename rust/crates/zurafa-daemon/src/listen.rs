@@ -205,9 +205,22 @@ async fn start_tailnet(port: u16, me: Value, target: Target, allow_identified: b
 /// app's own device (`tsnet`) as it signs in and out.
 pub type Owner = Arc<Mutex<Option<String>>>;
 
+/// The socket takes the access list of its folder, in the user's profile.
 #[cfg(windows)]
-pub fn start_serve(_path: PathBuf, _owner: Owner, _target: Target, _allow_identified: bool) -> io::Result<AbortHandle> {
-    Err(io::Error::other("Serve over Tailscale is not available on Windows yet; use --extra-listen tailnet://"))
+pub fn start_serve(path: PathBuf, owner: Owner, target: Target, allow_identified: bool) -> io::Result<AbortHandle> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    if crate::win::is_socket(&path) {
+        fs::remove_file(&path)?;
+    }
+    let mut listener = crate::win::listen(&path)?;
+    let task = tokio::spawn(async move {
+        while let Some(stream) = listener.recv().await {
+            tokio::spawn(serve_serve(stream, target.clone(), owner.clone(), allow_identified));
+        }
+    });
+    Ok(task.abort_handle())
 }
 
 /// The caller's identity comes from headers, so only this user (and root's tailscaled) may connect.

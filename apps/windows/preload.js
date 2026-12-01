@@ -1,0 +1,12 @@
+const { contextBridge, ipcRenderer } = require('electron');
+contextBridge.exposeInMainWorld('zurafa', {
+  send: (msg) => ipcRenderer.send('send', msg),
+  ready: () => ipcRenderer.send('ready'),
+  copy: (text) => ipcRenderer.send('copy', text),
+  paste: () => ipcRenderer.invoke('paste'),
+  folder: () => ipcRenderer.invoke('folder'),
+  open: (url) => ipcRenderer.send('open', url),
+  type: (pane, text) => ipcRenderer.invoke('type', pane, text),
+  onMessage: (f) => ipcRenderer.on('message', (_e, m) => f(m)),
+  onLink: (f) => ipcRenderer.on('link', (_e, l) => f(l)),
+});

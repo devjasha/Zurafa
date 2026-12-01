@@ -548,7 +548,8 @@ pub fn run(dest: Vec<String>) -> ! {
         None => (Route::Ssh, open_ssh(&dest, &build)),
     };
     let Conn { mut child, to, mut from } = conn;
-    // shortcut: closing a pane on Windows kills this process outright, so the remote shell stays open; send the close from the daemon if they pile up.
+    #[cfg(windows)]
+    crate::win::on_close(|| HANGUP.store(true, Ordering::Relaxed));
     #[cfg(unix)]
     unsafe {
         libc::signal(libc::SIGHUP, on_hangup as extern "C" fn(libc::c_int) as libc::sighandler_t);

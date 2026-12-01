@@ -44,7 +44,7 @@ fn follows() -> &'static Mutex<HashMap<String, (u32, Arc<Follow>)>> {
 fn orch() -> Option<PathBuf> {
     let home = env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
     let dir = env::current_exe().ok().and_then(|e| e.parent().map(PathBuf::from));
-    let bundled = dir.iter().flat_map(|d| [d.join("../Resources/zurafa-orch"), d.join("zurafa-orch")]).collect::<Vec<_>>();
+    let bundled = dir.iter().flat_map(|d| [d.join("../Resources/zurafa-orch"), d.join("zurafa-orch"), d.join("zurafa-orch.exe")]).collect::<Vec<_>>();
     env::var_os("ZURAFA_ORCH")
         .map(PathBuf::from)
         .into_iter()
@@ -60,7 +60,8 @@ fn command(args: &[String]) -> Result<Command, String> {
     // It runs `zurafa`, which the app ships in Resources beside this daemon's MacOS folder.
     let home = env::var("HOME").unwrap_or_default();
     let bundled = env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("../Resources")));
-    let path = [bundled.map(|b| b.display().to_string()).unwrap_or_default(), format!("{home}/.local/bin"), "/opt/homebrew/bin".into(), "/usr/local/bin".into(), env::var("PATH").unwrap_or_default()];
+    let beside = env::current_exe().ok().and_then(|e| e.parent().map(|d| d.display().to_string())).unwrap_or_default();
+    let path = [beside, bundled.map(|b| b.display().to_string()).unwrap_or_default(), format!("{home}/.local/bin"), "/opt/homebrew/bin".into(), "/usr/local/bin".into(), env::var("PATH").unwrap_or_default()];
     cmd.env("PATH", env::join_paths(path.iter().flat_map(env::split_paths)).map_err(|e| e.to_string())?);
     Ok(cmd)
 }
