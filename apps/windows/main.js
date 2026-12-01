@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, ipcMain, shell, dialog, clipboard } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, shell, dialog, clipboard, nativeTheme } = require('electron');
 const { spawn, execFile } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -69,6 +69,41 @@ ipcMain.handle('type', (e, pane, text) => new Promise((done) => {
   execFile(program('zurafa'), ['--socket', socket, 'send', String(pane), '--enter', '--', String(text)], { windowsHide: true }, (err, _out, stderr) => done(err ? stderr || err.message : null));
 }));
 
+// The Mac app's own icons and themes: packed beside the page, or read from its sources when run from a checkout.
+const resources = app.isPackaged ? __dirname : path.join(__dirname, '../macos/Sources/Zurafa/Resources');
+const readAll = (dir, ext) => Object.fromEntries(fs.readdirSync(path.join(resources, dir)).filter((f) => f.endsWith(ext) && !f.startsWith('.'))
+  .map((f) => [f.slice(0, f.length - ext.length), fs.readFileSync(path.join(resources, dir, f), 'utf8')]));
+ipcMain.handle('look', (e) => (own(e) ? { brands: readAll('brands', '.svg'), themes: readAll('themes', ''), home: os.homedir(), version: app.getVersion() } : null));
+
+const color = (c) => (/^#[0-9a-f]{6}$/i.test(c) ? c : '#141c24');
+/** Colors the window and Windows' own buttons, which are drawn over the top bar. */
+ipcMain.on('chrome', (e, { background, ink, mode }) => {
+  if (!own(e)) return;
+  nativeTheme.themeSource = ['light', 'dark'].includes(mode) ? mode : 'system';
+  window.setBackgroundColor(color(background));
+  if (win32) window.setTitleBarOverlay({ color: color(background), symbolColor: color(ink), height: 40 });
+});
+
+// Folders come from what runs in a terminal. Reading a network path would sign in to whatever server it names.
+const local = (p) => (win32 ? /^[A-Za-z]:[\\/]/.test(p) : p.startsWith('/'));
+const head = (file) => { const t = fs.readFileSync(file, 'utf8').slice(0, 4096).trim(); return t.startsWith('ref: refs/heads/') ? t.slice(16) : t.slice(0, 7); };
+/** The branch checked out at a folder, read from .git without running git. */
+ipcMain.handle('branch', (e, dir) => {
+  if (!own(e) || typeof dir !== 'string' || !local(dir)) return null;
+  for (let d = path.resolve(dir), i = 0; i < 64; i++) {
+    const git = path.join(d, '.git');
+    try {
+      if (fs.statSync(git).isDirectory()) return head(path.join(git, 'HEAD'));
+      const link = /^gitdir: (.+)$/m.exec(fs.readFileSync(git, 'utf8').slice(0, 4096))?.[1].trim();
+      const at = link && path.resolve(d, link);
+      return at && local(at) ? head(path.join(at, 'HEAD')) : null;
+    } catch { /* not here: look in the folder above */ }
+    if (path.dirname(d) === d) return null;
+    d = path.dirname(d);
+  }
+  return null;
+});
+
 /** Text from a terminal may hold any link; only web links leave the app. */
 function openLink(url) {
   try {
@@ -79,7 +114,8 @@ function openLink(url) {
 app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
   window = new BrowserWindow({
-    width: 1200, height: 780, minWidth: 560, minHeight: 360, backgroundColor: '#0d1117', title: 'Zurafa',
+    width: 1200, height: 780, minWidth: 760, minHeight: 480, backgroundColor: '#141c24', title: 'Zurafa',
+    titleBarStyle: 'hidden', titleBarOverlay: win32 ? { color: '#141c24', symbolColor: '#e6edf2', height: 40 } : true,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   window.webContents.setWindowOpenHandler(({ url }) => { openLink(url); return { action: 'deny' }; });

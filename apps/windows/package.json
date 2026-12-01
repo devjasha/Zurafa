@@ -17,6 +17,7 @@
       "index.html",
       "style.css",
       "!test.js",
+      { "from": "../macos/Sources/Zurafa/Resources", "to": ".", "filter": ["brands/*", "themes/*", "Themes-LICENSE.txt"] },
       "node_modules/@xterm/**/lib/*.js",
       "node_modules/@xterm/xterm/css/*"
     ],
