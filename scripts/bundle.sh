@@ -39,6 +39,8 @@ done
 # zurafa-orch.rev. ZURAFA_ORCH_SRC=<checkout> builds a local one instead, to try unpushed changes.
 if [ -n "${ZURAFA_ORCH_SRC:-}" ]; then orch_src=(--path "$ZURAFA_ORCH_SRC")
 else orch_src=(--git https://github.com/devjasha/zurafa-orch --rev "$(cat "$root/scripts/zurafa-orch.rev")"); fi
+# Cargo takes a build of another commit for this one: it never checks the files of a git source.
+rm -rf "$root/build/orch-target"
 for t in "${mac_targets[@]}"; do
   # The CLI git fetch uses the machine's GitHub credentials; the repo is private.
   CARGO_NET_GIT_FETCH_WITH_CLI=true cargo install --quiet --locked --force "${orch_src[@]}" \
