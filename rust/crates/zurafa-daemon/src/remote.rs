@@ -9,6 +9,7 @@ use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use serde_json::{json, Value};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -19,12 +20,13 @@ use std::{env, thread};
 
 static HANGUP: AtomicBool = AtomicBool::new(false);
 
+#[cfg(unix)]
 extern "C" fn on_hangup(_: libc::c_int) {
     HANGUP.store(true, Ordering::Relaxed);
 }
 
 fn ssh_program() -> String {
-    env::var("ZURAFA_SSH").unwrap_or_else(|_| "/usr/bin/ssh".into())
+    env::var("ZURAFA_SSH").unwrap_or_else(|_| if cfg!(windows) { "ssh" } else { "/usr/bin/ssh" }.into())
 }
 
 /// `sh -c` because the login shell running the remote command may be fish or something else non-POSIX.
@@ -476,11 +478,21 @@ pub fn follow_chat(dest: &[String], pid: u32, next: &mut u64, push: &dyn Fn(Vec<
 fn fallback(dest: &[String], why: &str) -> ! {
     print!("\r\n\x1b[2m[zurafa] {why}; using plain SSH. This session will not survive a dropped connection.\x1b[0m\r\n");
     let _ = io::stdout().flush();
+    #[cfg(unix)]
     let err = Command::new(ssh_program()).arg("-tt").args(dest).exec();
+    #[cfg(windows)]
+    let err = match Command::new(ssh_program()).arg("-tt").args(dest).status() {
+        Ok(status) => std::process::exit(status.code().unwrap_or(1)),
+        Err(e) => e,
+    };
     eprintln!("zurafa: cannot run ssh: {err}");
     std::process::exit(127)
 }
 
+#[cfg(windows)]
+use crate::win::{raw_mode, window_size};
+
+#[cfg(unix)]
 fn window_size() -> (u16, u16) {
     let mut ws = unsafe { std::mem::zeroed::<libc::winsize>() };
     if unsafe { libc::ioctl(0, libc::TIOCGWINSZ, &mut ws) } == 0 && ws.ws_col > 0 && ws.ws_row > 0 {
@@ -491,6 +503,7 @@ fn window_size() -> (u16, u16) {
 }
 
 /// The remote PTY does echo and line editing, so the local one must pass keys through untouched.
+#[cfg(unix)]
 fn raw_mode() {
     let mut t = unsafe { std::mem::zeroed::<libc::termios>() };
     if unsafe { libc::tcgetattr(0, &mut t) } == 0 {
@@ -535,6 +548,8 @@ pub fn run(dest: Vec<String>) -> ! {
         None => (Route::Ssh, open_ssh(&dest, &build)),
     };
     let Conn { mut child, to, mut from } = conn;
+    // shortcut: closing a pane on Windows kills this process outright, so the remote shell stays open; send the close from the daemon if they pile up.
+    #[cfg(unix)]
     unsafe {
         libc::signal(libc::SIGHUP, on_hangup as extern "C" fn(libc::c_int) as libc::sighandler_t);
         libc::signal(libc::SIGTERM, on_hangup as extern "C" fn(libc::c_int) as libc::sighandler_t);

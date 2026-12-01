@@ -3,11 +3,15 @@ use serde_json::{json, Value};
 use std::{
     env,
     io::{ErrorKind, Read, Write},
-    os::unix::net::UnixStream,
     path::PathBuf,
     process, thread,
     time::{Duration, Instant},
 };
+
+#[cfg(unix)]
+use std::os::unix::net::UnixStream;
+#[cfg(windows)]
+use uds_windows::UnixStream;
 
 const PROTOCOL: u32 = 2;
 
@@ -17,7 +21,7 @@ fn socket_path(explicit: Option<String>) -> PathBuf {
         .map(PathBuf::from)
         .unwrap_or_else(|| {
             let home = env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
-            home.join("Library/Application Support/Zurafa/daemon.sock")
+            home.join(if cfg!(windows) { ".zurafa/daemon.sock" } else { "Library/Application Support/Zurafa/daemon.sock" })
         })
 }
 
@@ -126,6 +130,10 @@ struct Global {
 }
 
 fn main() {
+    #[cfg(windows)]
+    if env::var_os("HOME").is_none() {
+        env::set_var("HOME", env::var_os("USERPROFILE").unwrap_or_default());
+    }
     let (global, args) = parse_global(env::args().skip(1).collect());
     let result = run(global, args);
     if let Err((code, message)) = result {
@@ -1463,7 +1471,10 @@ fn cmd_events(client: &mut Client, args: &[String], as_json: bool) -> Result<(),
 fn clock(ms: u64) -> String {
     let secs = (ms / 1000) as libc::time_t;
     let mut tm = unsafe { std::mem::zeroed::<libc::tm>() };
+    #[cfg(unix)]
     unsafe { libc::localtime_r(&secs, &mut tm) };
+    #[cfg(windows)]
+    unsafe { libc::localtime_s(&mut tm, &secs) };
     format!("{:02}:{:02}:{:02}", tm.tm_hour, tm.tm_min, tm.tm_sec)
 }
 
@@ -1518,7 +1529,7 @@ fn cmd_report(args: &[String]) -> Result<(), (i32, String)> {
 fn write_report(fields: &[String]) -> Result<(), (i32, String)> {
     // An agent's command output is captured, so write to the terminal itself.
     let open = |path: &str| std::fs::OpenOptions::new().write(true).open(path);
-    let mut tty = open("/dev/tty")
+    let mut tty = open(if cfg!(windows) { "CONOUT$" } else { "/dev/tty" })
         // Claude Code runs hooks in a session of their own, without a controlling terminal,
         // so use the terminal of the nearest process that has one: the agent's.
         .or_else(|e| ancestor_tty().ok_or(e).and_then(|t| open(&t)))
@@ -1526,7 +1537,14 @@ fn write_report(fields: &[String]) -> Result<(), (i32, String)> {
     write!(tty, "\x1b]7501;{}\x1b\\", fields.join(":")).map_err(|e| (1, e.to_string()))
 }
 
+// shortcut: a hook that runs without its agent's console cannot report; attach to the parent's if agents on Windows do that.
+#[cfg(windows)]
+fn ancestor_tty() -> Option<String> {
+    None
+}
+
 /// The terminal device of the closest parent process that has one, like /dev/ttys002.
+#[cfg(unix)]
 fn ancestor_tty() -> Option<String> {
     let mut pid = std::os::unix::process::parent_id();
     for _ in 0..16 {

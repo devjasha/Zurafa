@@ -2,12 +2,15 @@
 //! update. Panes come back as shells in the folder they were in; a pane whose agent reported its
 //! session (`layout.resume`) runs `claude --resume ID` or `codex resume ID` instead. Commands are
 //! never run again, so a spawned agent does not redo its task.
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
+#[cfg(windows)]
+use crate::win::Mode;
 use crate::pty::{default_shell, SpawnOptions, Terminals};
 use std::{
     collections::{BTreeMap, HashMap},
     fs,
     io::{self, Write},
-    os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
@@ -173,6 +176,11 @@ fn open(terms: &Arc<Terminals>, s: &Session, old: &str, split: Option<String>, a
 
 /// Like an orchestrator's spawn: through the login shell, which stays open when the agent exits.
 fn resume_command(r: &zurafa_events::Resume, parent: Option<&str>, shell: &str) -> Vec<String> {
+    if cfg!(windows) {
+        // A pane id is t plus digits, so it needs no quoting.
+        let parent = parent.map(|p| format!("$env:ZURAFA_PARENT='{p}'; ")).unwrap_or_default();
+        return vec![shell.into(), "-NoExit".into(), "-Command".into(), format!("{parent}{}", r.command())];
+    }
     let interactive = if shell.ends_with("fish") { "-l" } else { "-li" };
     let mut command = vec![shell.into(), interactive.into(), "-c".into(), format!("{}; exec {} -l", r.command(), quote(shell))];
     if let Some(p) = parent {
@@ -184,7 +192,7 @@ fn resume_command(r: &zurafa_events::Resume, parent: Option<&str>, shell: &str) 
 /// False once the agent has exited back to the shell: `fish -l`, not `fish -c "claude …"`.
 fn agent_running(b: &Block) -> bool {
     let Some(fg) = &b.foreground else { return b.running };
-    let shell = ["fish", "zsh", "bash", "sh"].contains(&fg.name.trim_start_matches('-'));
+    let shell = ["fish", "zsh", "bash", "sh", "pwsh", "powershell", "cmd"].contains(&fg.name.trim_start_matches('-'));
     let runs_command = fg.extra.get("argv").and_then(|a| a.as_array()).is_some_and(|a| a.iter().any(|x| x == "-c"));
     b.running && (!shell || runs_command)
 }

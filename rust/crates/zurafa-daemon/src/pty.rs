@@ -16,7 +16,8 @@ use zurafa_events::{
 };
 
 struct Term {
-    master: Mutex<Box<dyn MasterPty + Send>>,
+    /// None once the pane has ended, on Windows only.
+    master: Mutex<Option<Box<dyn MasterPty + Send>>>,
     input: mpsc::SyncSender<Vec<u8>>,
     killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
     running: AtomicBool,
@@ -113,7 +114,7 @@ fn foreground_process(pid: libc::pid_t) -> Option<zurafa_events::Process> {
     Some(zurafa_events::Process { name, cwd, pid: pid as u32, extra })
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 fn foreground_process(_pid: libc::pid_t) -> Option<zurafa_events::Process> { None }
 
 pub struct SpawnOptions {
@@ -164,6 +165,7 @@ fn size(cols: u16, rows: u16) -> PtySize {
 
 /// The account database is authoritative for a GUI app's default shell: launchd's
 /// inherited SHELL can be stale or absent even when the user's login shell changed.
+#[cfg(unix)]
 fn login_shell() -> Option<String> {
     let mut entry = std::mem::MaybeUninit::<libc::passwd>::uninit();
     let mut result = std::ptr::null_mut();
@@ -190,6 +192,15 @@ fn login_shell() -> Option<String> {
     (!shell.is_empty()).then(|| shell.to_owned())
 }
 
+/// PowerShell 7 when installed, else the one every Windows has.
+#[cfg(windows)]
+pub(crate) fn default_shell() -> String {
+    let path = env::var_os("PATH").unwrap_or_default();
+    let pwsh = env::split_paths(&path).map(|d| d.join("pwsh.exe")).find(|p| p.is_file());
+    pwsh.map_or_else(|| "powershell.exe".into(), |p| p.to_string_lossy().into_owned())
+}
+
+#[cfg(unix)]
 pub(crate) fn default_shell() -> String {
     choose_shell(login_shell().as_deref(), env::var("SHELL").ok().as_deref())
 }
@@ -198,7 +209,7 @@ pub(crate) fn default_shell() -> String {
 fn start_dir(cwd: Option<String>, home: Option<String>) -> Option<String> {
     let cwd = cwd
         .map(|d| match (d.strip_prefix('~'), &home) {
-            (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with('/') => format!("{home}{rest}"),
+            (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with(std::path::is_separator) => format!("{home}{rest}"),
             _ => d,
         })
         .filter(|d| std::path::Path::new(d).is_dir());
@@ -440,12 +451,16 @@ impl Terminals {
             None => {
                 let shell = default_shell();
                 let mut c = CommandBuilder::new(&shell);
+                #[cfg(unix)]
                 c.arg("-l");
                 c.env("SHELL", shell);
                 c
             }
         };
-        if let Some(dir) = start_dir(cwd, env::var("HOME").ok()) {
+        let dir = start_dir(cwd, env::var("HOME").ok());
+        #[cfg(windows)]
+        let start = dir.clone().unwrap_or_default();
+        if let Some(dir) = dir {
             cmd.cwd(dir);
         }
         cmd.env("TERM", "xterm-256color");
@@ -465,10 +480,14 @@ impl Terminals {
         let token = crate::mcp::new_token()?;
         cmd.env("OSC7577_TOKEN", &token);
         let mut child = pair.slave.spawn_command(cmd).map_err(err)?;
+        #[cfg(windows)]
+        let shell_pid = child.process_id();
         drop(pair.slave); // otherwise the reader never sees EOF
         self.dispatcher
             .add_block(session, &id, split, axis, label, parent)?;
         let (input, input_rx) = mpsc::sync_channel::<Vec<u8>>(64);
+        #[cfg(windows)]
+        let _ = input.try_send(b"\x1b[1;1R".to_vec()); // answers win::CursorQuery
         thread::spawn(move || {
             while let Ok(bytes) = input_rx.recv() {
                 if writer.write_all(&bytes).is_err() {
@@ -477,7 +496,7 @@ impl Terminals {
             }
         });
         let term = Term {
-            master: Mutex::new(pair.master),
+            master: Mutex::new(Some(pair.master)),
             input,
             killer: Mutex::new(child.clone_killer()),
             running: AtomicBool::new(true),
@@ -494,7 +513,10 @@ impl Terminals {
             let mut previous = None;
             let mut generation = 0;
             while term.running.load(Ordering::Relaxed) {
-                let current = term.master.lock().unwrap().process_group_leader()
+                #[cfg(windows)]
+                let current = shell_pid.and_then(|pid| crate::win::foreground(pid, &start));
+                #[cfg(unix)]
+                let current = term.master.lock().unwrap().as_ref().and_then(|m| m.process_group_leader())
                     .filter(|pid| *pid != std::process::id() as libc::pid_t)
                     .and_then(foreground_process)
                     // The forked child briefly retains our executable name before exec.
@@ -506,7 +528,8 @@ impl Terminals {
                     });
                     previous = current;
                 }
-                thread::sleep(Duration::from_millis(250));
+                // A Windows sample lists every process.
+                thread::sleep(Duration::from_millis(if cfg!(windows) { 1000 } else { 250 }));
             }
         });
 
@@ -515,7 +538,13 @@ impl Terminals {
         thread::spawn(move || {
             let (mut filter, mut buf) = (Filter::default(), [0u8; 8192]);
             // a read error (EIO once the child side closes) ends the stream like EOF
+            #[cfg(windows)]
+            let mut query = crate::win::CursorQuery::default();
             while let Ok(n @ 1..) = reader.read(&mut buf) {
+                #[cfg(windows)]
+                let stripped = query.strip(&buf[..n]);
+                #[cfg(windows)]
+                let (buf, n) = (&stripped, stripped.len());
                 term.keyboard.lock().unwrap().feed(&buf[..n]);
                 if raw {
                     this.output(&tid, &term, &buf[..n]);
@@ -541,6 +570,12 @@ impl Terminals {
         let (this, tid) = (self.clone(), id.clone());
         thread::spawn(move || {
             let code = child.wait().ok().map(|s| s.exit_code() as i32);
+            // Closing the console flushes the last output and is what ends the reader.
+            #[cfg(windows)]
+            {
+                let closed = this.get(&tid).and_then(|t| t.master.lock().unwrap().take());
+                drop(closed);
+            }
             // let the reader drain first, but a grandchild holding the pty must not delay `exited` forever
             let _ = done_rx.recv_timeout(Duration::from_millis(200));
             this.dispatcher.exited(&tid, code);
@@ -569,7 +604,7 @@ impl Terminals {
 
     /// The PTY's current cell size, so a client can lay out a replay as the screen shows it.
     pub fn size(&self, id: &str) -> Option<(u16, u16)> {
-        let size = self.get(id)?.master.lock().unwrap().get_size().ok()?;
+        let size = self.get(id)?.master.lock().unwrap().as_ref()?.get_size().ok()?;
         Some((size.cols, size.rows))
     }
 
@@ -578,7 +613,9 @@ impl Terminals {
             return;
         }
         if let Some(t) = self.get(id) {
-            let _ = t.master.lock().unwrap().resize(size(cols, rows));
+            if let Some(m) = t.master.lock().unwrap().as_ref() {
+                let _ = m.resize(size(cols, rows));
+            }
         }
     }
 
@@ -594,7 +631,7 @@ impl Terminals {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod shell_tests {
     use super::*;
 

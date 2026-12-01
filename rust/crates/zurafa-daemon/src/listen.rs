@@ -16,13 +16,12 @@ use std::{
     fs,
     io::{self, ErrorKind},
     net::{IpAddr, SocketAddr},
-    os::unix::fs::{DirBuilderExt, FileTypeExt, PermissionsExt},
     path::PathBuf,
     sync::{Arc, Mutex},
     time::Duration,
 };
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
-use tokio::net::{TcpListener, UnixListener};
+use tokio::net::TcpListener;
 
 pub const DEFAULT_PORT: u16 = 7297;
 
@@ -206,8 +205,16 @@ async fn start_tailnet(port: u16, me: Value, target: Target, allow_identified: b
 /// app's own device (`tsnet`) as it signs in and out.
 pub type Owner = Arc<Mutex<Option<String>>>;
 
+#[cfg(windows)]
+pub fn start_serve(_path: PathBuf, _owner: Owner, _target: Target, _allow_identified: bool) -> io::Result<AbortHandle> {
+    Err(io::Error::other("Serve over Tailscale is not available on Windows yet; use --extra-listen tailnet://"))
+}
+
 /// The caller's identity comes from headers, so only this user (and root's tailscaled) may connect.
+#[cfg(unix)]
 pub fn start_serve(path: PathBuf, owner: Owner, target: Target, allow_identified: bool) -> io::Result<AbortHandle> {
+    use std::os::unix::fs::{DirBuilderExt, FileTypeExt, PermissionsExt};
+    use tokio::net::UnixListener;
     if let Some(dir) = path.parent() {
         fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
     }

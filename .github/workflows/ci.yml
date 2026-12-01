@@ -42,3 +42,19 @@ jobs:
           git ls-files -z website/dist/releases | xargs -0 touch
           python3 website/build.py
           python3 website/check.py
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          filter: blob:none
+          sparse-checkout: rust
+      - name: Rust
+        working-directory: rust
+        # Unit tests assume a Unix machine; these are the ones that don't.
+        run: |
+          cargo test --locked -p zurafa-daemon --test windows
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --locked -p zurafa-daemon --bin zurafa-daemon win::

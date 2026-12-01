@@ -3,13 +3,16 @@
 //! device (tsnet.rs), so it is reachable only from the tailnet and only while Remote Access is on.
 //! Off by default; when off, or without this Zurafa's bearer token, every request is refused.
 //! Each message is answered by `zurafa mcp`, the same tools local agents get.
+#[cfg(unix)]
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+#[cfg(windows)]
+use crate::win::Mode;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     env,
     fs::{self, OpenOptions},
     io::{Read, Write},
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::PathBuf,
     process::Stdio,
 };
@@ -47,7 +50,10 @@ fn save(cfg: &Config) -> Result<(), String> {
 
 pub fn new_token() -> Result<String, String> {
     let mut bytes = [0u8; 32];
+    #[cfg(unix)]
     fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut bytes)).map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    crate::win::random(&mut bytes).map_err(|e| e.to_string())?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 

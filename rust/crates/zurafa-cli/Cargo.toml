@@ -13,3 +13,6 @@ base64 = "0.22"
 libc = "0.2"
 # Lays out a pane's replayed output as its screen shows it, for `zurafa read`.
 vt100 = "0.16"
+
+[target.'cfg(windows)'.dependencies]
+uds_windows = "1"

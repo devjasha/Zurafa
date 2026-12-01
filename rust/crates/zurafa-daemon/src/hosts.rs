@@ -1,7 +1,10 @@
 use std::fs::{self, OpenOptions};
 use std::hash::{Hash, Hasher};
 use std::io::Write;
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+#[cfg(windows)]
+use crate::win::Mode;
 use std::path::PathBuf;
 use zurafa_events::RemoteHost;
 
@@ -137,7 +140,8 @@ pub fn tailnet() -> Vec<RemoteHost> {
 /// Stdout of a successful `tailscale <args>`.
 pub fn tailscale(args: &[&str]) -> Option<Vec<u8>> {
     // The daemon starts from the app with launchd's PATH, so look in the usual install spots.
-    const CLIS: [&str; 4] = [
+    const CLIS: [&str; 5] = [
+        r"C:\Program Files\Tailscale\tailscale.exe",
         "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
         "/opt/homebrew/bin/tailscale",
         "/usr/local/bin/tailscale",

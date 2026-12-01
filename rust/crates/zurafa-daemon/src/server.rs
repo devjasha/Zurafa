@@ -398,7 +398,10 @@ fn save_image(bytes: &[u8], name: Option<&str>) -> std::io::Result<String> {
         _ => format!("zurafa-paste-{nanos}.{}", if bytes.starts_with(b"\x89PNG") { "png" } else { "jpg" }),
     };
     let path = std::env::temp_dir().join(file);
+    #[cfg(unix)]
     use std::os::unix::fs::OpenOptionsExt;
+    #[cfg(windows)]
+    use crate::win::Mode;
     std::io::Write::write_all(&mut std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path)?, bytes)?;
     Ok(path.to_string_lossy().into_owned())
 }
@@ -816,7 +819,7 @@ async fn request(
             block,
             path,
         } => {
-            if !path.starts_with('/') {
+            if !std::path::Path::new(&path).is_absolute() {
                 return Some(error(id, "path must be absolute"));
             }
             match terms.dispatcher.validate_target(&session, Some(&block)) {

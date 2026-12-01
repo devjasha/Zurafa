@@ -1,3 +1,6 @@
+// Parts that only Unix or macOS use.
+#![cfg_attr(windows, allow(dead_code, unused_imports))]
+
 mod actions;
 mod awake;
 mod chat;
@@ -5,6 +8,7 @@ mod hermes;
 mod hosts;
 mod input;
 mod listen;
+#[cfg_attr(windows, path = "login_win.rs")]
 mod login;
 mod mcp;
 mod osc7501;
@@ -14,16 +18,28 @@ mod push;
 mod remote;
 mod restore;
 mod server;
+#[cfg(unix)]
 mod service;
 mod tsnet;
+#[cfg(windows)]
+mod win;
 
-use std::os::unix::fs::{DirBuilderExt, FileTypeExt, OpenOptionsExt, PermissionsExt};
-use std::os::unix::process::CommandExt;
+#[cfg(unix)]
+use std::os::unix::{fs::{DirBuilderExt, FileTypeExt, OpenOptionsExt, PermissionsExt}, process::CommandExt};
+#[cfg(windows)]
+use win::Mode;
 use std::process::Stdio;
 use std::{env, fs, io, path::PathBuf};
 use tokio::io::AsyncWriteExt;
-use tokio::net::{UnixListener, UnixStream};
-use tokio::signal::unix::{signal, SignalKind};
+#[cfg(unix)]
+use tokio::{net::{UnixListener, UnixStream}, signal::unix::{signal, SignalKind}};
+
+#[cfg(unix)]
+async fn connect(path: &std::path::Path) -> io::Result<UnixStream> {
+    UnixStream::connect(path).await
+}
+#[cfg(windows)]
+use win::connect;
 
 /// When this daemon started, in seconds since the Unix epoch, for the app's Server settings.
 pub static STARTED: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
@@ -31,10 +47,18 @@ pub static STARTED: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
 /// This executable as it was on disk at start: (device, inode, modified).
 static EXE: std::sync::OnceLock<Option<(u64, u64, std::time::SystemTime)>> = std::sync::OnceLock::new();
 
+#[cfg(unix)]
 fn exe_identity() -> Option<(u64, u64, std::time::SystemTime)> {
     use std::os::unix::fs::MetadataExt;
     let meta = fs::metadata(env::current_exe().ok()?).ok()?;
     Some((meta.dev(), meta.ino(), meta.modified().ok()?))
+}
+
+/// Windows has no inode; an update in place still changes the time or the size.
+#[cfg(windows)]
+fn exe_identity() -> Option<(u64, u64, std::time::SystemTime)> {
+    let meta = fs::metadata(env::current_exe().ok()?).ok()?;
+    Some((0, meta.len(), meta.modified().ok()?))
 }
 
 /// True once an update has replaced this daemon's executable on disk: clients then run newer
@@ -69,18 +93,25 @@ fn socket_path() -> PathBuf {
 /// `zurafa-daemon bridge`: what `ssh host -- zurafa-daemon bridge` runs. Pipes stdin/stdout to
 /// this machine's daemon socket, first starting a detached daemon that outlives the SSH login.
 async fn bridge(path: PathBuf) -> io::Result<()> {
-    let stream = match UnixStream::connect(&path).await {
+    let stream = match connect(&path).await {
         Ok(stream) => stream,
         Err(_) => {
             let mut daemon = std::process::Command::new(env::current_exe()?);
             daemon.args(["--exit-when-idle", "--socket"]).arg(&path).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
             // SAFETY: setsid is async-signal-safe; a new session keeps SSH's hangup away from the daemon.
+            #[cfg(unix)]
             unsafe { daemon.pre_exec(|| { libc::setsid(); Ok(()) }) };
+            #[cfg(windows)]
+            {
+                use windows_sys::Win32::System::Threading::{CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW};
+                // sshd ends the login's job; the daemon has to outlive it.
+                std::os::windows::process::CommandExt::creation_flags(&mut daemon, CREATE_BREAKAWAY_FROM_JOB | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
+            }
             daemon.spawn()?;
             let mut tries = 0;
             loop {
                 tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-                match UnixStream::connect(&path).await {
+                match connect(&path).await {
                     Ok(stream) => break stream,
                     Err(e) if tries == 100 => return Err(e),
                     Err(_) => tries += 1,
@@ -88,7 +119,7 @@ async fn bridge(path: PathBuf) -> io::Result<()> {
             }
         }
     };
-    let (mut from_daemon, mut to_daemon) = stream.into_split();
+    let (mut from_daemon, mut to_daemon) = tokio::io::split(stream);
     let (mut stdin, mut stdout) = (tokio::io::stdin(), tokio::io::stdout());
     tokio::select! {
         r = tokio::io::copy(&mut stdin, &mut to_daemon) => r.map(drop),
@@ -98,10 +129,15 @@ async fn bridge(path: PathBuf) -> io::Result<()> {
 
 #[tokio::main]
 async fn main() -> io::Result<()> {
+    #[cfg(windows)]
+    if env::var_os("HOME").is_none() {
+        env::set_var("HOME", env::var_os("USERPROFILE").unwrap_or_default());
+    }
     if env::args().nth(1).as_deref() == Some("remote") {
         remote::run(env::args().skip(2).collect());
     }
     // Run on a remote host over SSH: the message goes to stdout, the exit code says if it worked.
+    #[cfg(unix)]
     let service = match env::args().nth(1).as_deref() {
         Some("install-service") => Some(service::install()),
         Some("uninstall-service") => Some(service::uninstall()),
@@ -109,6 +145,8 @@ async fn main() -> io::Result<()> {
         Some("uninstall-login-server") => Some(service::uninstall_login_server()),
         _ => None,
     };
+    #[cfg(windows)]
+    let service = env::args().nth(1).filter(|a| a.ends_with("install-service") || a.ends_with("install-login-server")).map(|_| Err::<String, _>("services need a Linux host".to_owned()));
     if let Some(result) = service {
         println!("{}", result.as_ref().unwrap_or_else(|e| e));
         std::process::exit(if result.is_ok() { 0 } else { 1 });
@@ -130,23 +168,35 @@ async fn main() -> io::Result<()> {
     // Held until the socket is bound, so two daemons starting at once cannot both take it over.
     let takeover = fs::OpenOptions::new().write(true).create(true).truncate(false).mode(0o600).open(path.with_extension("lock"))?;
     takeover.lock()?;
-    if UnixStream::connect(&path).await.is_ok() {
+    if connect(&path).await.is_ok() {
         println!("zurafa-daemon is already running at {}", path.display());
         return Ok(());
     }
     // stale socket: remove it, but never some other kind of file
-    if fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_socket()) {
+    #[cfg(unix)]
+    let stale = fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_socket());
+    #[cfg(windows)]
+    let stale = win::is_socket(&path);
+    if stale {
         fs::remove_file(&path)?;
     }
-    // SAFETY: umask cannot fail. Nothing is spawned yet that could inherit it.
-    let umask = unsafe { libc::umask(0o177) };
-    let listener = UnixListener::bind(&path);
-    unsafe { libc::umask(umask) };
-    let listener = listener?;
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
+    #[cfg(unix)]
+    let listener = {
+        // SAFETY: umask cannot fail. Nothing is spawned yet that could inherit it.
+        let umask = unsafe { libc::umask(0o177) };
+        let listener = UnixListener::bind(&path);
+        unsafe { libc::umask(umask) };
+        let listener = listener?;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
+        listener
+    };
+    #[cfg(windows)]
+    let mut listener = win::listen(&path)?;
     drop(takeover);
 
+    #[cfg(unix)]
     let _hup = signal(SignalKind::hangup())?; // installing a handler (not SIG_IGN) keeps children's default dispositions
+    #[cfg(unix)]
     let (mut term, mut int) = (
         signal(SignalKind::terminate())?,
         signal(SignalKind::interrupt())?,
@@ -179,6 +229,15 @@ async fn main() -> io::Result<()> {
     }
     let mut idle_check = tokio::time::interval(std::time::Duration::from_secs(60));
     idle_check.tick().await;
+    #[cfg(windows)]
+    loop {
+        tokio::select! {
+            _ = idle_check.tick(), if exit_when_idle => if terms.idle() { break },
+            Some(stream) = listener.recv() => { tokio::spawn(server::handle(stream, terms.clone(), serde_json::Value::Null)); }
+            _ = tokio::signal::ctrl_c() => break,
+        }
+    }
+    #[cfg(unix)]
     loop {
         tokio::select! {
             _ = idle_check.tick(), if exit_when_idle => if terms.idle() { break },

@@ -61,7 +61,7 @@ fn command(args: &[String]) -> Result<Command, String> {
     let home = env::var("HOME").unwrap_or_default();
     let bundled = env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("../Resources")));
     let path = [bundled.map(|b| b.display().to_string()).unwrap_or_default(), format!("{home}/.local/bin"), "/opt/homebrew/bin".into(), "/usr/local/bin".into(), env::var("PATH").unwrap_or_default()];
-    cmd.env("PATH", path.join(":"));
+    cmd.env("PATH", env::join_paths(path.iter().flat_map(env::split_paths)).map_err(|e| e.to_string())?);
     Ok(cmd)
 }
 
@@ -139,7 +139,7 @@ pub fn run(args: &[String]) -> Result<String, String> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
