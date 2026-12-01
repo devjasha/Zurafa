@@ -15,6 +15,9 @@ const Look = {
   set(key, value) { localStorage.setItem(key, value); Look.apply(); },
   get mode() { return Look.get('appearance', 'system'); },
   get fontSize() { const n = Number(Look.get('fontSize', 13)); return n >= 6 && n <= 72 ? n : 13; },
+  /** A saved pane measure, or the fallback when there is none or it makes no sense. */
+  number(key, fallback, max) { const t = Look.get(key, ''), n = Number(t); return t !== '' && n >= 0 && n <= max ? n : fallback; },
+  get solid() { return Look.get('focusedPane', '') === 'solid'; },
   get vertical() { return Look.get('tabs', 'horizontal') === 'vertical'; },
   onChange() {},
   /** `preview` shows a theme without keeping it. */
@@ -28,6 +31,9 @@ const Look = {
     const vars = { bg, ink, soft: t ? ink + '9e' : d.soft, tab: t ? ink + '29' : d.tab, tint: t?.background || d.tint, stroke: t ? ink + '24' : d.stroke,
       accent, pick: t ? accent : '#3869cc', on: t ? bg : '#ffffff' };
     for (const [k, v] of Object.entries(vars)) document.documentElement.style.setProperty(`--${k}`, v);
+    const pad = Look.number('padding', null, 64);
+    for (const [k, v] of Object.entries({ gap: Look.number('gap', 8, 64), radius: Look.number('radius', 10, 40), 'pad-l': pad ?? 14, 'pad-r': pad ?? 8, 'pad-b': pad ?? 10 })) document.documentElement.style.setProperty(`--${k}`, `${v}px`);
+    document.documentElement.toggleAttribute('data-solid', Look.solid);
     document.documentElement.dataset.scheme = dark ? 'dark' : 'light';
     Look.dark = dark;
     const palette = d.palette.map((c, i) => t?.palette[i] || c);

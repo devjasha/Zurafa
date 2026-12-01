@@ -752,6 +752,13 @@ async function settings(pane = settings.pane || 'General') {
   const box = (...rows) => add(el('div', 'formbox'), ...rows), row = (t, ...c) => add(el('div', 'formrow'), el('span', 't', t), ...c), btn = (t, f, cls = 'btn') => { const b = el('button', cls, t); b.onclick = f; return b; };
   const select = (label, value, options, f) => { const s = el('select'); s.setAttribute('aria-label', label); for (const [v, t] of options) { const o = el('option', '', t); o.value = v; s.append(o); } s.value = value; s.onchange = () => f(s.value); return row(label, s); };
   const check = (label, on, f) => { const i = el('input'); i.type = 'checkbox'; i.checked = on; i.setAttribute('aria-label', label); i.onchange = () => f(i.checked); return row(label, i); };
+  const slider = (label, key, value, max) => {
+    const i = el('input'), shown = el('small', '', value);
+    Object.assign(i, { type: 'range', min: 0, max, value, oninput: () => { shown.textContent = i.value; }, onchange: () => Look.set(key, i.value) });
+    i.setAttribute('aria-label', label);
+    shown.style.cssText = 'width: 40px; text-align: right';
+    return row(label, i, shown);
+  };
   const fail = (e) => { err.textContent = e.message; }, again = () => settings(pane).catch(fail);
   for (const p of SETTINGS) {
     if (!p) { nav.append(el('div', 'gap')); continue; }
@@ -778,9 +785,9 @@ async function settings(pane = settings.pane || 'General') {
   } else if (pane === 'Remote') {
     const { hosts } = await request({ type: 'hosts.list' });
     page.append(box(...hosts.map((h) => row(`${h.label} (${h.user ? `${h.user}@` : ''}${h.hostname})`, btn('Remove', () => request({ type: 'hosts.remove', host_id: h.id }).then(again, fail)))), row(hosts.length ? '' : 'No SSH hosts saved', btn('Add SSH host…', addHost))));
-  } else if (pane === 'Interface') page.append(box(select('Appearance', Look.mode, [['system', 'Follow System'], ['light', 'Light'], ['dark', 'Dark']], (v) => Look.set('appearance', v))), el('h3', '', 'Tabs'), box(select('Layout', Look.get('tabs', 'horizontal'), [['horizontal', 'Horizontal'], ['vertical', 'Vertical']], (v) => { sideHidden = false; Look.set('tabs', v); })));
+  } else if (pane === 'Interface') page.append(box(select('Appearance', Look.mode, [['system', 'Follow System'], ['light', 'Light'], ['dark', 'Dark']], (v) => Look.set('appearance', v))), el('h3', '', 'Window'), box(select('Focused pane background', Look.solid ? 'solid' : 'transparent', [['solid', 'Solid'], ['transparent', 'Transparent']], (v) => Look.set('focusedPane', v))), el('h3', '', 'Tabs'), box(select('Layout', Look.get('tabs', 'horizontal'), [['horizontal', 'Horizontal'], ['vertical', 'Vertical']], (v) => { sideHidden = false; Look.set('tabs', v); })));
   else if (pane === 'Themes') page.append(box(select('Theme', Look.get('theme', ''), [['', 'Default'], ...Object.keys(Look.themes).map((n) => [n, n])], (v) => Look.set('theme', v))), el('p', '', 'A theme decides light or dark for the whole window.'));
-  else if (pane === 'Terminal') page.append(box(select('Font size', String(Look.fontSize), [...new Set([10, 11, 12, 13, 14, 15, 16, 18, 20, 24, Look.fontSize])].sort((a, b) => a - b).map((n) => [String(n), String(n)]), (v) => Look.set('fontSize', v))));
+  else if (pane === 'Terminal') page.append(box(select('Font size', String(Look.fontSize), [...new Set([10, 11, 12, 13, 14, 15, 16, 18, 20, 24, Look.fontSize])].sort((a, b) => a - b).map((n) => [String(n), String(n)]), (v) => Look.set('fontSize', v))), el('h3', '', 'Panes'), box(slider('Gap', 'gap', Look.number('gap', 8, 64), 64), slider('Padding', 'padding', Look.number('padding', 12, 64), 64), slider('Corner radius', 'radius', Look.number('radius', 10, 40), 40)));
   else page.append(box(...SHORTCUTS.map(([t, k]) => row(t, el('kbd', '', `Ctrl+Shift+${k}`))), row('Next tab', el('kbd', '', 'Ctrl+Tab')), row('Settings', el('kbd', '', 'Ctrl+,'))));
   page.append(err);
   d.className = 'settings';
