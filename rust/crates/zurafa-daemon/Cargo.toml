@@ -7,6 +7,7 @@ edition = "2021"
 zurafa-events = { path = "../zurafa-events" }
 base64 = "0.22"
 libc = "0.2"
+sha2 = "0.10"
 portable-pty = "0.9"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

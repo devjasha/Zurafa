@@ -221,7 +221,7 @@ pub struct Resume {
 impl Resume {
     /// Only agents whose resume command Zurafa knows, with an id that is safe on a command line.
     pub fn new(agent: &str, session: &str) -> Result<Self, String> {
-        if !matches!(agent, "claude" | "codex") {
+        if !matches!(agent, "claude" | "codex" | "hermes") {
             return Err(format!("cannot resume {agent:?} sessions"));
         }
         if session.is_empty() || session.len() > 128 || !session.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
@@ -233,6 +233,7 @@ impl Resume {
     pub fn command(&self) -> String {
         match self.agent.as_str() {
             "codex" => format!("codex resume {}", self.session),
+            "hermes" => format!("hermes --resume {}", self.session),
             _ => format!("claude --resume {}", self.session),
         }
     }
@@ -867,6 +868,17 @@ impl Dispatcher {
         let sid = i.snapshot.sessions.iter().find(|(_, s)| s.blocks.contains_key(block)).map(|(id, _)| id.clone()).ok_or("unknown block")?;
         i.snapshot.sessions.get_mut(&sid).unwrap().blocks.get_mut(block).unwrap().resume = Some(resume);
         i.changed(&sid);
+        Ok(())
+    }
+    /// Forgets the session of `agent`; another agent's stays.
+    pub fn clear_resume(&self, block: &str, agent: &str) -> Result<(), String> {
+        let mut i = self.inner.lock().unwrap();
+        let sid = i.snapshot.sessions.iter().find(|(_, s)| s.blocks.contains_key(block)).map(|(id, _)| id.clone()).ok_or("unknown block")?;
+        let resume = &mut i.snapshot.sessions.get_mut(&sid).unwrap().blocks.get_mut(block).unwrap().resume;
+        if resume.as_ref().is_some_and(|r| r.agent == agent) {
+            *resume = None;
+            i.changed(&sid);
+        }
         Ok(())
     }
     pub fn report(&self, block: &str, report: status::Report) {

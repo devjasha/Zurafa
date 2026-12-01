@@ -22,6 +22,7 @@ struct Term {
     running: AtomicBool,
     replay: Mutex<Replay>,
     keyboard: Mutex<Keyboard>,
+    token: String,
 }
 
 /// Recent output kept so a client that reconnects can catch up on what it missed.
@@ -298,6 +299,13 @@ impl Terminals {
             }
             Action::Lifecycle(reason) => self.dispatcher.lifecycle(terminal, reason),
             Action::Event(event) => self.dispatcher.terminal_event(terminal, event),
+            Action::Resume(body) => {
+                let Some(session) = self.get(terminal).and_then(|t| crate::osc7501::hermes_session(&body, &t.token)) else { return };
+                let _ = match session {
+                    Some(id) => zurafa_events::Resume::new("hermes", &id).and_then(|r| self.dispatcher.set_resume(terminal, r)),
+                    None => self.dispatcher.clear_resume(terminal, "hermes"),
+                };
+            }
         }
     }
 
@@ -453,6 +461,9 @@ impl Terminals {
         if let Ok(socket) = env::var("ZURAFA_SOCKET") {
             cmd.env("ZURAFA_SOCKET", socket);
         }
+        // OSC 7577: Hermes signs its session reports with this.
+        let token = crate::mcp::new_token()?;
+        cmd.env("OSC7577_TOKEN", &token);
         let mut child = pair.slave.spawn_command(cmd).map_err(err)?;
         drop(pair.slave); // otherwise the reader never sees EOF
         self.dispatcher
@@ -472,6 +483,7 @@ impl Terminals {
             running: AtomicBool::new(true),
             replay: Mutex::default(),
             keyboard: Mutex::default(),
+            token,
         };
         let term = Arc::new(term);
         self.map.lock().unwrap().insert(id.clone(), term.clone());
@@ -507,6 +519,12 @@ impl Terminals {
                 term.keyboard.lock().unwrap().feed(&buf[..n]);
                 if raw {
                     this.output(&tid, &term, &buf[..n]);
+                    // The client's daemon reads everything else, but only this one knows the pane's token.
+                    for s in filter.feed(&buf[..n]).1 {
+                        if matches!(s, Action::Resume(_)) {
+                            this.action(&tid, s);
+                        }
+                    }
                     continue;
                 }
                 let (data, statuses) = filter.feed(&buf[..n]);

@@ -588,8 +588,8 @@ struct PhoneTurn: View {
                 .buttonStyle(.plain)
                 .disabled(turn.work.isEmpty)
                 if shown {
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(turn.work) { PhoneWorkRow(item: $0).transition(.rise) }
+                    VStack(alignment: .leading, spacing: 14) {
+                        ForEach(turn.steps) { PhoneWorkStep(step: $0, live: live).transition(.rise) }
                     }
                     .padding(.leading, 10)
                     .overlay(alignment: .leading) { Rectangle().fill(Color.primary.opacity(0.15)).frame(width: 1) }
@@ -631,6 +631,34 @@ struct PhoneTurn: View {
     }
 }
 
+/// As the Mac's WorkStep: a message at full strength, or a run of calls folded into one line.
+private struct PhoneWorkStep: View {
+    let step: ChatStep
+    let live: Bool
+    @State private var open = false
+
+    var body: some View {
+        if step.isTools {
+            VStack(alignment: .leading, spacing: 8) {
+                Button { withAnimation(.snappy) { open.toggle() } } label: {
+                    HStack(spacing: 6) {
+                        Text(step.summary).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+                        if step.failed > 0 { Text("· \(step.failed) failed").foregroundStyle(.orange).fixedSize() }
+                        Image(systemName: open ? "chevron.down" : "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
+                    }
+                    .font(.footnote)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(open ? "Hides the steps" : "Shows the steps")
+                ForEach(open ? step.items : live ? step.running : []) { PhoneWorkRow(item: $0) }
+            }
+        } else {
+            PhoneWorkRow(item: step.items[0])
+        }
+    }
+}
+
 private struct PhoneWorkRow: View {
     let item: ChatItem
     @State private var open = false
@@ -640,23 +668,30 @@ private struct PhoneWorkRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 Button { open.toggle() } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: Self.icon(item.tool)).frame(width: 16).foregroundStyle(item.ok ? Color.secondary : .red)
-                        Text(item.tool).foregroundStyle(item.ok ? Color.secondary : .red)
-                        Text(item.input.hasPrefix("/") && !item.input.contains(" ") ? URL(fileURLWithPath: item.input).lastPathComponent : item.input)
-                            .font(.footnote.monospaced()).lineLimit(1)
+                        Image(systemName: Self.icon(item.tool)).frame(width: 16)
+                        if item.title.isEmpty {
+                            Text(item.tool)
+                            Text(item.input.hasPrefix("/") && !item.input.contains(" ") ? URL(fileURLWithPath: item.input).lastPathComponent : item.input)
+                                .font(.footnote.monospaced()).lineLimit(1)
+                        } else {
+                            Text(item.title).lineLimit(1)
+                        }
                         if !item.edits.isEmpty {
                             let lines = item.edits.flatMap(\.lines)
                             Text("+\(lines.filter { $0.mark == .added }.count)").foregroundStyle(.green).font(.caption.monospaced())
                             Text("−\(lines.filter { $0.mark == .removed }.count)").foregroundStyle(.red).font(.caption.monospaced())
                         }
                         if item.result == nil { HopDots() }
-                        else if !item.ok { Image(systemName: "xmark").font(.caption2.weight(.bold)).foregroundStyle(.red) }
+                        else if !item.ok { Image(systemName: "xmark").font(.caption2.weight(.bold)).foregroundStyle(.orange) }
                     }
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                if open, !item.title.isEmpty {
+                    Text(item.input).font(.caption2.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                }
                 if open {
                     ForEach(Array(item.edits.enumerated()), id: \.offset) { _, edit in PhoneEditDiff(edit: edit) }
                 }
@@ -667,8 +702,8 @@ private struct PhoneWorkRow: View {
                 }
             }
         } else {
-            // What the agent says between its steps: its own words, so as readable as its answer, a shade quieter.
-            PhoneMarkdown(text: item.text, ink: Color.primary.opacity(0.8)).equatable()
+            // What the agent says between its steps: its own words, so as readable as its answer.
+            PhoneMarkdown(text: item.text).equatable()
         }
     }
 

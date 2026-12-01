@@ -27,6 +27,31 @@ final class ChatLogTests: XCTestCase {
         XCTAssertTrue(log.items.isEmpty)
     }
 
+    func testCallsBetweenMessagesAreOneStep() {
+        func tool(_ id: String, _ name: String, ok: Bool = true, result: String? = "", edits: [FileEdit] = []) -> ChatItem {
+            ChatItem(id: id, kind: .tool, tool: name, result: result, ok: ok, edits: edits)
+        }
+        let edit = [FileEdit(path: "/a", old: "x", new: "y")]
+        let steps = ChatTurn(id: "t", work: [tool("1", "Bash"), tool("2", "Bash", ok: false), tool("3", "Edit", edits: edit), tool("4", "Edit", edits: edit),
+                                             ChatItem(id: "5", kind: .assistant, text: "now"), tool("6", "Read", result: nil)]).steps
+        XCTAssertEqual(steps.map(\.id), ["1", "5", "6"])
+        XCTAssertEqual(steps[0].summary, "Ran 2 commands · edited 1 file")
+        XCTAssertEqual(steps[0].failed, 1)
+        XCTAssertEqual(steps[2].summary, "Read 1 file")
+        XCTAssertEqual(steps[2].running.map(\.id), ["6"])
+        XCTAssertEqual(steps.map(\.isTools), [true, false, true])
+    }
+
+    func testATranscriptTakesOverFromWhatTheChatSent() {
+        var log = ChatLog()
+        log.add(Data(#"{"kind":"mode","mode":"status"}"#.utf8))
+        log.sent("hi")
+        log.add(Data(#"{"kind":"mode","mode":"transcript"}"#.utf8))
+        for line in [#"{"kind":"user","id":"u1","text":"hi"}"#, #"{"kind":"tool","id":"t1","tool":"Bash","input":"ls"}"#, #"{"kind":"result","for":"t1","text":"a","ok":true}"#] { log.add(Data(line.utf8)) }
+        XCTAssertEqual(log.items.map(\.id), ["u1", "t1"])
+        XCTAssertEqual(log.items[1].result, "a")
+    }
+
     func testAnAgentWithoutTranscriptKeepsWhatTheChatSent() {
         var log = ChatLog()
         log.sent("ignored: a transcript will show it")

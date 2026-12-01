@@ -452,11 +452,12 @@ struct TurnView: View, Equatable {
                          open: Binding(get: { shown }, set: { open = $0 }), expandable: !turn.work.isEmpty)
                 if shown {
                     VStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(turn.work.enumerated()), id: \.element.id) { i, item in
-                            WorkRow(item: item).equatable()
+                        let steps = turn.steps
+                        ForEach(Array(steps.enumerated()), id: \.element.id) { i, step in
+                            WorkStep(step: step, live: live).equatable()
                                 .transition(.rise)
-                                .padding(.leading, 20).padding(.bottom, 6)
-                                .background(alignment: .topLeading) { Rail(tail: i == turn.work.count - 1).stroke(Theme.ink.opacity(0.16)) }
+                                .padding(.leading, 20).padding(.bottom, 12)
+                                .background(alignment: .topLeading) { Rail(tail: i == steps.count - 1).stroke(Theme.ink.opacity(0.16)) }
                         }
                     }
                 }
@@ -662,6 +663,39 @@ private struct UserBubble: View {
 
 /// One step of a turn's work: a tool call ("Read  main.rs") that opens on its output, or what the
 /// agent said between calls, quieter than its answer.
+/// A message at full strength, or a run of calls folded into one line with the call under way below it.
+private struct WorkStep: View, Equatable {
+    let step: ChatStep
+    let live: Bool
+    private let ink = Theme.ink
+    @State private var open = false
+
+    static func == (a: Self, b: Self) -> Bool { a.step == b.step && a.live == b.live && a.ink == b.ink }
+
+    var body: some View {
+        if step.isTools {
+            VStack(alignment: .leading, spacing: 5) {
+                Button { open.toggle() } label: {
+                    HStack(spacing: 6) {
+                        Text(step.summary).foregroundStyle(Theme.ink.opacity(0.5))
+                        if step.failed > 0 { Text("· \(step.failed) failed").foregroundStyle(.orange) }
+                        Image(systemName: open ? "chevron.down" : "chevron.right").font(.system(size: 8, weight: .semibold)).foregroundStyle(Theme.ink.opacity(0.35))
+                        Spacer(minLength: 0)
+                    }
+                    .font(.system(size: 11.5)).lineLimit(1)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(open ? "Hides the steps" : "Shows the steps")
+                // Only the call under way while folded; a turn that was stopped has none.
+                ForEach(open ? step.items : live ? step.running : []) { WorkRow(item: $0).equatable() }
+            }
+        } else {
+            WorkRow(item: step.items[0]).equatable().padding(.vertical, 2)
+        }
+    }
+}
+
 private struct WorkRow: View, Equatable {
     let item: ChatItem
     private let ink = Theme.ink
@@ -675,13 +709,17 @@ private struct WorkRow: View, Equatable {
             VStack(alignment: .leading, spacing: 4) {
                 Button { open.toggle() } label: {
                     HStack(spacing: 6) {
-                        Text(item.tool).font(.system(size: 12)).foregroundStyle(item.ok ? Theme.ink.opacity(0.5) : .red)
-                        target
+                        if item.title.isEmpty {
+                            Text(item.tool).font(.system(size: 12)).foregroundStyle(Theme.ink.opacity(0.5))
+                            target
+                        } else {
+                            Text(item.title).font(.system(size: 12)).foregroundStyle(Theme.ink.opacity(0.65)).help(item.input)
+                        }
                         if !item.edits.isEmpty { DiffCount(edits: item.edits) }
                         if item.result == nil {
                             HopDots()
                         } else if !item.ok {
-                            Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.red)
+                            Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.orange)
                         }
                         Spacer(minLength: 0)
                     }
@@ -689,6 +727,9 @@ private struct WorkRow: View, Equatable {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                if open, !item.title.isEmpty {
+                    Text(item.input).font(.system(size: 10, design: .monospaced)).foregroundStyle(Theme.ink.opacity(0.6)).textSelection(.enabled)
+                }
                 if open, !item.edits.isEmpty {
                     ForEach(Array(item.edits.enumerated()), id: \.offset) { _, edit in EditDiff(edit: edit) }
                 }
@@ -703,7 +744,7 @@ private struct WorkRow: View, Equatable {
                 }
             }
         default:
-            ChatMarkdown(text: item.text, ink: Theme.ink.opacity(0.65), size: 12).equatable()
+            ChatMarkdown(text: item.text, ink: Theme.ink, size: 12.5).equatable()
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }

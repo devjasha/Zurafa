@@ -11,6 +11,8 @@ struct ChatItem: Identifiable, Equatable {
     var text = ""
     var tool = ""
     var input = ""
+    /// What the agent says the call is for, shown instead of its command.
+    var title = ""
     var result: String?
     var ok = true
     /// When the agent wrote it, and when its result came back.
@@ -135,7 +137,57 @@ struct ChatTurn: Identifiable, Equatable {
         }
         return out
     }
+    /// The work as it reads: what the agent says, and the calls it makes in between as one group each.
+    var steps: [ChatStep] {
+        var out: [ChatStep] = []
+        for item in work {
+            if item.kind == .tool, let last = out.last, last.items[0].kind == .tool { out[out.count - 1].items.append(item) }
+            else { out.append(ChatStep(items: [item])) }
+        }
+        return out
+    }
     var end: Date? { (work + [answer].compactMap { $0 }).compactMap { $0.end ?? $0.at }.max() }
+}
+
+/// A message the agent wrote while working, or the run of tool calls between two messages.
+struct ChatStep: Identifiable, Equatable {
+    var items: [ChatItem]
+    var id: String { items[0].id }
+    var isTools: Bool { items[0].kind == .tool }
+    /// Calls that haven't come back. An edit's or command's failure is one of `failed`.
+    var running: [ChatItem] { items.filter { $0.kind == .tool && $0.result == nil } }
+    var failed: Int { items.filter { !$0.ok }.count }
+
+    /// "Ran 5 commands · edited 2 files".
+    var summary: String {
+        var counts: [(String, Int)] = []
+        func add(_ kind: String, _ n: Int = 1) {
+            if let i = counts.firstIndex(where: { $0.0 == kind }) { counts[i].1 += n } else { counts.append((kind, n)) }
+        }
+        for item in items where item.edits.isEmpty {
+            switch item.tool.lowercased() {
+            case "bash", "shell", "exec", "exec_command", "local_shell", "terminal", "execute_code": add("command")
+            case "read", "view", "notebookread", "read_file": add("read")
+            case "grep", "glob", "search", "find", "ls", "search_files": add("search")
+            case "webfetch", "websearch", "web_search", "fetch": add("web")
+            default: add("other")
+            }
+        }
+        let files = Set(items.flatMap(\.edits).map(\.path)).count
+        if files > 0 { add("edit", files) }
+        let text = counts.map { kind, n in
+            let s = n == 1 ? "" : "s"
+            return switch kind {
+            case "command": "ran \(n) command\(s)"
+            case "read": "read \(n) file\(s)"
+            case "search": "searched \(n) time\(s)"
+            case "web": "looked up \(n) page\(s)"
+            case "edit": "edited \(n) file\(s)"
+            default: "used \(n) other tool\(s)"
+            }
+        }.joined(separator: " · ")
+        return text.prefix(1).uppercased() + text.dropFirst()
+    }
 }
 
 /// Folds `follow` lines into chat items: results join the tool call they answer.
@@ -171,7 +223,12 @@ struct ChatLog {
         guard let kind = v["kind"]?.string else { return }
         let s = { (k: String) in v[k]?.string ?? "" }
         let at = v["at"]?.string.flatMap { try? Self.iso.parse($0) }
-        if kind == "mode" { statusOnly = s("mode") == "status"; return }
+        if kind == "mode" {
+            statusOnly = s("mode") == "status"
+            // The transcript that takes over shows the messages sent here itself.
+            if !statusOnly { items.removeAll { $0.id.hasPrefix("sent-") }; index = Dictionary(uniqueKeysWithValues: items.enumerated().map { ($1.id, $0) }) }
+            return
+        }
         if kind == "settings" {
             settings.merge(AgentSettings(model: v["model"]?.string, effort: v["effort"]?.string, mode: v["mode"]?.string))
             return
@@ -201,7 +258,7 @@ struct ChatLog {
                               AgentQuestion.Option(label: $0["label"]?.string ?? "", detail: $0["description"]?.string ?? "")
                           })
         }
-        items.append(ChatItem(id: s("id"), kind: k, text: s("text"), tool: s("tool"), input: s("input"), at: at, edits: edits, questions: questions))
+        items.append(ChatItem(id: s("id"), kind: k, text: s("text"), tool: s("tool"), input: s("input"), title: s("title"), at: at, edits: edits, questions: questions))
     }
     private static let iso = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
 

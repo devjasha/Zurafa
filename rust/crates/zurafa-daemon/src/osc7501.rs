@@ -8,6 +8,8 @@ pub enum Action {
     Report(Report),
     Lifecycle(&'static str),
     Event(TerminalEvent),
+    /// An OSC 7577 body, not yet checked against the pane's token.
+    Resume(String),
 }
 #[derive(Default)]
 pub struct Filter {
@@ -88,6 +90,8 @@ impl Filter {
                         } else if let Some(report) = status::parse(body) {
                             actions.push(Action::Report(report));
                         }
+                    } else if let Some(body) = body.strip_prefix("7577;") {
+                        actions.push(Action::Resume(body.into()));
                     } else {
                         Self::observe(body, &mut actions);
                     }
@@ -254,9 +258,50 @@ impl Keyboard {
         }
     }
 }
+/// The Hermes session an OSC 7577 report names: `Some(None)` when it names none (a clear, a bare
+/// launch), `None` when the report isn't Hermes' or wasn't made with this pane's token. Only the id
+/// is taken from the command it carries; the command is never run.
+pub fn hermes_session(body: &str, token: &str) -> Option<Option<String>> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    use sha2::{Digest, Sha256};
+    let (signed, mac) = body.rsplit_once(":mac=")?;
+    let sum: String = Sha256::digest(format!("{signed}:{token}")).iter().map(|b| format!("{b:02x}")).collect();
+    if sum != mac {
+        return None;
+    }
+    if signed.split(':').any(|f| f == "clear=1") {
+        return Some(None);
+    }
+    let argv = signed.split(':').find_map(|f| f.strip_prefix("argv="))?;
+    let argv: Vec<String> = argv.split(',').map(|a| STANDARD.decode(a).ok().and_then(|b| String::from_utf8(b).ok())).collect::<Option<_>>()?;
+    if argv.first()?.rsplit('/').next() != Some("hermes") {
+        return None;
+    }
+    Some(argv.iter().position(|a| a == "--resume").and_then(|i| argv.get(i + 1).cloned()))
+}
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn resume_reports_need_the_panes_token() {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        use sha2::{Digest, Sha256};
+        let sign = |fields: &str| {
+            let sum: String = Sha256::digest(format!("{fields}:secret")).iter().map(|b| format!("{b:02x}")).collect();
+            format!("{fields}:mac={sum}")
+        };
+        let argv = |args: &[&str]| sign(&format!("pid=7:time=1:argv={}", args.iter().map(|a| STANDARD.encode(a)).collect::<Vec<_>>().join(",")));
+        let report = argv(&["/opt/bin/hermes", "-p", "default", "--cli", "--resume", "local-ab12"]);
+        assert_eq!(hermes_session(&report, "secret"), Some(Some("local-ab12".into())));
+        assert_eq!(hermes_session(&report, "other"), None, "another pane's token");
+        assert_eq!(hermes_session(&report.replace("pid=7", "pid=8"), "secret"), None, "changed after signing");
+        assert_eq!(hermes_session(&argv(&["hermes", "--cli"]), "secret"), Some(None));
+        assert_eq!(hermes_session(&sign("pid=7:time=1:clear=1"), "secret"), Some(None));
+        assert_eq!(hermes_session(&argv(&["/bin/sh", "--resume", "x"]), "secret"), None, "not Hermes");
+        let (out, actions) = run(format!("a\x1b]7577;{report}\x1b\\b").as_bytes(), 3);
+        assert_eq!(actions, [format!("{:?}", Action::Resume(report.clone()))]);
+        assert_eq!(out, format!("a\x1b]7577;{report}\x1b\\b").as_bytes(), "the stream is left alone");
+    }
     fn run(input: &[u8], chunk: usize) -> (Vec<u8>, Vec<String>) {
         let mut f = Filter::default();
         let mut out = vec![];

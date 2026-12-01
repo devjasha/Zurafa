@@ -148,7 +148,9 @@ fn first_leaf(node: &Layout) -> String {
 fn open(terms: &Arc<Terminals>, s: &Session, old: &str, split: Option<String>, axis: Axis, label: &str, ids: &HashMap<String, String>) -> Result<String, String> {
     let saved = s.blocks.get(old);
     let parent = saved.and_then(|b| b.parent.as_ref()).and_then(|p| ids.get(p)).cloned();
-    let resume = saved.and_then(|b| b.resume.clone().filter(|_| agent_running(b)));
+    let resume = saved.and_then(|b| b.resume.clone().filter(|_| agent_running(b)))
+        // A Hermes session came from text in the terminal: it finds the chat, and starts nothing.
+        .filter(|r| r.agent != "hermes");
     let command = resume.as_ref().map(|r| resume_command(r, parent.as_deref(), &default_shell()));
     let new = terms.spawn_at(SpawnOptions {
         cols: 80,
