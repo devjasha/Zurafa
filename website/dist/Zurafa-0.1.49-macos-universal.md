@@ -1,0 +1,4 @@
+- **Easier to follow while an agent works.** What the agent says stands out, and the commands and edits in between fold into one line, such as "Ran 5 commands · edited 2 files". Only the call running now is spelled out; click a line for the details.
+- **Hermes conversations in chat.** A pane running Hermes now shows its messages, tool calls and answers, on this Mac and on your servers. Restart Hermes panes that were already open to see them.
+- **Empty chats explain themselves.** When Zurafa can't read an agent's conversation, the chat says so and offers the terminal instead of showing a blank screen.
+- **Chats on Linux hosts.** Finding a Claude Code, Codex or Pi transcript there no longer depends on file creation times, which the Linux build can't read.
