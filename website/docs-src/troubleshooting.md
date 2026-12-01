@@ -32,7 +32,7 @@ The daemon samples the PTY foreground process group every 250 ms when reliable m
 
 ## Current feature limits
 
-- macOS 14 or newer, on Apple silicon or Intel.
+- macOS 14 or newer, on Apple silicon or Intel. [Windows](/docs/windows/) is a test preview with fewer features.
 - Developer ID signing and notarization are configured for release builds.
 - Session layouts and PTYs are in daemon memory, not persisted across daemon restarts.
 - The standalone `zurafa` CLI is early and intentionally small; there is no Lua runtime, mosh transport, built-in Tailscale node, or remote file browser yet.

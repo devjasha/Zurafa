@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Windows preview · Zurafa Docs</title><meta name="description" content="A first test build of Zurafa for Windows. It is **not code signed** and has not been tried on a Windows desktop yet, so do not keep important work in it yet.">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f7ead7"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#131209"><link rel="canonical" href="https://zurafa-website.vercel.app/docs/windows/">
+  <link rel="icon" href="/assets/zurafa-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&display=swap">
+  <link rel="stylesheet" href="/assets/style.css"><link rel="stylesheet" href="/assets/docs.css">
+</head>
+<body class="docs-page" data-page="windows">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header"><div class="shell nav-wrap">
+    <a class="brand" href="/" aria-label="Zurafa home"><img src="/assets/zurafa-icon.png" alt=""><span>zurafa</span></a>
+    <nav id="site-nav" aria-label="Main navigation"><a href="/#features">Product</a><a href="/docs/" aria-current="page">Docs</a><a href="https://github.com/devjasha/Zurafa" target="_blank" rel="noopener">GitHub</a></nav>
+    <a class="nav-download" href="/releases/Zurafa-0.1.49-macos-universal.dmg" download>Download <span class="btn-arrow"><svg viewBox="0 0 256 256" aria-hidden="true"><path d="M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z"/></svg></span></a>
+    <button class="nav-toggle" type="button" aria-label="Menu" aria-expanded="false" aria-controls="site-nav"><span></span></button>
+  </div></header>
+  <div class="docs-layout shell">
+    <aside class="docs-sidebar" aria-label="Documentation navigation"><div class="sidebar-inner">
+      <a class="docs-home" href="/docs/">Documentation</a>
+      <div class="docs-search-wrap"><label class="sr-only" for="docs-search">Search documentation</label><input id="docs-search" type="search" placeholder="Search docs…" autocomplete="off" aria-controls="search-results"><kbd>/</kbd><div id="search-results" class="search-results" hidden></div></div>
+      <details class="mobile-docs-menu"><summary>Browse all guides</summary><div class="nav-group"><p>Start here</p>
+<a href="/docs/" data-page="overview">Overview</a>
+<a href="/docs/install/" data-page="install">Install on macOS</a>
+<a href="/docs/windows/" data-page="windows">Windows preview</a>
+<a href="/docs/quickstart/" data-page="quickstart">Quick start</a>
+<a href="/docs/agents/" data-page="agents">Connect your agents</a>
+<a href="/docs/personal-agent/" data-page="personal-agent">Your personal agent</a>
+</div>
+<div class="nav-group"><p>Workspace</p>
+<a href="/docs/sessions/" data-page="sessions">Sessions, tabs &amp; panes</a>
+<a href="/docs/chat/" data-page="chat">Agent chats</a>
+<a href="/docs/iphone/" data-page="iphone">iPhone app</a>
+<a href="/docs/shortcuts/" data-page="shortcuts">Commands &amp; shortcuts</a>
+<a href="/docs/previews/" data-page="previews">Files &amp; images</a>
+<a href="/docs/ssh/" data-page="ssh">Remote SSH</a>
+<a href="/docs/remote-access/" data-page="remote-access">Direct over Tailscale</a>
+</div>
+<div class="nav-group"><p>Personalization</p>
+<a href="/docs/appearance/" data-page="appearance">Appearance, config &amp; Ghostty</a>
+<a href="/docs/backgrounds/" data-page="backgrounds">Dithered backgrounds</a>
+</div>
+<div class="nav-group"><p>Reference</p>
+<a href="/docs/status/" data-page="status">Program status</a>
+<a href="/docs/architecture/" data-page="architecture">Architecture &amp; events</a>
+<a href="/docs/ipc-reference/" data-page="ipc-reference">IPC protocol</a>
+<a href="/docs/cli/" data-page="cli">CLI</a>
+<a href="/docs/build/" data-page="build">Build from source</a>
+<a href="/docs/troubleshooting/" data-page="troubleshooting">Troubleshooting &amp; limits</a>
+<a href="/docs/changelog/" data-page="changelog">Changelog</a>
+</div></details>
+      <div class="nav-group"><p>Start here</p>
+<a href="/docs/" data-page="overview">Overview</a>
+<a href="/docs/install/" data-page="install">Install on macOS</a>
+<a href="/docs/windows/" data-page="windows">Windows preview</a>
+<a href="/docs/quickstart/" data-page="quickstart">Quick start</a>
+<a href="/docs/agents/" data-page="agents">Connect your agents</a>
+<a href="/docs/personal-agent/" data-page="personal-agent">Your personal agent</a>
+</div>
+<div class="nav-group"><p>Workspace</p>
+<a href="/docs/sessions/" data-page="sessions">Sessions, tabs &amp; panes</a>
+<a href="/docs/chat/" data-page="chat">Agent chats</a>
+<a href="/docs/iphone/" data-page="iphone">iPhone app</a>
+<a href="/docs/shortcuts/" data-page="shortcuts">Commands &amp; shortcuts</a>
+<a href="/docs/previews/" data-page="previews">Files &amp; images</a>
+<a href="/docs/ssh/" data-page="ssh">Remote SSH</a>
+<a href="/docs/remote-access/" data-page="remote-access">Direct over Tailscale</a>
+</div>
+<div class="nav-group"><p>Personalization</p>
+<a href="/docs/appearance/" data-page="appearance">Appearance, config &amp; Ghostty</a>
+<a href="/docs/backgrounds/" data-page="backgrounds">Dithered backgrounds</a>
+</div>
+<div class="nav-group"><p>Reference</p>
+<a href="/docs/status/" data-page="status">Program status</a>
+<a href="/docs/architecture/" data-page="architecture">Architecture &amp; events</a>
+<a href="/docs/ipc-reference/" data-page="ipc-reference">IPC protocol</a>
+<a href="/docs/cli/" data-page="cli">CLI</a>
+<a href="/docs/build/" data-page="build">Build from source</a>
+<a href="/docs/troubleshooting/" data-page="troubleshooting">Troubleshooting &amp; limits</a>
+<a href="/docs/changelog/" data-page="changelog">Changelog</a>
+</div>
+    </div></aside>
+    <main id="main" class="docs-article"><div class="doc-breadcrumb"><a href="/docs/">Docs</a><span>/</span>Start here</div><h1>Windows preview</h1><div class="prose"><p>A first test build of Zurafa for Windows. It is <strong>not code signed</strong> and has not been tried on a Windows desktop yet, so do not keep important work in it yet.</p>
+<h2 id="download-and-install">Download and install</h2>
+<ol>
+<li>Download <a href="https://github.com/devjasha/Zurafa/releases/download/v0.1.49-windows-preview.1/Zurafa-0.1.49-windows-x64-setup.exe">the installer for Intel and AMD PCs</a>, or <a href="https://github.com/devjasha/Zurafa/releases/download/v0.1.49-windows-preview.1/Zurafa-0.1.49-windows-arm64-setup.exe">the one for ARM PCs</a>.</li>
+<li>Check the file, as described below.</li>
+<li>Run it. Windows will probably warn about an unknown publisher. If the checksum matches, choose <strong>More info → Run anyway</strong>.</li>
+</ol>
+<p>It installs for your user only. Zip files and release notes are on the <a href="https://github.com/devjasha/Zurafa/releases/tag/v0.1.49-windows-preview.1">release page</a>.</p>
+<h2 id="verify-the-download">Verify the download</h2>
+<p>In PowerShell, in the folder that holds the file:</p>
+<pre><code>Get-FileHash .\Zurafa-0.1.49-windows-x64-setup.exe</code></pre>
+<p>The expected SHA-256 values are:</p>
+<ul>
+<li>Intel and AMD: <code>677844bd38ea99f3816baa9be834c4dc682e6e93c69d9c0e10171e2b8fd5c3de</code></li>
+<li>ARM: <code>08bb1d8ef31a91497491b1c4e84f1e1cfa7cfab9f07c56463ebc7ed6da9d15b5</code></li>
+</ul>
+<h2 id="what-it-includes">What it includes</h2>
+<ul>
+<li>Workspaces, tabs, resizable splits, and agent status.</li>
+<li>SSH hosts, agent chats, and serving over Tailscale. These are untested on Windows so far.</li>
+<li>Terminals that keep running when the window closes, and a layout that comes back after the server restarts.</li>
+<li>The <code>zurafa</code> command line tool and zurafa-orch.</li>
+</ul>
+<p>Terminals start PowerShell 7 when it is installed, and Windows PowerShell otherwise.</p>
+<h2 id="shortcuts">Shortcuts</h2>
+<ul>
+<li><code>Ctrl+Shift+T</code>: new tab</li>
+<li><code>Ctrl+Shift+D</code> and <code>Ctrl+Shift+E</code>: split right and split down</li>
+<li><code>Ctrl+Shift+W</code>: close the pane</li>
+<li><code>Ctrl+Shift+Z</code>: zoom the pane</li>
+<li><code>Ctrl+Shift+H</code>: hide the pane</li>
+<li><code>Ctrl+Tab</code>: next tab</li>
+<li><code>Ctrl+Shift+C</code> and <code>Ctrl+Shift+V</code>: copy and paste</li>
+<li><code>Ctrl+,</code>: settings</li>
+</ul>
+<h2 id="not-there-yet">Not there yet</h2>
+<ul>
+<li>Code signing and automatic updates. Download a new preview to update.</li>
+<li>Hermes, the file tree and previews, themes, phone notifications, agent control of the app, and dragging floating panes.</li>
+</ul>
+<h2 id="updating-and-removing-it">Updating and removing it</h2>
+<p>Run a newer installer, or remove Zurafa in <strong>Settings → Apps</strong>. Both end your running Zurafa server and its terminals.</p>
+<p>Found a problem? <a href="https://github.com/devjasha/Zurafa/issues">Report it on GitHub</a>.</p></div><nav class="page-adjacent" aria-label="More documentation"><a href="/docs/install/"><small>← Previous</small><strong>Install on macOS</strong></a><a href="/docs/quickstart/"><small>Next →</small><strong>Quick start</strong></a></nav></main>
+    <aside class="docs-toc" aria-label="On this page"><p>On this page</p><a href="#download-and-install">Download and install</a><a href="#verify-the-download">Verify the download</a><a href="#what-it-includes">What it includes</a><a href="#shortcuts">Shortcuts</a><a href="#not-there-yet">Not there yet</a><a href="#updating-and-removing-it">Updating and removing it</a><a class="edit-link" href="https://github.com/devjasha/Zurafa/issues/new">Suggest an improvement</a></aside>
+  </div>
+  <footer class="site-footer"><div class="shell footer-inner"><div><a class="brand" href="/"><img src="/assets/zurafa-icon.png" alt=""><span>zurafa</span></a><p>A calm terminal workspace for coding agents on macOS.</p></div><div class="footer-links"><a href="/docs/">Documentation</a><a href="/docs/changelog/">Changelog</a><a href="https://github.com/devjasha/Zurafa">GitHub</a></div></div></footer>
+  <script src="/assets/site.js" defer></script>
+</body>
+</html>

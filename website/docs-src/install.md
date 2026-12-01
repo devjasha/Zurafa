@@ -1,6 +1,6 @@
 # Install Zurafa on macOS
 
-The current release supports **Apple silicon and Intel** Macs with **macOS 14 or newer**.
+The current release supports **Apple silicon and Intel** Macs with **macOS 14 or newer**. On Windows, see the [Windows preview](/docs/windows/).
 
 ## Download and install
 

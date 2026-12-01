@@ -5,6 +5,7 @@ Zurafa is a terminal workspace for macOS. The SwiftUI app renders terminals and 
 ## Find your way around
 
 - [Install on macOS](/docs/install/) covers the download, first launch, and security prompt.
+- [Windows preview](/docs/windows/) covers the test build for Windows.
 - [Quick start](/docs/quickstart/) walks through a local session, a tab, a split, and the command picker.
 - [Connect your agents](/docs/agents/) sets up Claude Code and other agents so their panes show working, done, or blocked.
 - [Sessions, tabs & panes](/docs/sessions/) explains the workspace model and what persists.
@@ -21,4 +22,4 @@ Multiple sessions, tabs, split panes, focus and zoom controls, file previews, im
 
 ## Current limits
 
-The app runs on Apple silicon and Intel Macs. It is signed with Developer ID and notarized by Apple. Open sessions live in daemon memory and do not survive a daemon restart. Zurafa does not yet include Lua scripting or mosh transport. [Read the full limits and troubleshooting guide](/docs/troubleshooting/).
+The app runs on Apple silicon and Intel Macs, with a [test preview for Windows](/docs/windows/). It is signed with Developer ID and notarized by Apple. Open sessions live in daemon memory and do not survive a daemon restart. Zurafa does not yet include Lua scripting or mosh transport. [Read the full limits and troubleshooting guide](/docs/troubleshooting/).

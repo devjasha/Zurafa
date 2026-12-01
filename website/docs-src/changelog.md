@@ -1,6 +1,12 @@
 # Changelog
 
-What changed in each Zurafa release. Zurafa installs updates itself through Sparkle, so you get these without downloading again. Downloads for every version are on [GitHub releases](https://github.com/devjasha/Zurafa/releases).
+What changed in each Zurafa release. On the Mac, Zurafa installs updates itself through Sparkle, so you get these without downloading again. Downloads for every version are on [GitHub releases](https://github.com/devjasha/Zurafa/releases).
+
+## 0.1.49 for Windows (preview 1)
+
+**December 1, 2026**
+
+- **First Windows preview.** A desktop app with workspaces, tabs, splits, agent status, SSH hosts and chats, for testing only. It is not code signed and does not update itself. See the [Windows guide](/docs/windows/).
 
 ## 0.1.49
 
