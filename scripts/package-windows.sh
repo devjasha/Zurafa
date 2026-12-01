@@ -11,11 +11,13 @@ export CARGO_TARGET_AARCH64_PC_WINDOWS_GNULLVM_LINKER=aarch64-w64-mingw32-clang
 linux=(x86_64-unknown-linux-musl aarch64-unknown-linux-musl)
 windows=(x86_64-pc-windows-gnullvm aarch64-pc-windows-gnullvm)
 rustup target add "${linux[@]}" "${windows[@]}" >/dev/null
-static="-C target-feature=+crt-static" # no libunwind.dll beside the programs
+# Panic messages carry source paths: keep this machine's folders and user name out of the programs.
+remap="--remap-path-prefix=$HOME=/home --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$root=/zurafa"
+static="$remap -C target-feature=+crt-static" # no libunwind.dll beside the programs
 (cd "$root/rust"
   RUSTFLAGS="$static" cargo build --release --locked $(printf -- '--target %s ' "${windows[@]}")
   # The daemons remote sessions upload to Linux hosts.
-  cargo build --release --locked -p zurafa-daemon $(printf -- '--target %s ' "${linux[@]}"))
+  RUSTFLAGS="$remap" cargo build --release --locked -p zurafa-daemon $(printf -- '--target %s ' "${linux[@]}"))
 if [ -n "${ZURAFA_ORCH_SRC:-}" ]; then orch_src=(--path "$ZURAFA_ORCH_SRC")
 else orch_src=(--git https://github.com/devjasha/zurafa-orch --rev "$(cat "$root/scripts/zurafa-orch.rev")"); fi
 rm -rf "$root/build/windows" "$root/build/orch-target-windows"
@@ -32,6 +34,10 @@ for t in "${windows[@]}"; do
     cp "$target_dir/$l/release/zurafa-daemon" "$out/Resources/remote/$l/"
   done
 done
+if LC_ALL=C grep -rlaF -e "$(id -un)" "$root/build/windows"; then
+  echo "the programs above contain this machine's user name" >&2
+  exit 1
+fi
 cd "$root/apps/windows"
 npm ci --no-audit --no-fund
 npx electron-builder --win --x64 --arm64 -c.extraMetadata.version="$version"
