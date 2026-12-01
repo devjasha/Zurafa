@@ -27,6 +27,8 @@ case "$variant" in
 esac
 app="$root/build/$app_name.app"
 
+# Panic messages and debug info carry source paths: keep this machine's folders and user name out of the app.
+export RUSTFLAGS="--remap-path-prefix=$HOME=/home --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$root=/zurafa"
 # Universal: one download for Apple silicon and Intel Macs.
 mac_targets=(aarch64-apple-darwin x86_64-apple-darwin)
 (cd "$root/rust" && rustup target add "${mac_targets[@]}" >/dev/null &&
@@ -63,7 +65,7 @@ for a in arm64 amd64; do
   (cd "$root/tailscale" && CGO_CFLAGS=-mmacosx-version-min=14.0 CGO_LDFLAGS=-mmacosx-version-min=14.0 CGO_ENABLED=1 GOARCH=$a go build -trimpath -ldflags="-s -w" -o "$root/build/zurafa-tailscale-$a" .)
 done
 lipo -create -output "$root/build/zurafa-tailscale" "$root/build/zurafa-tailscale-"{arm64,amd64}
-swift_arch=(-c release --arch arm64 --arch x86_64)
+swift_arch=(-c release --arch arm64 --arch x86_64 -Xswiftc -file-prefix-map -Xswiftc "$root=/zurafa")
 (cd "$root/apps/macos" && swift build "${swift_arch[@]}")
 bin="$(cd "$root/apps/macos" && swift build "${swift_arch[@]}" --show-bin-path)"
 
@@ -74,6 +76,7 @@ cp "$bin/Zurafa" "$app/Contents/MacOS/$executable_name"
 # an SDK older than 26 on the pre-Liquid Glass look. Record the SDK this was really built with.
 vtool -set-build-version macos 14.0 "$(xcrun --sdk macosx --show-sdk-version)" -replace \
   -output "$app/Contents/MacOS/$executable_name" "$app/Contents/MacOS/$executable_name"
+strip -S "$app/Contents/MacOS/$executable_name"
 cp -R "$bin/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
 if ! otool -l "$app/Contents/MacOS/$executable_name" | grep -q '@executable_path/../Frameworks'; then
   install_name_tool -add_rpath '@executable_path/../Frameworks' "$app/Contents/MacOS/$executable_name"
