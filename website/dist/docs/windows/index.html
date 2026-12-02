@@ -84,18 +84,18 @@
     <main id="main" class="docs-article"><div class="doc-breadcrumb"><a href="/docs/">Docs</a><span>/</span>Start here</div><h1>Windows preview</h1><div class="prose"><p>A first test build of Zurafa for Windows. It is <strong>not code signed</strong> and has not been tried on a Windows desktop yet, so do not keep important work in it yet.</p>
 <h2 id="download-and-install">Download and install</h2>
 <ol>
-<li>Download <a href="https://github.com/devjasha/Zurafa/releases/download/v0.1.49-windows-preview.1/Zurafa-0.1.49-windows-x64-setup.exe">the installer for Intel and AMD PCs</a>, or <a href="https://github.com/devjasha/Zurafa/releases/download/v0.1.49-windows-preview.1/Zurafa-0.1.49-windows-arm64-setup.exe">the one for ARM PCs</a>.</li>
+<li>Download <a href="https://github.com/devjasha/Zurafa/releases/download/v0.1.49-windows-preview.2/Zurafa-0.1.49-windows-x64-setup.exe">the installer for Intel and AMD PCs</a>, or <a href="https://github.com/devjasha/Zurafa/releases/download/v0.1.49-windows-preview.2/Zurafa-0.1.49-windows-arm64-setup.exe">the one for ARM PCs</a>.</li>
 <li>Check the file, as described below.</li>
 <li>Run it. Windows will probably warn about an unknown publisher. If the checksum matches, choose <strong>More info → Run anyway</strong>.</li>
 </ol>
-<p>It installs for your user only. Zip files and release notes are on the <a href="https://github.com/devjasha/Zurafa/releases/tag/v0.1.49-windows-preview.1">release page</a>.</p>
+<p>It installs for your user only. Zip files and release notes are on the <a href="https://github.com/devjasha/Zurafa/releases/tag/v0.1.49-windows-preview.2">release page</a>.</p>
 <h2 id="verify-the-download">Verify the download</h2>
 <p>In PowerShell, in the folder that holds the file:</p>
 <pre><code>Get-FileHash .\Zurafa-0.1.49-windows-x64-setup.exe</code></pre>
 <p>The expected SHA-256 values are:</p>
 <ul>
-<li>Intel and AMD: <code>677844bd38ea99f3816baa9be834c4dc682e6e93c69d9c0e10171e2b8fd5c3de</code></li>
-<li>ARM: <code>08bb1d8ef31a91497491b1c4e84f1e1cfa7cfab9f07c56463ebc7ed6da9d15b5</code></li>
+<li>Intel and AMD: <code>4a34dc77ba3829b2a20560c95ac9937c85202bb2938b711a9ff9fa265e0650bd</code></li>
+<li>ARM: <code>f4ae1a5e9f1ef0b02060d5275648c4716d6f15b68887d751577102730a22918d</code></li>
 </ul>
 <h2 id="what-it-includes">What it includes</h2>
 <ul>
@@ -118,11 +118,12 @@
 </ul>
 <h2 id="not-there-yet">Not there yet</h2>
 <ul>
-<li>Code signing and automatic updates. Download a new preview to update.</li>
+<li>Code signing.</li>
 <li>Hermes, the file tree and previews, themes, phone notifications, agent control of the app, and dragging floating panes.</li>
 </ul>
 <h2 id="updating-and-removing-it">Updating and removing it</h2>
-<p>Run a newer installer, or remove Zurafa in <strong>Settings → Apps</strong>. Both end your running Zurafa server and its terminals.</p>
+<p>From preview 2 on, Zurafa checks for updates when it starts and every six hours, and downloads them in the background. When one is ready it asks first, because installing ends your running Zurafa server and its terminals. Choose <strong>Later</strong> to keep working; it asks again at the next check. Preview 1 can&#x27;t update itself: install preview 2 by hand once.</p>
+<p>To remove Zurafa, use <strong>Settings → Apps</strong>. That also ends the server and its terminals.</p>
 <p>Found a problem? <a href="https://github.com/devjasha/Zurafa/issues">Report it on GitHub</a>.</p></div><nav class="page-adjacent" aria-label="More documentation"><a href="/docs/install/"><small>← Previous</small><strong>Install on macOS</strong></a><a href="/docs/quickstart/"><small>Next →</small><strong>Quick start</strong></a></nav></main>
     <aside class="docs-toc" aria-label="On this page"><p>On this page</p><a href="#download-and-install">Download and install</a><a href="#verify-the-download">Verify the download</a><a href="#what-it-includes">What it includes</a><a href="#shortcuts">Shortcuts</a><a href="#not-there-yet">Not there yet</a><a href="#updating-and-removing-it">Updating and removing it</a><a class="edit-link" href="https://github.com/devjasha/Zurafa/issues/new">Suggest an improvement</a></aside>
   </div>

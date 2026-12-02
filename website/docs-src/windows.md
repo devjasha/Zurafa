@@ -4,11 +4,11 @@ A first test build of Zurafa for Windows. It is **not code signed** and has not 
 
 ## Download and install
 
-1. Download [the installer for Intel and AMD PCs](https://github.com/devjasha/Zurafa/releases/download/v0.1.49-windows-preview.1/Zurafa-0.1.49-windows-x64-setup.exe), or [the one for ARM PCs](https://github.com/devjasha/Zurafa/releases/download/v0.1.49-windows-preview.1/Zurafa-0.1.49-windows-arm64-setup.exe).
+1. Download [the installer for Intel and AMD PCs](https://github.com/devjasha/Zurafa/releases/download/v0.1.49-windows-preview.2/Zurafa-0.1.49-windows-x64-setup.exe), or [the one for ARM PCs](https://github.com/devjasha/Zurafa/releases/download/v0.1.49-windows-preview.2/Zurafa-0.1.49-windows-arm64-setup.exe).
 2. Check the file, as described below.
 3. Run it. Windows will probably warn about an unknown publisher. If the checksum matches, choose **More info → Run anyway**.
 
-It installs for your user only. Zip files and release notes are on the [release page](https://github.com/devjasha/Zurafa/releases/tag/v0.1.49-windows-preview.1).
+It installs for your user only. Zip files and release notes are on the [release page](https://github.com/devjasha/Zurafa/releases/tag/v0.1.49-windows-preview.2).
 
 ## Verify the download
 
@@ -20,8 +20,8 @@ Get-FileHash .\Zurafa-0.1.49-windows-x64-setup.exe
 
 The expected SHA-256 values are:
 
-- Intel and AMD: `677844bd38ea99f3816baa9be834c4dc682e6e93c69d9c0e10171e2b8fd5c3de`
-- ARM: `08bb1d8ef31a91497491b1c4e84f1e1cfa7cfab9f07c56463ebc7ed6da9d15b5`
+- Intel and AMD: `4a34dc77ba3829b2a20560c95ac9937c85202bb2938b711a9ff9fa265e0650bd`
+- ARM: `f4ae1a5e9f1ef0b02060d5275648c4716d6f15b68887d751577102730a22918d`
 
 ## What it includes
 
@@ -45,11 +45,13 @@ Terminals start PowerShell 7 when it is installed, and Windows PowerShell otherw
 
 ## Not there yet
 
-- Code signing and automatic updates. Download a new preview to update.
+- Code signing.
 - Hermes, the file tree and previews, themes, phone notifications, agent control of the app, and dragging floating panes.
 
 ## Updating and removing it
 
-Run a newer installer, or remove Zurafa in **Settings → Apps**. Both end your running Zurafa server and its terminals.
+From preview 2 on, Zurafa checks for updates when it starts and every six hours, and downloads them in the background. When one is ready it asks first, because installing ends your running Zurafa server and its terminals. Choose **Later** to keep working; it asks again at the next check. Preview 1 can't update itself: install preview 2 by hand once.
+
+To remove Zurafa, use **Settings → Apps**. That also ends the server and its terminals.
 
 Found a problem? [Report it on GitHub](https://github.com/devjasha/Zurafa/issues).

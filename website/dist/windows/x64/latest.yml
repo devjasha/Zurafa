@@ -1,0 +1,8 @@
+version: 0.1.49
+files:
+  - url: https://github.com/devjasha/Zurafa/releases/download/v0.1.49-windows-preview.2/Zurafa-0.1.49-windows-x64-setup.exe
+    sha512: D6Zqp+nU1Tchwk5j3JNUPyHPaoZR2qFUOtEFkGtFNXjXEuobdnTWjng8Q4sRut71a+NCtmnhsEKJ9hFnS+1wwA==
+    size: 125417435
+path: https://github.com/devjasha/Zurafa/releases/download/v0.1.49-windows-preview.2/Zurafa-0.1.49-windows-x64-setup.exe
+sha512: D6Zqp+nU1Tchwk5j3JNUPyHPaoZR2qFUOtEFkGtFNXjXEuobdnTWjng8Q4sRut71a+NCtmnhsEKJ9hFnS+1wwA==
+releaseDate: '2026-12-02T06:25:49.000Z'

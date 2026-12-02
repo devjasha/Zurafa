@@ -41,7 +41,7 @@ Release builds are signed with Developer ID and can be notarized with Apple befo
 
 ## Windows preview
 
-A test build for Windows (x64 and ARM64) is on the [release page](https://github.com/devjasha/Zurafa/releases/tag/v0.1.49-windows-preview.1). It is not code signed, does not update itself, and lacks some Mac features; see the [Windows guide](https://zurafa-website.vercel.app/docs/windows/). `scripts/package-windows.sh` builds it from a Mac.
+A test build for Windows (x64 and ARM64) is on the [release page](https://github.com/devjasha/Zurafa/releases/tag/v0.1.49-windows-preview.2). It is not code signed, updates itself from preview 2 on, and lacks some Mac features; see the [Windows guide](https://zurafa-website.vercel.app/docs/windows/). `scripts/package-windows.sh` builds it from a Mac.
 
 ## Build and run
 
