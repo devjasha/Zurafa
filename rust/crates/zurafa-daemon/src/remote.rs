@@ -140,10 +140,11 @@ struct Conn {
 }
 
 /// How this tab reaches its remote daemon. A reconnect must reach the same daemon to find its shell.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Route {
-    /// `tls`: HTTPS through Tailscale Serve, else plain HTTP to a `tailnet://` listener.
-    Direct { addr: SocketAddr, tls: bool },
+    /// `tls`: HTTPS through Tailscale Serve, else plain HTTP to a `tailnet://` listener. `name`: the
+    /// host's `*.ts.net` name, which its certificate is for, when it was given as an address.
+    Direct { addr: SocketAddr, tls: bool, name: String },
     Ssh,
 }
 
@@ -197,31 +198,33 @@ fn is_tailnet(ip: IpAddr) -> bool {
     }
 }
 
-/// The host's address when it resolves to one Tailscale knows as a peer.
-fn tailnet_ip(host: &str) -> Option<IpAddr> {
-    (host, 0)
-        .to_socket_addrs()
-        .ok()?
-        .map(|a| a.ip())
-        .filter(|ip| is_tailnet(*ip))
+/// The host's address when it resolves to one Tailscale knows as a peer, and its MagicDNS name.
+fn tailnet_ip(host: &str) -> Option<(IpAddr, String)> {
+    (host, 0).to_socket_addrs().ok()?.map(|a| a.ip()).filter(|ip| is_tailnet(*ip)).find_map(|ip| {
         // 100.64.0.0/10 is also carrier-grade NAT space: make sure it is really our tailnet.
-        .find(|ip| crate::hosts::tailscale(&["whois", &ip.to_string()]).is_some())
+        let whois: Value = serde_json::from_slice(&crate::hosts::tailscale(&["whois", "--json", &ip.to_string()])?).ok()?;
+        Some((ip, whois["Node"]["Name"].as_str().unwrap_or(host).trim_end_matches('.').to_owned()))
+    })
 }
 
 /// Rex's order: HTTPS on 443 (Tailscale Serve, which only has certificates for `*.ts.net` names),
 /// then plain HTTP on 7297 (a `tailnet://` listener).
 fn open_first_direct(host: &str, user: Option<&str>) -> Option<(Route, Conn)> {
-    let ip = tailnet_ip(host)?;
+    let (ip, dns) = tailnet_ip(host)?;
+    // A host saved as its 100.x address (MagicDNS off here) still has a certificate for its name.
+    let name = if host.ends_with(".ts.net") { host.to_owned() } else { dns };
     let routes = [(443, true), (crate::listen::DEFAULT_PORT, false)];
-    routes.into_iter().filter(|&(_, tls)| !tls || host.ends_with(".ts.net")).find_map(|(port, tls)| {
-        let route = Route::Direct { addr: SocketAddr::new(ip, port), tls };
-        Some((route, open_direct(route, host, user)?))
+    routes.into_iter().filter(|&(_, tls)| !tls || name.ends_with(".ts.net")).find_map(|(port, tls)| {
+        let route = Route::Direct { addr: SocketAddr::new(ip, port), tls, name: if tls { name.clone() } else { host.to_owned() } };
+        let conn = open_direct(&route, user)?;
+        Some((route, conn))
     })
 }
 
-fn open_direct(route: Route, host: &str, user: Option<&str>) -> Option<Conn> {
-    let Route::Direct { addr, tls } = route else { return None };
-    let stream = TcpStream::connect_timeout(&addr, Duration::from_secs(3)).ok()?;
+fn open_direct(route: &Route, user: Option<&str>) -> Option<Conn> {
+    let Route::Direct { addr, tls, name: host } = route else { return None };
+    let (tls, host) = (*tls, host.as_str());
+    let stream = TcpStream::connect_timeout(addr, Duration::from_secs(3)).ok()?;
     // run() pings every 15 s, so 45 s of silence means a dead link, like SSH's ServerAlive settings.
     stream.set_read_timeout(Some(Duration::from_secs(45))).ok()?;
     stream.set_write_timeout(Some(Duration::from_secs(45))).ok()?;
@@ -274,12 +277,9 @@ fn open_ssh(dest: &[String], build: &str) -> Conn {
     }
 }
 
-fn reopen(route: Route, dest: &[String], build: &str) -> Option<Conn> {
+fn reopen(route: &Route, dest: &[String], build: &str) -> Option<Conn> {
     match route {
-        Route::Direct { .. } => {
-            let (user, host) = destination(dest);
-            open_direct(route, host, user)
-        }
+        Route::Direct { .. } => open_direct(route, destination(dest).0),
         Route::Ssh => match open(dest, build) {
             Open::Ready(conn) => Some(conn),
             _ => None,
@@ -318,7 +318,7 @@ pub fn service(dest: &[String], enable: bool) -> Result<String, String> {
     Err("Installing the Zurafa daemon on the host failed".into())
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 mod tls {
     //! Blocking TLS that one thread reads while another writes. rustls does no I/O itself, so the
     //! reader waits on the socket without holding the session lock.
@@ -395,8 +395,8 @@ mod tls {
     }
 }
 
-/// Only the Mac app opens remote tabs, so Linux builds leave HTTPS out.
-#[cfg(not(target_os = "macos"))]
+/// Only the Mac and Windows apps open remote tabs, so Linux builds leave HTTPS out.
+#[cfg(not(any(target_os = "macos", windows)))]
 mod tls {
     use std::io::{Read, Write};
     pub fn split(_: std::net::TcpStream, _: &str) -> Option<(Box<dyn Read + Send>, Box<dyn Write + Send>)> {
@@ -696,7 +696,7 @@ pub fn run(dest: Vec<String>) -> ! {
         let mut delay = Duration::from_secs(1);
         (child, from) = loop {
             thread::sleep(delay);
-            if let Some(conn) = reopen(route, &dest, &build) {
+            if let Some(conn) = reopen(&route, &dest, &build) {
                 *writer.0.lock().unwrap() = Some(conn.to);
                 break (conn.child, conn.from);
             }
@@ -754,11 +754,11 @@ mod tests {
 
     #[test]
     fn opens_direct_connections_only_as_the_right_user() {
-        let plain = |addr| Route::Direct { addr, tls: false };
-        assert!(open_direct(plain(fake_daemon("101 Switching Protocols", "al")), "box", None).is_some());
-        assert!(open_direct(plain(fake_daemon("101 Switching Protocols", "al")), "box", Some("al")).is_some());
-        assert!(open_direct(plain(fake_daemon("101 Switching Protocols", "al")), "box", Some("root")).is_none());
-        assert!(open_direct(plain(fake_daemon("403 Forbidden", "al")), "box", None).is_none());
+        let plain = |addr| Route::Direct { addr, tls: false, name: "box".into() };
+        assert!(open_direct(&plain(fake_daemon("101 Switching Protocols", "al")), None).is_some());
+        assert!(open_direct(&plain(fake_daemon("101 Switching Protocols", "al")), Some("al")).is_some());
+        assert!(open_direct(&plain(fake_daemon("101 Switching Protocols", "al")), Some("root")).is_none());
+        assert!(open_direct(&plain(fake_daemon("403 Forbidden", "al")), None).is_none());
     }
 
     #[test]
