@@ -4,24 +4,24 @@ A first test build of Zurafa for Windows. It is **not code signed** and has not 
 
 ## Download and install
 
-1. Download [the installer for Intel and AMD PCs](https://github.com/devjasha/Zurafa/releases/download/v0.1.49-windows-preview.2/Zurafa-0.1.49-windows-x64-setup.exe), or [the one for ARM PCs](https://github.com/devjasha/Zurafa/releases/download/v0.1.49-windows-preview.2/Zurafa-0.1.49-windows-arm64-setup.exe).
+1. Download [the installer for Intel and AMD PCs](https://github.com/devjasha/Zurafa/releases/download/v0.1.50-windows-preview.3/Zurafa-0.1.50-windows-x64-setup.exe), or [the one for ARM PCs](https://github.com/devjasha/Zurafa/releases/download/v0.1.50-windows-preview.3/Zurafa-0.1.50-windows-arm64-setup.exe).
 2. Check the file, as described below.
 3. Run it. Windows will probably warn about an unknown publisher. If the checksum matches, choose **More info → Run anyway**.
 
-It installs for your user only. Zip files and release notes are on the [release page](https://github.com/devjasha/Zurafa/releases/tag/v0.1.49-windows-preview.2).
+It installs for your user only. Zip files and release notes are on the [release page](https://github.com/devjasha/Zurafa/releases/tag/v0.1.50-windows-preview.3).
 
 ## Verify the download
 
 In PowerShell, in the folder that holds the file:
 
 ```powershell
-Get-FileHash .\Zurafa-0.1.49-windows-x64-setup.exe
+Get-FileHash .\Zurafa-0.1.50-windows-x64-setup.exe
 ```
 
 The expected SHA-256 values are:
 
-- Intel and AMD: `4a34dc77ba3829b2a20560c95ac9937c85202bb2938b711a9ff9fa265e0650bd`
-- ARM: `f4ae1a5e9f1ef0b02060d5275648c4716d6f15b68887d751577102730a22918d`
+- Intel and AMD: `88977cc0d4295fc194f95b455fe04fceeec2d11e1db41a9d2c681ba3d62fb13d`
+- ARM: `35a3146792d86b8db298582230bd27898982857b9d99f676a0270e81e61d9f20`
 
 ## What it includes
 
@@ -50,7 +50,7 @@ Terminals start PowerShell 7 when it is installed, and Windows PowerShell otherw
 
 ## Updating and removing it
 
-From preview 2 on, Zurafa checks for updates when it starts and every six hours, and downloads them in the background. When one is ready it asks first, because installing ends your running Zurafa server and its terminals. Choose **Later** to keep working; it asks again at the next check. Preview 1 can't update itself: install preview 2 by hand once.
+From preview 2 on, Zurafa checks for updates when it starts and every six hours, and downloads them in the background. When one is ready it asks first, because installing ends your running Zurafa server and its terminals. Choose **Later** to keep working; it asks again at the next check. Preview 1 can't update itself: install the current preview by hand once.
 
 To remove Zurafa, use **Settings → Apps**. That also ends the server and its terminals.
 
