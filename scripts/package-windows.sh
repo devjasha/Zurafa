@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Cross-builds Zurafa for Windows from a Mac: scripts/package-windows.sh <version>
+# Cross-builds Zurafa for Windows from a Mac: scripts/package-windows.sh <version> [release tag]
+# The update feeds it writes to website/dist/windows/<arch>/latest.yml point at that GitHub release.
 # Needs llvm-mingw (github.com/mstorsjo/llvm-mingw) in PATH, Go and npm. Not code signed.
 # ZURAFA_ORCH_SRC=<checkout> builds a local zurafa-orch instead of the pinned commit.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
-version="${1:?usage: package-windows.sh <version>}"
+version="${1:?usage: package-windows.sh <version> [release tag]}"
+tag="${2:-v$version-windows}"
 target_dir="${CARGO_TARGET_DIR:-$root/rust/target}"
 export CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER=x86_64-w64-mingw32-clang
 export CARGO_TARGET_AARCH64_PC_WINDOWS_GNULLVM_LINKER=aarch64-w64-mingw32-clang
@@ -42,7 +44,24 @@ cd "$root/apps/windows"
 npm ci --no-audit --no-fund
 npx electron-builder --win --x64 --arm64 -c.extraMetadata.version="$version"
 cd "$root"
-for f in build/windows/dist/Zurafa-"$version"-windows-*.{exe,zip}; do
+for f in build/windows/dist/Zurafa-"$version"-windows-*.{exe,zip,exe.blockmap}; do
   cp "$f" build/
   shasum -a 256 "build/$(basename "$f")" > "build/$(basename "$f").sha256"
+done
+# The installers are too big for the website's git repo, so its feeds point at the release.
+for arch in x64 arm64; do
+  setup="Zurafa-$version-windows-$arch-setup.exe"
+  url="https://github.com/devjasha/Zurafa/releases/download/$tag/$setup"
+  sha512="$(openssl dgst -sha512 -binary "build/$setup" | base64)"
+  mkdir -p "website/dist/windows/$arch"
+  cat > "website/dist/windows/$arch/latest.yml" <<YML
+version: $version
+files:
+  - url: $url
+    sha512: $sha512
+    size: $(stat -f %z "build/$setup")
+path: $url
+sha512: $sha512
+releaseDate: '$(date -u +%Y-%m-%dT%H:%M:%S.000Z)'
+YML
 done

@@ -122,6 +122,27 @@ app.whenReady().then(() => {
   window.webContents.on('will-navigate', (e) => e.preventDefault());
   window.webContents.session.setPermissionRequestHandler((_w, _p, done) => done(false));
   window.loadFile(path.join(__dirname, 'index.html'));
+  checkForUpdates();
 });
+/** Updates: the website lists the newest installer, which lives on the GitHub release. Installing ends
+ * the server and its terminals, so it waits for a yes; "Later" asks again at the next check. */
+function checkForUpdates() {
+  if (!app.isPackaged || !win32) return;
+  const { autoUpdater } = require('electron-updater');
+  autoUpdater.setFeedURL({ provider: 'generic', url: `https://zurafa-website.vercel.app/windows/${process.arch}/` });
+  autoUpdater.autoInstallOnAppQuit = false;
+  autoUpdater.on('error', () => {}); // offline, or no feed yet: the next check tries again
+  autoUpdater.on('update-downloaded', async ({ version }) => {
+    const r = await dialog.showMessageBox(window, {
+      type: 'info', buttons: ['Install and Restart', 'Later'], defaultId: 0, cancelId: 1,
+      message: `Zurafa ${version} is ready to install.`, detail: 'Installing ends the Zurafa server and closes its terminals.',
+    });
+    if (r.response === 0) { quitting = true; autoUpdater.quitAndInstall(true, true); }
+  });
+  const check = () => autoUpdater.checkForUpdates().catch(() => {});
+  check();
+  setInterval(check, 6 * 60 * 60 * 1000);
+}
+
 app.on('before-quit', () => { quitting = true; bridge?.kill(); });
 app.on('window-all-closed', () => app.quit());
