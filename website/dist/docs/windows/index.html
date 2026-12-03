@@ -84,23 +84,24 @@
     <main id="main" class="docs-article"><div class="doc-breadcrumb"><a href="/docs/">Docs</a><span>/</span>Start here</div><h1>Windows preview</h1><div class="prose"><p>A first test build of Zurafa for Windows. It is <strong>not code signed</strong> and has not been tried on a Windows desktop yet, so do not keep important work in it yet.</p>
 <h2 id="download-and-install">Download and install</h2>
 <ol>
-<li>Download <a href="https://github.com/devjasha/Zurafa/releases/download/v0.1.50-windows-preview.3/Zurafa-0.1.50-windows-x64-setup.exe">the installer for Intel and AMD PCs</a>, or <a href="https://github.com/devjasha/Zurafa/releases/download/v0.1.50-windows-preview.3/Zurafa-0.1.50-windows-arm64-setup.exe">the one for ARM PCs</a>.</li>
+<li>Download <a href="https://github.com/devjasha/Zurafa/releases/download/v0.1.51-windows-preview.4/Zurafa-0.1.51-windows-x64-setup.exe">the installer for Intel and AMD PCs</a>, or <a href="https://github.com/devjasha/Zurafa/releases/download/v0.1.51-windows-preview.4/Zurafa-0.1.51-windows-arm64-setup.exe">the one for ARM PCs</a>.</li>
 <li>Check the file, as described below.</li>
 <li>Run it. Windows will probably warn about an unknown publisher. If the checksum matches, choose <strong>More info → Run anyway</strong>.</li>
 </ol>
-<p>It installs for your user only. Zip files and release notes are on the <a href="https://github.com/devjasha/Zurafa/releases/tag/v0.1.50-windows-preview.3">release page</a>.</p>
+<p>It installs for your user only. Zip files and release notes are on the <a href="https://github.com/devjasha/Zurafa/releases/tag/v0.1.51-windows-preview.4">release page</a>.</p>
 <h2 id="verify-the-download">Verify the download</h2>
 <p>In PowerShell, in the folder that holds the file:</p>
-<pre><code>Get-FileHash .\Zurafa-0.1.50-windows-x64-setup.exe</code></pre>
+<pre><code>Get-FileHash .\Zurafa-0.1.51-windows-x64-setup.exe</code></pre>
 <p>The expected SHA-256 values are:</p>
 <ul>
-<li>Intel and AMD: <code>88977cc0d4295fc194f95b455fe04fceeec2d11e1db41a9d2c681ba3d62fb13d</code></li>
-<li>ARM: <code>35a3146792d86b8db298582230bd27898982857b9d99f676a0270e81e61d9f20</code></li>
+<li>Intel and AMD: <code>04fa36b791bdfebbe0a4ff5d2c7a6ba58ba3a697caa0d200061624e91a1eefbe</code></li>
+<li>ARM: <code>3d13a1e9bf79bb97f78164a8e4e661a51a7a7aa9baf73d475ebdb05855e61dee</code></li>
 </ul>
 <h2 id="what-it-includes">What it includes</h2>
 <ul>
 <li>Workspaces, tabs, resizable splits, and agent status.</li>
-<li>SSH hosts, agent chats, and serving over Tailscale. These are untested on Windows so far.</li>
+<li>Windows notifications when an agent finishes, fails or needs you while Zurafa is in the background. Clicking one opens that pane.</li>
+<li>SSH hosts, agent chats, Hermes, and serving over Tailscale. These are untested on Windows so far.</li>
 <li>Terminals that keep running when the window closes, and a layout that comes back after the server restarts.</li>
 <li>The <code>zurafa</code> command line tool and zurafa-orch.</li>
 </ul>
@@ -119,7 +120,7 @@
 <h2 id="not-there-yet">Not there yet</h2>
 <ul>
 <li>Code signing.</li>
-<li>Hermes, the file tree and previews, themes, phone notifications, agent control of the app, and dragging floating panes.</li>
+<li>The file tree and previews, themes, phone notifications, agent control of the app, and dragging floating panes.</li>
 </ul>
 <h2 id="updating-and-removing-it">Updating and removing it</h2>
 <p>From preview 2 on, Zurafa checks for updates when it starts and every six hours, and downloads them in the background. When one is ready it asks first, because installing ends your running Zurafa server and its terminals. Choose <strong>Later</strong> to keep working; it asks again at the next check. Preview 1 can&#x27;t update itself: install the current preview by hand once.</p>

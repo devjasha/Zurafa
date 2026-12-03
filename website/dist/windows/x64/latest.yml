@@ -1,8 +1,8 @@
-version: 0.1.50
+version: 0.1.51
 files:
-  - url: https://github.com/devjasha/Zurafa/releases/download/v0.1.50-windows-preview.3/Zurafa-0.1.50-windows-x64-setup.exe
-    sha512: 5Dc28UdIDH8dbt+wAPdDMjlAIrfODridUHQUGVZGRpvt9q1yHEYCcKO4w4aomAAz0asTuYtMT4F3r13vX4vELQ==
-    size: 126025588
-path: https://github.com/devjasha/Zurafa/releases/download/v0.1.50-windows-preview.3/Zurafa-0.1.50-windows-x64-setup.exe
-sha512: 5Dc28UdIDH8dbt+wAPdDMjlAIrfODridUHQUGVZGRpvt9q1yHEYCcKO4w4aomAAz0asTuYtMT4F3r13vX4vELQ==
-releaseDate: '2026-12-02T07:33:55.000Z'
+  - url: https://github.com/devjasha/Zurafa/releases/download/v0.1.51-windows-preview.4/Zurafa-0.1.51-windows-x64-setup.exe
+    sha512: 9/1QDmFwx/Hth5zBqKn0qvaFMmdyTooXOhEKg4BgUHFxazZNDdGTAmBf+/1THKnTwHO5DT4CRsFg4MSf1UAihQ==
+    size: 126401069
+path: https://github.com/devjasha/Zurafa/releases/download/v0.1.51-windows-preview.4/Zurafa-0.1.51-windows-x64-setup.exe
+sha512: 9/1QDmFwx/Hth5zBqKn0qvaFMmdyTooXOhEKg4BgUHFxazZNDdGTAmBf+/1THKnTwHO5DT4CRsFg4MSf1UAihQ==
+releaseDate: '2026-12-03T11:08:43.000Z'
