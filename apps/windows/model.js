@@ -34,27 +34,6 @@
     return block?.foreground?.cwd || pwd || undefined;
   }
 
-  /** Adds one `zurafa-orch follow` line to a chat. */
-  function chatLine(chat, v) {
-    if (v.kind === 'mode') chat.statusOnly = v.mode === 'status';
-    else if (v.kind === 'settings') { for (const k of ['model', 'effort', 'mode']) if (v[k]) chat.settings[k] = v[k]; }
-    else if (v.kind === 'usage') {
-      if (v.window > 0 && v.context !== undefined) chat.usage.context = v.context / v.window;
-      if (v.limit !== undefined) chat.usage.limit = v.limit / 100;
-      if (v.limitMinutes) chat.usage.hours = Math.floor(v.limitMinutes / 60);
-    }
-    else if (v.kind === 'result') {
-      const item = chat.byId.get(v.for);
-      if (item) Object.assign(item, { result: v.text || '', ok: v.ok !== false, end: v.at });
-    } else if (['user', 'assistant', 'tool'].includes(v.kind) && v.id && !chat.byId.has(v.id)) {
-      const item = { ...v, ok: true };
-      chat.byId.set(v.id, item);
-      chat.items.push(item);
-    }
-    return chat;
-  }
-  const newChat = () => ({ items: [], byId: new Map(), from: 0, statusOnly: false, settings: {}, usage: {} });
-
   /** Whether output ends in a question to the terminal: device attributes, cursor, keyboard or color. */
   function asks(bytes) {
     const end = String.fromCharCode(...bytes.slice(-32));
@@ -95,7 +74,7 @@
     docker: ['Docker', 'docker', '#2496ed'], mysql: ['MySQL', 'mysql', '#4479a1'], psql: ['PostgreSQL', 'postgresql', '#4169e1'], 'redis-cli': ['Redis', 'redis', '#ff4438'],
     vim: ['Vim', 'vim', '#019733'], nvim: ['Neovim', 'neovim', '#57a143'], hx: ['Helix', 'helix', '#281733'], htop: ['htop', 'htop', '#009020'], tmux: ['tmux', 'tmux', '#1bb91f'],
     gh: ['GitHub', 'github'], copilot: ['GitHub Copilot', 'githubcopilot'] };
-  const known = { claude: ['Claude Code', 'claude', '#d97757'], codex: ['Codex', 'openai'], gemini: ['Gemini', 'googlegemini', '#8e75b2'], pi: ['Pi', 'pi', '#7394eb'],
+  const known = { claude: ['Claude Code', 'claude', '#d97757'], codex: ['Codex', 'openai'], gemini: ['Gemini', 'googlegemini', '#8e75b2'], pi: ['Pi', 'pi', '#7394eb'], hermes: ['Hermes', null],
     emacs: ['Emacs', 'gnuemacs', '#7f5ab6'], lazygit: ['Git', 'git', '#f05032'], vite: ['Dev server', null, '#54575f'], ssh: ['SSH', null, '#487891'], shell: ['Shell', 'terminal'] };
   /** A program's title, brand glyph and color; no color follows the theme. */
   function program(key) {
@@ -134,10 +113,11 @@
     const fg = block?.foreground, back = shells.includes(base(fg?.name)) && !(fg?.argv || []).includes('-c');
     const thread = block?.running && !back ? block.resume || null : null;
     const record = shown === undefined || shown === null ? null : records[shown] || null;
-    const names = { claude: 'Claude', codex: 'Codex', pi: 'Pi', hermes: 'Hermes' };
+    const names = { claude: 'Claude', codex: 'Codex', pi: 'Pi', hermes: 'Hermes' }, chatty = ['claude', 'codex', 'pi'].includes(key);
     return { program: key, title: block?.title || program(key).title, path, cwd: short(path, home) || '~', ended: !!block && !block.running, exit: block?.exit_code,
       statuses, record, state: record?.state || 'none', thread, parent: block?.parent || null, started: block?.started || null,
-      hasChat: !!thread || statuses.length > 0, agent: thread?.agent || (['claude', 'codex', 'pi'].includes(key) ? key : ''),
+      // An agent in front is a chat before its first message, when it has no session or status yet.
+      hasChat: !!thread || statuses.length > 0 || chatty, agent: thread?.agent || (chatty ? key : ''),
       agentName: names[thread?.agent] || record?.app || names[key] || 'The agent',
       permission: key === 'claude' && record?.state === 'blocked' && record?.kind === 'permission' };
   }
@@ -168,53 +148,6 @@
     return home && home !== w;
   });
 
-  // ---- a conversation as turns: the Mac's ChatModel.swift
-  function turns(items, live) {
-    const out = [];
-    for (const i of items) {
-      if (i.kind === 'user') { out.push({ id: i.id, user: i, work: [] }); continue; }
-      if (!out.length) out.push({ id: 'start', work: [] });
-      out[out.length - 1].work.push(i);
-    }
-    out.forEach((t, n) => { if (!(live && n === out.length - 1) && t.work.at(-1)?.kind === 'assistant') t.answer = t.work.pop(); });
-    return out;
-  }
-  /** What the agent says, and the calls it makes in between as one group each. */
-  function steps(work) {
-    const out = [];
-    for (const i of work) { if (i.kind === 'tool' && out.at(-1)?.[0].kind === 'tool') out.at(-1).push(i); else out.push([i]); }
-    return out;
-  }
-  function summary(items) {
-    const kinds = { command: 'bash shell exec exec_command local_shell terminal execute_code', read: 'read view notebookread read_file', search: 'grep glob search find ls search_files', web: 'webfetch websearch web_search fetch' };
-    const n = new Map();
-    for (const i of items) {
-      if (i.edits?.length) continue;
-      const k = Object.keys(kinds).find((x) => kinds[x].split(' ').includes((i.tool || '').toLowerCase())) || 'other';
-      n.set(k, (n.get(k) || 0) + 1);
-    }
-    const files = new Set(items.flatMap((i) => i.edits || []).map((e) => e.path)).size;
-    if (files) n.set('edit', files);
-    const say = { command: (c, s) => `ran ${c} command${s}`, read: (c, s) => `read ${c} file${s}`, search: (c, s) => `searched ${c} time${s}`, web: (c, s) => `looked up ${c} page${s}`, edit: (c, s) => `edited ${c} file${s}`, other: (c, s) => `used ${c} other tool${s}` };
-    const text = [...n].map(([k, c]) => say[k](c, c === 1 ? '' : 's')).join(' · ');
-    return text && text[0].toUpperCase() + text.slice(1);
-  }
-  /** Lines an edit adds and removes, past the lines its start and end share. */
-  function counts(edits) {
-    const t = { added: 0, removed: 0 };
-    for (const e of edits || []) {
-      const lines = (s) => { const l = (s || '').split('\n'); if (l.at(-1) === '') l.pop(); return l; };
-      const a = lines(e.old), b = lines(e.new);
-      while (a.length && b.length && a[0] === b[0]) { a.shift(); b.shift(); }
-      while (a.length && b.length && a.at(-1) === b.at(-1)) { a.pop(); b.pop(); }
-      t.removed += a.length; t.added += b.length;
-    }
-    return t;
-  }
-  function duration(ms) {
-    const s = Math.max(1, Math.round(ms / 1000));
-    return s < 60 ? `${s}s` : s % 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s / 60}m`;
-  }
   /** The flags that start `agent` with what was picked; unpicked keeps its default. */
   function startFlags(agent, s) {
     const access = { manual: ['-a', 'untrusted'], acceptEdits: ['-a', 'on-request', '-s', 'workspace-write'], auto: ['-a', 'never', '-s', 'workspace-write'], bypassPermissions: ['--dangerously-bypass-approvals-and-sandbox'] };
@@ -223,6 +156,18 @@
     if (agent === 'codex') return [...f('-m', s.model), ...(s.effort ? ['-c', `model_reasoning_effort=${s.effort}`] : []), ...(access[s.mode] || [])];
     if (agent === 'pi') return [...f('--model', s.model), ...f('--thinking', s.effort)];
     return [];
+  }
+
+  /** Plain http to anything but this PC or a Tailscale device (100.64.0.0/10, *.ts.net): the Mac's HermesPane.unencrypted. */
+  function unencrypted(url) {
+    let u;
+    try { u = new URL(url.trim()); } catch { return false; }
+    const h = u.hostname.toLowerCase();
+    if (u.protocol !== 'http:' || !h) return false;
+    if (h === 'localhost' || h === '[::1]' || h.endsWith('.ts.net') || h.startsWith('[fd7a:115c:a1e0:')) return false;
+    // Only a literal address counts: 127.evil.com is a name.
+    const b = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(h)?.slice(1).map(Number);
+    return !b || !(b[0] === 127 || (b[0] === 100 && (b[1] & 0xc0) === 64));
   }
 
   /** A Ghostty theme file's colors. Anything but #rrggbb is ignored, so a value can't carry CSS. */
@@ -236,6 +181,6 @@
     return t;
   }
 
-  root.Model = { asks, leaves, panes, status, worst, title, folder, chatLine, newChat, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, turns, steps, summary, counts, duration, startFlags, theme, shells, base };
+  root.Model = { asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, unencrypted, theme, shells, base };
   if (typeof module !== 'undefined') module.exports = root.Model;
 })(globalThis);

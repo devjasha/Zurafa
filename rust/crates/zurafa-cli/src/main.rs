@@ -1529,12 +1529,22 @@ fn cmd_report(args: &[String]) -> Result<(), (i32, String)> {
 fn write_report(fields: &[String]) -> Result<(), (i32, String)> {
     // An agent's command output is captured, so write to the terminal itself.
     let open = |path: &str| std::fs::OpenOptions::new().write(true).open(path);
-    let mut tty = open(if cfg!(windows) { "CONOUT$" } else { "/dev/tty" })
+    let tty = open(if cfg!(windows) { "CONOUT$" } else { "/dev/tty" })
         // Claude Code runs hooks in a session of their own, without a controlling terminal,
         // so use the terminal of the nearest process that has one: the agent's.
-        .or_else(|e| ancestor_tty().ok_or(e).and_then(|t| open(&t)))
-        .map_err(|e| (1, format!("no terminal to report to: {e}")))?;
-    write!(tty, "\x1b]7501;{}\x1b\\", fields.join(":")).map_err(|e| (1, e.to_string()))
+        .or_else(|e| ancestor_tty().ok_or(e).and_then(|t| open(&t)));
+    match tty {
+        Ok(mut tty) => write!(tty, "\x1b]7501;{}\x1b\\", fields.join(":")).map_err(|e| (1, e.to_string())),
+        // `zurafaw` has no console at all: tell the daemon which pane this is instead.
+        Err(e) => pane_report(fields).map_err(|d| (1, format!("no terminal to report to: {e}; {d}"))),
+    }
+}
+
+/// Reports for the pane this runs in through the daemon, as its environment names it.
+fn pane_report(fields: &[String]) -> Result<(), String> {
+    let (Ok(session), Ok(block)) = (env::var("ZURAFA_SESSION"), env::var("ZURAFA_PANE")) else { return Err("not in a Zurafa pane".into()) };
+    Client::connect(None)?.request(json!({"type": "status.report", "session": session, "block": block, "body": fields.join(":")}))?;
+    Ok(())
 }
 
 // shortcut: a hook that runs without its agent's console cannot report; attach to the parent's if agents on Windows do that.
@@ -1793,31 +1803,37 @@ fn report_text(s: &str, max: usize) -> String {
     line[..end].trim_end().to_owned() + "…"
 }
 
+/// What agent hooks run: on Windows `zurafaw`, which opens no console window (see zurafaw.rs).
+#[cfg(windows)]
+macro_rules! hook_cli { () => { "zurafaw" }; }
+#[cfg(not(windows))]
+macro_rules! hook_cli { () => { "zurafa" }; }
+
 /// The hooks the agents guide lists: (event, matcher, command).
 type Hooks = [(&'static str, Option<&'static str>, &'static str)];
 
 const CLAUDE_HOOKS: &Hooks = &[
-    ("UserPromptSubmit", None, "zurafa report working"),
-    ("PostToolUse", None, "zurafa report working"),
-    ("Notification", Some("permission_prompt|elicitation_dialog"), "zurafa hook claude"),
-    ("Stop", None, "zurafa hook claude"),
-    ("StopFailure", None, "zurafa hook claude"),
-    ("SessionStart", None, "zurafa hook claude"),
-    ("SubagentStart", None, "zurafa hook claude"),
-    ("SubagentStop", None, "zurafa hook claude"),
-    ("PreToolUse", Some("AskUserQuestion"), "zurafa hook claude"),
+    ("UserPromptSubmit", None, concat!(hook_cli!(), " report working")),
+    ("PostToolUse", None, concat!(hook_cli!(), " report working")),
+    ("Notification", Some("permission_prompt|elicitation_dialog"), concat!(hook_cli!(), " hook claude")),
+    ("Stop", None, concat!(hook_cli!(), " hook claude")),
+    ("StopFailure", None, concat!(hook_cli!(), " hook claude")),
+    ("SessionStart", None, concat!(hook_cli!(), " hook claude")),
+    ("SubagentStart", None, concat!(hook_cli!(), " hook claude")),
+    ("SubagentStop", None, concat!(hook_cli!(), " hook claude")),
+    ("PreToolUse", Some("AskUserQuestion"), concat!(hook_cli!(), " hook claude")),
 ];
 
 /// Codex reads Claude's hook format from $CODEX_HOME/hooks.json, with its own event for approvals. Its hooks run in a background
 /// server without the pane's terminal, so every one goes through `zurafa hook codex`.
 const CODEX_HOOKS: &Hooks = &[
-    ("UserPromptSubmit", None, "zurafa hook codex"),
-    ("PostToolUse", None, "zurafa hook codex"),
-    ("PermissionRequest", None, "zurafa hook codex"),
-    ("Stop", None, "zurafa hook codex"),
-    ("SessionStart", None, "zurafa hook codex"),
-    ("SubagentStart", None, "zurafa hook codex"),
-    ("SubagentStop", None, "zurafa hook codex"),
+    ("UserPromptSubmit", None, concat!(hook_cli!(), " hook codex")),
+    ("PostToolUse", None, concat!(hook_cli!(), " hook codex")),
+    ("PermissionRequest", None, concat!(hook_cli!(), " hook codex")),
+    ("Stop", None, concat!(hook_cli!(), " hook codex")),
+    ("SessionStart", None, concat!(hook_cli!(), " hook codex")),
+    ("SubagentStart", None, concat!(hook_cli!(), " hook codex")),
+    ("SubagentStop", None, concat!(hook_cli!(), " hook codex")),
 ];
 
 fn cmd_setup(args: &[String]) -> Result<(), (i32, String)> {
@@ -1919,7 +1935,7 @@ fn add_hooks(settings: &mut Value, wanted: &Hooks) -> Result<usize, String> {
             let before = hs.len();
             hs.retain(|h| {
                 let command = h["command"].as_str().unwrap_or("");
-                let ours = command.starts_with("zurafa report ") || command.starts_with("zurafa hook ");
+                let ours = ["zurafa ", "zurafaw "].iter().any(|cli| command.strip_prefix(cli).is_some_and(|c| c.starts_with("report ") || c.starts_with("hook ")));
                 !ours || wanted.iter().any(|&(e, m, c)| e == event && m == matcher.as_deref() && c == command)
             });
             changed += before - hs.len();
@@ -2400,9 +2416,9 @@ mod tests {
         assert_eq!(settings["hooks"]["Notification"][0]["matcher"], "permission_prompt|elicitation_dialog");
         assert_eq!(add_hooks(&mut settings, CLAUDE_HOOKS).unwrap(), 0);
 
-        // Hooks an older Zurafa set up give way to their replacements; the user's own stay.
+        // Hooks an older Zurafa set up give way to their replacements, through either CLI; the user's own stay.
         let mut old = json!({ "hooks": {
-            "Stop": [{ "hooks": [{ "type": "command", "command": "say done" }, { "type": "command", "command": "zurafa report done" }] }],
+            "Stop": [{ "hooks": [{ "type": "command", "command": "say done" }, { "type": "command", "command": "zurafaw report done" }] }],
             "PreToolUse": [{ "matcher": "Agent|Task", "hooks": [{ "type": "command", "command": "zurafa hook claude" }] }]
         }});
         add_hooks(&mut old, CLAUDE_HOOKS).unwrap();

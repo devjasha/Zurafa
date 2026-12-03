@@ -131,7 +131,9 @@ fn cli() -> Option<PathBuf> {
 /// One JSON-RPC message through `zurafa mcp`; its reply line, empty for a notification.
 async fn run(message: &Value) -> Result<String, String> {
     let cli = cli().ok_or("zurafa is missing from this Zurafa install")?;
-    let mut child = tokio::process::Command::new(cli)
+    let mut cmd = tokio::process::Command::new(cli);
+    crate::no_window(cmd.as_std_mut());
+    let mut child = cmd
         .arg("mcp")
         // It reaches this daemon by ZURAFA_SOCKET; it is in no pane of its own.
         .env_remove("ZURAFA_PANE")

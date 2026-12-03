@@ -675,7 +675,7 @@ fn curl(cfg: &Config, method: &str, path: &str, body: Option<&Value>, stream: bo
         None => None,
     };
     conf += if stream { "no-buffer\nspeed-limit = 1\nspeed-time = 1800\nheader = \"Accept: text/event-stream\"\n" } else { "max-time = 20\n" };
-    let mut child = Command::new("curl")
+    let mut child = crate::no_window(&mut Command::new("curl"))
         .args(["--silent", "--show-error", "--fail-with-body", "--config", "-"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

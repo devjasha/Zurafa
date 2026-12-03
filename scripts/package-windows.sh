@@ -29,7 +29,7 @@ for t in "${windows[@]}"; do
   mkdir -p "$out/bin"
   RUSTFLAGS="$static" CARGO_NET_GIT_FETCH_WITH_CLI=true cargo install --quiet --locked --force "${orch_src[@]}" \
     --target "$t" --target-dir "$root/build/orch-target-windows" --root "$root/build/orch-$t" zurafa-orch
-  cp "$target_dir/$t/release/"{zurafa,zurafa-daemon}.exe "$root/build/orch-$t/bin/zurafa-orch.exe" "$out/bin/"
+  cp "$target_dir/$t/release/"{zurafa,zurafaw,zurafa-daemon}.exe "$root/build/orch-$t/bin/zurafa-orch.exe" "$out/bin/"
   (cd "$root/tailscale" && CGO_ENABLED=0 GOOS=windows GOARCH=$goarch go build -trimpath -ldflags="-s -w" -o "$out/bin/zurafa-tailscale.exe" .)
   for l in "${linux[@]}"; do
     mkdir -p "$out/Resources/remote/$l"

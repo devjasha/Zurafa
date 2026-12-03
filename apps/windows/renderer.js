@@ -108,7 +108,7 @@ class Pane {
   drawChat() {
     const m = metaOf(this.id), want = m.hasChat && !switched.has(this.id), key = m.thread?.session || m.program;
     if (this.chat && (!want || this.chat.key !== key)) { this.chat.close(); this.chat = null; }
-    if (want && !this.chat) { this.chat = new Chat(this.id, key); this.inner.append(this.chat.box); if (focused() === this.id) setTimeout(focus); }
+    if (want && !this.chat) { this.chat = new ZurafaChat.Chat(chatHost(this.id), key); this.inner.append(this.chat.box); if (focused() === this.id) setTimeout(focus); }
     this.box.classList.toggle('chatting', !!this.chat);
     this.chat?.update();
   }
@@ -165,10 +165,12 @@ function take(s) {
   for (const id of states.keys()) if (!now.has(id)) { states.delete(id); dismiss(id); switched.delete(id); }
   draw();
 }
+const verb = (m) => (m.state === 'done' ? 'finished' : m.state === 'error' ? 'failed' : 'needs you');
 function tell(x, id, m) {
-  const w = x.windows.find((t) => Model.panes(t).includes(id));
+  const w = x.windows.find((t) => Model.panes(t).includes(id)), where = [x.label, w && tabName(w, m)].filter(Boolean).join(' · ');
+  if (!document.hasFocus()) return zurafa.notify({ pane: id, title: `${Model.program(m.program).title} ${verb(m)}`, subtitle: where, body: m.record?.msg || m.title });
   if (x.session_id === space && tab() && Model.panes(tab()).includes(id)) return; // in front of you already
-  const t = { id, where: [x.label, w && tabName(w, m)].filter(Boolean).join(' · ') };
+  const t = { id, where };
   dismiss(id);
   toasts.unshift(t);
   toasts.length = Math.min(toasts.length, 4);
@@ -178,7 +180,7 @@ function dismiss(id) { const i = toasts.findIndex((t) => t.id === id); if (i >= 
 function drawToasts() {
   const all = toasts.map((t) => {
     const m = metaOf(t.id);
-    return { id: t.id, m, sub: t.where, title: `${Model.program(m.program).title} ${m.state === 'done' ? 'finished' : m.state === 'error' ? 'failed' : 'needs you'}`, body: m.record?.msg || m.title };
+    return { id: t.id, m, sub: t.where, title: `${Model.program(m.program).title} ${verb(m)}`, body: m.record?.msg || m.title };
   }), now = JSON.stringify(all);
   if (drawToasts.was === now) return;
   drawToasts.was = now;
@@ -203,6 +205,18 @@ function answerPermission(id, ok) {
   if (!metaOf(id).permission) { if (x) reveal(x, id); return; }
   zurafa.send({ type: 'input', terminal: id, data: b64(ok ? '\r' : '\x1b') });
 }
+
+ZurafaChat.setup({ icon, glyph, spinner, tool, pop, popRow, title: (a) => Model.program(a).title, branch: zurafa.branch, copy: zurafa.copy, open: zurafa.open });
+/** What a pane's chat does in this window: zurafa-chat's host. */
+const chatHost = (id) => ({
+  meta: () => metaOf(id),
+  read: (from) => request({ type: 'ui.chat.read', block: id, from }),
+  type: (text) => zurafa.type(id, text),
+  press: async (keys) => { for (const k of keys) { zurafa.send({ type: 'input', terminal: id, data: b64(k) }); await new Promise((r) => setTimeout(r, 250)); } },
+  answerPermission: (ok) => answerPermission(id, ok),
+  showTerminal: () => toggleChat(id),
+  change: (c) => request({ type: 'ui.orch', args: ['set', id, ...Object.entries(c).flatMap(([k, v]) => [`--${k}`, v])] }),
+});
 
 /** Replaces a part of the window only when what it shows changed, so a press or hover in it isn't lost. */
 function part(node, what, make) {
@@ -277,7 +291,7 @@ function drawBar(s, w) {
   $('bar').hidden = vertical && !sideHidden;
   side.hidden = !vertical || sideHidden;
   const stats = Object.keys(s.blocks).map((id) => metaOf(id).statuses.map(([, r]) => r.state));
-  const common = [s.session_id, s.label, link.up, link.error, notice, stats, vertical, sideHidden];
+  const common = [s.session_id, s.label, link.up, link.error, notice, stats, vertical, sideHidden, hermes.state, hermes.open];
   const info = (x) => x.windows.map((t) => tabInfo(x, t));
   if (!$('bar').hidden) {
     const shown = vertical ? [] : info(s).filter((t) => t.on || !Model.nested(s.windows, s.blocks, t.w));
@@ -287,7 +301,7 @@ function drawBar(s, w) {
         if (i) strip.append(el('span', `sep${t.on || shown[i - 1].on ? ' off' : ''}`));
         strip.append(tabItem(s, t));
       });
-      return [spaceButton(s), shown.length && strip, el('span', 'grow'), ...status(), summary(), vertical && tool('window', 'Show sidebar (Ctrl+Shift+B)', toggleSidebar, 14), ...menuTools()];
+      return [spaceButton(s), shown.length && strip, el('span', 'grow'), ...status(), hermesButton(), summary(), vertical && tool('window', 'Show sidebar (Ctrl+Shift+B)', toggleSidebar, 14), ...menuTools()];
     });
     if (shownTab !== `${space} ${w?.window_id}`) $('bar').querySelector('.tab.on')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
   }
@@ -304,7 +318,7 @@ function drawBar(s, w) {
       }
       const workspaces = tool('stack', 'Workspaces (Ctrl+Shift+K)', sessionPicker, 14);
       workspaces.id = 'space';
-      return [add(el('div', 'top'), el('span', 'grow'), ...menuTools()), list, add(el('div', 'foot'), ...status(), summary(), el('span', 'grow'), workspaces)];
+      return [add(el('div', 'top'), el('span', 'grow'), ...menuTools()), list, add(el('div', 'foot'), ...status(), hermesButton(), summary(), el('span', 'grow'), workspaces)];
     });
   }
 }
@@ -537,7 +551,7 @@ function keys(e, pane) {
     else if (k === 'z' || k === 'enter') toggleZoom();
     else if (k === 'p') palette(); else if (k === 'k') sessionPicker(); else if (k === 'n') newSpace().catch(say); else if (k === 'o') newChat();
     else if (k === 'l') toggleLayout(); else if (k === 'b') toggleSidebar(); else if (k === 'f') toggleFloat(); else if (k === 'm') toggleChat(focused());
-    else if (k === 'a') toggleDark(); else if (k === 'j') jumpToAttention();
+    else if (k === 'a') toggleDark(); else if (k === 'j') jumpToAttention(); else if (k === 'g') toggleHermes();
     else if (k === 'h') focused() && command({ op: 'hide', session: space, block: focused() });
     else if (k === 'c') pane && zurafa.copy(pane.term.getSelection()); else if (k === 'v') pane?.paste();
     else if (k === 'tab') cycle(-1); else did = false;
@@ -627,7 +641,7 @@ function palette() {
     w && ['Close Tab', '', '', () => closePanes(Model.panes(w))], ordered().length > 1 && ['Delete Workspace', s.label, '', () => deleteSpace(s)], ['Change Theme…', Look.get('theme', '') || 'Default', '›', themeMode, true],
     mode('system', 'Follow System'), mode('light', 'Light'), mode('dark', 'Dark'), [Look.vertical ? 'Switch to Horizontal Tabs' : 'Switch to Vertical Tabs', '', 'Ctrl+Shift+L', toggleLayout], Look.vertical && [sideHidden ? 'Show Sidebar' : 'Hide Sidebar', '', 'Ctrl+Shift+B', toggleSidebar], ['Settings…', '', 'Ctrl+,', () => settings()],
     [null, 'Pane'], ...(w ? [['Split Pane Right', '', 'Ctrl+Shift+D', () => split('horizontal')], ['Split Pane Down', '', 'Ctrl+Shift+E', () => split('vertical')], ['Toggle Pane Zoom', '', 'Ctrl+Shift+Z', toggleZoom], ['Float or Dock Pane', '', 'Ctrl+Shift+F', toggleFloat], m.hasChat && ['Chat or Terminal', '', 'Ctrl+Shift+M', () => toggleChat(focused())], ['Hide Pane', 'It keeps running', 'Ctrl+Shift+H', () => command({ op: 'hide', session: space, block: focused() })], ['Close Pane', '', 'Ctrl+Shift+W', () => closePanes([focused()])]] : []),
-    ['New Chat', 'Claude, Codex or Pi', 'Ctrl+Shift+O', newChat], ['Jump to Pane Needing You', '', 'Ctrl+Shift+J', jumpToAttention], ...(s.hidden || []).map((id) => [`Show Hidden Pane: ${metaOf(id).title}`, metaOf(id).cwd, '', () => command({ op: 'float', session: space, block: id })]),
+    ['New Chat', 'Claude, Codex or Pi', 'Ctrl+Shift+O', newChat], [hermesName(), 'Your personal agent', 'Ctrl+Shift+G', () => toggleHermes()], ['Jump to Pane Needing You', '', 'Ctrl+Shift+J', jumpToAttention], ...(s.hidden || []).map((id) => [`Show Hidden Pane: ${metaOf(id).title}`, metaOf(id).cwd, '', () => command({ op: 'float', session: space, block: id })]),
   ].filter(Boolean);
   const row = (title, detail, short, click) => { const b = el('div', 'item'); add(b, el('span', 't', title), detail && el('small', '', detail), short && el('small', '', short)); b.setAttribute('role', 'option'); b.onclick = click; return b; };
   const show = picker(input, rows, (q) => {
@@ -714,7 +728,7 @@ function newChat() {
   let here = locals.find((s) => s.session_id === space) || locals[0], agent = 'claude', picked = {}, dir = null;
   const box = el('div'), err = el('p', 'err'), under = el('div', 'under');
   const folder = () => dir || Model.folder(here.blocks[here.windows.find((w) => w.window_id === here.active_window)?.selected_block]) || Look.home;
-  const input = composer(async (t) => {
+  const input = ZurafaChat.composer(async (t) => {
     err.textContent = '';
     const flags = Model.startFlags(agent, picked);
     try {
@@ -726,7 +740,7 @@ function newChat() {
     } catch (e) { err.textContent = `Could not start ${agent}: ${e.message}`; return false; }
   });
   const show = () => {
-    input.setChips(controls(agent, picked, (c) => { picked = { ...picked, ...c }; show(); }, (a) => { agent = a; picked = {}; show(); }));
+    input.setChips(ZurafaChat.controls(agent, picked, (c) => { picked = { ...picked, ...c }; show(); }, (a) => { agent = a; picked = {}; show(); }));
     const where = el('span'), pick = el('select'), choose = el('button', '', Model.short(folder(), Look.home));
     pick.setAttribute('aria-label', 'Workspace'); choose.title = 'Choose folder…';
     for (const s of locals) { const o = el('option', '', s.label); o.value = s.session_id; pick.append(o); }
@@ -734,7 +748,7 @@ function newChat() {
     pick.onchange = () => { here = locals.find((s) => s.session_id === pick.value); dir = null; show(); };
     choose.onclick = async () => { const f = await zurafa.folder(); if (f) { dir = f; show(); } };
     where.append(pick, icon('folder', 13), choose);
-    footer(under, folder(), { extra: where });
+    ZurafaChat.footer(under, folder(), { extra: where });
   };
   box.append(el('h2', '', 'What should we work on?'), input.form, under, err);
   d.className = 'wide';
@@ -744,8 +758,8 @@ function newChat() {
   input.text.focus();
 }
 
-const SETTINGS = [['General', 'gear', '#8e8e93'], ['Server', 'server', '#5856d6'], ['Remote', 'globe', '#af52de'], null, ['Interface', 'window', '#32ade6'], ['Themes', 'palette', '#ff2d55'], null, ['Terminal', 'terminal', '#333333'], ['Shortcuts', 'command', '#8e8e93']];
-const SHORTCUTS = [['Command palette', 'P'], ['Change session', 'K'], ['New session', 'N'], ['New tab', 'T'], ['New chat', 'O'], ['Chat or terminal', 'M'], ['Split right', 'D'], ['Split down', 'E'], ['Close pane', 'W'], ['Zoom pane', 'Z'], ['Float or dock pane', 'F'], ['Hide pane', 'H'], ['Jump to pane needing you', 'J'], ['Vertical or horizontal tabs', 'L'], ['Toggle sidebar', 'B'], ['Light or dark', 'A'], ['Copy', 'C'], ['Paste', 'V']];
+const SETTINGS = [['General', 'gear', '#8e8e93'], ['Server', 'server', '#5856d6'], ['Remote', 'globe', '#af52de'], ['Hermes', 'spark', '#7a5af8'], null, ['Interface', 'window', '#32ade6'], ['Themes', 'palette', '#ff2d55'], null, ['Terminal', 'terminal', '#333333'], ['Shortcuts', 'command', '#8e8e93']];
+const SHORTCUTS = [['Command palette', 'P'], ['Change session', 'K'], ['New session', 'N'], ['New tab', 'T'], ['New chat', 'O'], ['Hermes', 'G'], ['Chat or terminal', 'M'], ['Split right', 'D'], ['Split down', 'E'], ['Close pane', 'W'], ['Zoom pane', 'Z'], ['Float or dock pane', 'F'], ['Hide pane', 'H'], ['Jump to pane needing you', 'J'], ['Vertical or horizontal tabs', 'L'], ['Toggle sidebar', 'B'], ['Light or dark', 'A'], ['Copy', 'C'], ['Paste', 'V']];
 async function settings(pane = settings.pane || 'General') {
   settings.pane = pane;
   const d = $('dialog'), nav = el('nav'), page = el('section'), err = el('p', 'err');
@@ -785,7 +799,8 @@ async function settings(pane = settings.pane || 'General') {
   } else if (pane === 'Remote') {
     const { hosts } = await request({ type: 'hosts.list' });
     page.append(box(...hosts.map((h) => row(`${h.label} (${h.user ? `${h.user}@` : ''}${h.hostname})`, btn('Remove', () => request({ type: 'hosts.remove', host_id: h.id }).then(again, fail)))), row(hosts.length ? '' : 'No SSH hosts saved', btn('Add SSH host…', addHost))));
-  } else if (pane === 'Interface') page.append(box(select('Appearance', Look.mode, [['system', 'Follow System'], ['light', 'Light'], ['dark', 'Dark']], (v) => Look.set('appearance', v))), el('h3', '', 'Window'), box(select('Focused pane background', Look.solid ? 'solid' : 'transparent', [['solid', 'Solid'], ['transparent', 'Transparent']], (v) => Look.set('focusedPane', v))), el('h3', '', 'Tabs'), box(select('Layout', Look.get('tabs', 'horizontal'), [['horizontal', 'Horizontal'], ['vertical', 'Vertical']], (v) => { sideHidden = false; Look.set('tabs', v); })));
+  } else if (pane === 'Hermes') await hermesSettings(page, { box, row, btn, check, fail, again });
+  else if (pane === 'Interface') page.append(box(select('Appearance', Look.mode, [['system', 'Follow System'], ['light', 'Light'], ['dark', 'Dark']], (v) => Look.set('appearance', v))), el('h3', '', 'Window'), box(select('Focused pane background', Look.solid ? 'solid' : 'transparent', [['solid', 'Solid'], ['transparent', 'Transparent']], (v) => Look.set('focusedPane', v))), el('h3', '', 'Tabs'), box(select('Layout', Look.get('tabs', 'horizontal'), [['horizontal', 'Horizontal'], ['vertical', 'Vertical']], (v) => { sideHidden = false; Look.set('tabs', v); })));
   else if (pane === 'Themes') page.append(box(select('Theme', Look.get('theme', ''), [['', 'Default'], ...Object.keys(Look.themes).map((n) => [n, n])], (v) => Look.set('theme', v))), el('p', '', 'A theme decides light or dark for the whole window.'));
   else if (pane === 'Terminal') page.append(box(select('Font size', String(Look.fontSize), [...new Set([10, 11, 12, 13, 14, 15, 16, 18, 20, 24, Look.fontSize])].sort((a, b) => a - b).map((n) => [String(n), String(n)]), (v) => Look.set('fontSize', v))), el('h3', '', 'Panes'), box(slider('Gap', 'gap', Look.number('gap', 8, 64), 64), slider('Padding', 'padding', Look.number('padding', 12, 64), 64), slider('Corner radius', 'radius', Look.number('radius', 10, 40), 40)));
   else page.append(box(...SHORTCUTS.map(([t, k]) => row(t, el('kbd', '', `Ctrl+Shift+${k}`))), row('Next tab', el('kbd', '', 'Ctrl+Tab')), row('Settings', el('kbd', '', 'Ctrl+,'))));
@@ -805,6 +820,7 @@ function refresh() {
 
 zurafa.onLink(async (l) => {
   link = { ...link, ...l };
+  if (l.platform) document.documentElement.dataset.platform = l.platform;
   for (const w of waiting.values()) w.no(new Error('Lost the Zurafa server.'));
   waiting.clear();
   await looked;
@@ -818,7 +834,14 @@ zurafa.onLink(async (l) => {
   for (const p of panes.values()) if (p.opened) p.attach();
   if (localStorage.listen === 'yes') request({ type: 'server.listen', enable: true, limit: localStorage.limit !== 'no', hostname: localStorage.hostname }).catch(say);
   take(first);
+  request({ type: 'ui.hermes.state' }).then(hermesEvent, () => {});
   if (!Object.values(snap.sessions).some((s) => s.windows.length)) newTab();
+});
+
+zurafa.onReveal((id) => {
+  if (id.startsWith('hermes:')) return toggleHermes(id.slice(7));
+  const x = home(id);
+  if (x) reveal(x, id);
 });
 
 zurafa.onMessage((m) => {
@@ -831,6 +854,7 @@ zurafa.onMessage((m) => {
   else if (m.type === 'output.gap') { for (const p of panes.values()) if (p.opened) p.attach(); }
   else if (m.type === 'events.gap') request({ type: 'events.resync', subscription: 'app' }).then((r) => take(r.snapshot), say);
   else if (m.type === 'events.event') refresh();
+  else if (m.type === 'hermes') hermesEvent(m);
 });
 
 

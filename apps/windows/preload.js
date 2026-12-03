@@ -12,4 +12,6 @@ contextBridge.exposeInMainWorld('zurafa', {
   type: (pane, text) => ipcRenderer.invoke('type', pane, text),
   onMessage: (f) => ipcRenderer.on('message', (_e, m) => f(m)),
   onLink: (f) => ipcRenderer.on('link', (_e, l) => f(l)),
+  notify: (n) => ipcRenderer.send('notify', n),
+  onReveal: (f) => ipcRenderer.on('reveal', (_e, pane) => f(pane)),
 });

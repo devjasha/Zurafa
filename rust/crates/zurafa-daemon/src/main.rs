@@ -24,6 +24,13 @@ mod tsnet;
 #[cfg(windows)]
 mod win;
 
+/// This daemon has no console, so Windows would give each console program it starts a window of its own.
+pub fn no_window(cmd: &mut std::process::Command) -> &mut std::process::Command {
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(cmd, windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+    cmd
+}
+
 #[cfg(unix)]
 use std::os::unix::{fs::{DirBuilderExt, FileTypeExt, OpenOptionsExt, PermissionsExt}, process::CommandExt};
 #[cfg(windows)]

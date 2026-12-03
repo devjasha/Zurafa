@@ -88,6 +88,7 @@ fn install(dest: &[String], build: &str, uname: &str) -> Result<(), String> {
 
 fn ssh(dest: &[String], extra: &[&str], command: String) -> Command {
     let mut c = Command::new(ssh_program());
+    crate::no_window(&mut c);
     // BatchMode: no tty for prompts here; anything interactive falls back to plain `ssh -tt`.
     c.args(["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3"])
         .args(extra)

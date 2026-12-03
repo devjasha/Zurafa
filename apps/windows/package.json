@@ -19,7 +19,8 @@
       "!test.js",
       { "from": "../macos/Sources/Zurafa/Resources", "to": ".", "filter": ["brands/*", "themes/*", "Themes-LICENSE.txt"] },
       "node_modules/@xterm/**/lib/*.js",
-      "node_modules/@xterm/xterm/css/*"
+      "node_modules/@xterm/xterm/css/*",
+      "node_modules/zurafa-chat/web/*"
     ],
     "extraResources": [
       {
@@ -55,7 +56,8 @@
   "dependencies": {
     "@xterm/addon-fit": "0.11.0",
     "@xterm/xterm": "6.0.0",
-    "electron-updater": "6.8.12"
+    "electron-updater": "6.8.12",
+    "zurafa-chat": "github:devjasha/zurafa-chat#195ca23b7a302ea073c904ef3d7279e95b217d50"
   },
   "devDependencies": {
     "electron": "45.5.0",

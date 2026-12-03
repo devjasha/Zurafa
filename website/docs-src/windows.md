@@ -26,6 +26,7 @@ The expected SHA-256 values are:
 ## What it includes
 
 - Workspaces, tabs, resizable splits, and agent status.
+- Windows notifications when an agent finishes, fails or needs you while Zurafa is in the background. Clicking one opens that pane.
 - SSH hosts, agent chats, and serving over Tailscale. These are untested on Windows so far.
 - Terminals that keep running when the window closes, and a layout that comes back after the server restarts.
 - The `zurafa` command line tool and zurafa-orch.
@@ -46,7 +47,7 @@ Terminals start PowerShell 7 when it is installed, and Windows PowerShell otherw
 ## Not there yet
 
 - Code signing.
-- Hermes, the file tree and previews, themes, phone notifications, agent control of the app, and dragging floating panes.
+- The file tree and previews, themes, phone notifications, agent control of the app, and dragging floating panes.
 
 ## Updating and removing it
 

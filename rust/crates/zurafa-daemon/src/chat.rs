@@ -56,7 +56,7 @@ fn orch() -> Option<PathBuf> {
 fn command(args: &[String]) -> Result<Command, String> {
     let orch = orch().ok_or("zurafa-orch is missing from this Zurafa install")?;
     let mut cmd = Command::new(orch);
-    cmd.args(args).stdin(Stdio::null()).stderr(Stdio::null());
+    crate::no_window(&mut cmd).args(args).stdin(Stdio::null()).stderr(Stdio::null());
     // It runs `zurafa`, which the app ships in Resources beside this daemon's MacOS folder.
     let home = env::var("HOME").unwrap_or_default();
     let bundled = env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("../Resources")));

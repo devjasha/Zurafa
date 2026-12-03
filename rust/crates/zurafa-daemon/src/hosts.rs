@@ -150,7 +150,7 @@ pub fn tailscale(args: &[&str]) -> Option<Vec<u8>> {
     CLIS.iter()
         .filter(|cli| std::path::Path::new(cli).is_file())
         // Without a terminal, Tailscale.app's binary starts its GUI instead of the CLI (and exits 0).
-        .find_map(|cli| std::process::Command::new(cli).args(args).env("TAILSCALE_BE_CLI", "1").output().ok())
+        .find_map(|cli| crate::no_window(&mut std::process::Command::new(cli)).args(args).env("TAILSCALE_BE_CLI", "1").output().ok())
         .filter(|out| out.status.success())
         .map(|out| out.stdout)
 }

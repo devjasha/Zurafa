@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, ipcMain, shell, dialog, clipboard, nativeTheme } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, shell, dialog, clipboard, nativeTheme, Notification } = require('electron');
 const { spawn, execFile } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -64,6 +64,19 @@ ipcMain.handle('folder', async (e) => {
   return r.canceled ? null : r.filePaths[0];
 });
 ipcMain.on('open', (e, url) => { if (own(e)) openLink(url); });
+// One notification per pane: a newer one replaces it. Kept here so a click still reaches its handler.
+const notes = new Map();
+ipcMain.on('notify', (e, n) => {
+  if (!own(e) || !Notification.isSupported()) return;
+  const pane = String(n.pane);
+  notes.get(pane)?.close();
+  // Windows shows no subtitle, so it leads the body.
+  const note = new Notification({ title: String(n.title), body: [n.subtitle, n.body].filter(Boolean).map(String).join('\n') });
+  note.on('click', () => { if (window.isMinimized()) window.restore(); window.show(); window.focus(); tell('reveal', pane); });
+  note.on('close', () => { if (notes.get(pane) === note) notes.delete(pane); });
+  notes.set(pane, note);
+  note.show();
+});
 ipcMain.handle('type', (e, pane, text) => new Promise((done) => {
   if (!own(e)) return done('refused');
   execFile(program('zurafa'), ['--socket', socket, 'send', String(pane), '--enter', '--', String(text)], { windowsHide: true }, (err, _out, stderr) => done(err ? stderr || err.message : null));
@@ -112,6 +125,8 @@ function openLink(url) {
 }
 
 app.whenReady().then(() => {
+  // Windows shows notifications only for the id the installer's Start menu shortcut carries.
+  if (win32) app.setAppUserModelId('app.zurafa.Zurafa');
   Menu.setApplicationMenu(null);
   window = new BrowserWindow({
     width: 1200, height: 780, minWidth: 760, minHeight: 480, backgroundColor: '#141c24', title: 'Zurafa',

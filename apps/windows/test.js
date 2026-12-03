@@ -25,13 +25,6 @@ test('panes, status and folder', () => {
   assert.equal(M.folder({ pwd: 'file://pc/%zz', foreground: { cwd: 'C:\\x' } }), 'C:\\x');
 });
 
-test('chat lines', () => {
-  const c = M.newChat();
-  for (const v of [{ kind: 'user', id: '1', text: 'hi' }, { kind: 'tool', id: '2', tool: 'Bash' }, { kind: 'user', id: '1' }, { kind: 'result', for: '2', text: 'no', ok: false }]) M.chatLine(c, v);
-  assert.equal(c.items.length, 2);
-  assert.deepEqual([c.items[1].result, c.items[1].ok], ['no', false]);
-});
-
 test('output that ends in a question', () => {
   const asks = (s) => M.asks(Buffer.from(s));
   assert.ok(asks('x\x1b[0c') && asks('\x1b[6n') && asks('\x1b[?u') && asks('\x1b]11;?\x1b\\'));
@@ -63,6 +56,7 @@ test('pane details', () => {
     statuses: { shown: '', records: { '': { state: 'blocked', kind: 'permission' }, 'agent/1': { state: 'working' } } } }, false, 'C:\\Users\\me');
   assert.deepEqual([m.cwd, m.hasChat, m.agentName, m.permission, m.statuses.length], ['~/code', true, 'Claude', true, 1]);
   assert.equal(M.meta({ running: true, resume: { agent: 'claude' }, foreground: { name: 'pwsh.exe', argv: [] } }, false).hasChat, false);
+  assert.equal(M.meta({ running: true, foreground: { name: 'claude.exe', argv: [] }, statuses: { records: {} } }, false).hasChat, true);
   assert.equal(M.short('C:\\Users\\meg', 'C:\\Users\\me'), 'C:\\Users\\meg');
 });
 
@@ -74,20 +68,14 @@ test('spawned agents sit in their parent tab', () => {
   assert.deepEqual(M.spawned(all, { a: { parent: 'b' }, b: { parent: 'a' }, c: {} }, all[0]), ['b']);
 });
 
-test('turns fold their work and keep the answer', () => {
-  const i = (kind, id, x) => ({ kind, id, ...x });
-  const items = [i('user', '1'), i('assistant', '2'), i('tool', '3', { tool: 'Bash' }), i('tool', '4', { tool: 'Edit', edits: [{ path: 'a', old: 'x\ny\n', new: 'x\nz\nw\n' }] }), i('assistant', '5')];
-  const [t] = M.turns(items, false);
-  assert.equal(t.answer.id, '5');
-  assert.deepEqual(M.steps(t.work).map((s) => s.length), [1, 2]);
-  assert.equal(M.summary(M.steps(t.work)[1]), 'Ran 1 command · edited 1 file');
-  assert.deepEqual(M.counts(items[3].edits), { added: 2, removed: 1 });
-  assert.equal(M.turns(items, true)[0].answer, undefined);
-  assert.deepEqual([M.duration(400), M.duration(60000), M.duration(116000)], ['1s', '1m', '1m 56s']);
-  assert.deepEqual(M.startFlags('codex', { effort: 'high', mode: 'manual' }), ['-c', 'model_reasoning_effort=high', '-a', 'untrusted']);
-});
-
 test('themes hold colors and nothing else', () => {
   const t = M.theme('palette = 1=#D20f39\npalette = 99=#000000\nbackground = #eff1f5\r\nforeground = red;} body{\ncursor-color = #dc8a78\n');
   assert.deepEqual([t.palette[1], t.background, t.foreground, t['cursor-color'], t.palette.length], ['#D20f39', '#eff1f5', undefined, '#dc8a78', 2]);
+});
+
+test('a Hermes address that would send the key in the clear', () => {
+  const plain = ['http://192.168.1.5:8642', 'http://127.evil.com', 'http://100.128.0.1', 'http://hermes.example'];
+  const safe = ['https://hermes.example', 'http://localhost:8642', 'http://127.0.0.1:8642', 'http://100.101.2.3', 'http://box.tail1.ts.net', 'http://[::1]:8642', 'not a url'];
+  assert.deepEqual(plain.map(M.unencrypted), plain.map(() => true));
+  assert.deepEqual(safe.map(M.unencrypted), safe.map(() => false));
 });
