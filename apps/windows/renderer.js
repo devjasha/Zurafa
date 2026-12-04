@@ -206,7 +206,7 @@ function answerPermission(id, ok) {
   zurafa.send({ type: 'input', terminal: id, data: b64(ok ? '\r' : '\x1b') });
 }
 
-ZurafaChat.setup({ icon, glyph, spinner, tool, pop, popRow, title: (a) => Model.program(a).title, branch: zurafa.branch, copy: zurafa.copy, open: zurafa.open });
+ZurafaChat.setup({ icon, glyph, spinner, tool, pop, popRow, title: (a) => Model.program(a).title, branch: zurafa.branch, models: zurafa.models, copy: zurafa.copy, open: zurafa.open });
 /** What a pane's chat does in this window: zurafa-chat's host. */
 const chatHost = (id) => ({
   meta: () => metaOf(id),

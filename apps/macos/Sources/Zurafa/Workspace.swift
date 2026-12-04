@@ -1,3 +1,4 @@
+import AgentChat
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -222,7 +223,7 @@ enum EditorKind: String, Identifiable {
             for (id, block) in session.blocks { next[id] = paneMeta(block, in: session, base: metas[id] ?? PaneMeta()) }
         }
         metas = next
-        ChatFeed.keep(Set(next.map { ChatFeed.key($0.key, $0.value) }))
+        PaneFeed.keep(Set(next.map { PaneFeed.key($0.key, $0.value) }))
         if value.sessions[sessionID] == nil {
             sessionID = value.sessions["default"] != nil ? "default" : value.sessions.keys.sorted().first ?? "default"
         }
@@ -424,6 +425,17 @@ enum EditorKind: String, Identifiable {
         }
     }
     func toggleChatFocused() { if metas[tab.focus]?.hasChat == true { toggleChat(tab.focus) } }
+    /// What the chat of `pane` asks of Zurafa.
+    func chatHost(_ pane: String) -> ChatHost {
+        ChatHost(send: { self.sendChat(pane, $0) }, press: { self.press(pane, $0) }, answerPermission: { self.answerPermission(pane, approve: $0) },
+                 showTerminal: { self.toggleChat(pane) }, open: { _ = self.openPreview($0, from: pane) }) { s in
+            var args = ["set", pane]
+            for (flag, value) in [("--model", s.model), ("--effort", s.effort), ("--mode", s.mode)] {
+                if let value { args += [flag, value] }
+            }
+            return await runOrch(args) != nil
+        }
+    }
     /// Types `text` into the pane's agent the way `zurafa send` does: a paste (bracketed when the
     /// program asks, so a multi-line message arrives whole), then Enter on its own.
     func sendChat(_ pane: String, _ text: String) {

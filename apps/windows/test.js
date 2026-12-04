@@ -14,6 +14,12 @@ test('frames survive any split', () => {
   assert.throws(() => decoder(() => {})(Buffer.from([255, 255, 255, 255])));
 });
 
+test('pi --list-models rows', () => {
+  const t = 'provider       model                          context  max-out  thinking  images\r\nanthropic      claude-opus-5-5                1M       128K     yes       yes   \r\nopenai-codex   gpt-5.5   272K  128K  yes  yes\r\n\r\n';
+  assert.deepEqual(M.piModels(t), [['anthropic/claude-opus-5-5', 'claude-opus-5-5', 'anthropic'], ['openai-codex/gpt-5.5', 'gpt-5.5', 'openai-codex']]);
+  assert.deepEqual(M.piModels(''), []);
+});
+
 test('panes, status and folder', () => {
   const b = (id) => ({ type: 'block', block_id: id });
   const w = { layout: { type: 'split', first: b('t1'), second: { type: 'split', first: b('t2'), second: b('t3') } }, floating: [{ block_id: 't4' }] };

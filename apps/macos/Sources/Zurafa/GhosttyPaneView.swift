@@ -1,3 +1,4 @@
+import AgentChat
 import AppKit
 
 /// A pane drawn by libghostty-vt (`GhosttyTerminal`) and the Metal `TerminalRenderView`.

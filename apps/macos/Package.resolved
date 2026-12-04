@@ -53,6 +53,14 @@
         "revision" : "fa8244ed032f4a1ade4cb0571bf87d2f1a9fd2d7",
         "version" : "1.7.3"
       }
+    },
+    {
+      "identity" : "zurafa-chat",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/devjasha/zurafa-chat",
+      "state" : {
+        "revision" : "ffb1cceed4b27d44037988b1e27f5262fa73899f"
+      }
     }
   ],
   "version" : 2

@@ -1,3 +1,4 @@
+import AgentChat
 import Sparkle
 import SwiftUI
 
@@ -44,6 +45,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject, SPUU
 @main struct ZurafaApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
     @StateObject private var ws = Workspace()
+
+    init() {
+        ChatTheme.current = {
+            var t = ChatTheme()
+            (t.ink, t.inkSoft, t.accent, t.background, t.paneStroke) = (Theme.ink, Theme.inkSoft, Theme.accent, Theme.background, Theme.paneStroke)
+            return t
+        }
+        AgentControls.newChatShortcut = "⇧⌘O"
+        CompletionCatalog.run = runOrch
+    }
 
     var body: some Scene {
         Window("Zurafa", id: "main") { RootView().environmentObject(ws) }

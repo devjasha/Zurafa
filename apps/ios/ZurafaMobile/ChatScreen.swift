@@ -1,3 +1,4 @@
+import AgentChat
 import SwiftUI
 
 extension BlockSnapshot {
@@ -1018,9 +1019,4 @@ struct PhoneNewChat: View {
             }
         }
     }
-}
-
-extension CompletionCatalog {
-    /// Through the Mac's daemon, which runs zurafa-orch there.
-    static let shared = CompletionCatalog { args in (try? await MacOrch.run(args)).map { Data($0.utf8) } }
 }

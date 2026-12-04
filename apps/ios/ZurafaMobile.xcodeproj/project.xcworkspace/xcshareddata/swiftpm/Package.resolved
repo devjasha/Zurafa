@@ -1,0 +1,23 @@
+{
+  "originHash" : "9faea64a04a04a83ea573ade0508780cb4cf020c1e2fd01a5b34ce7a8858f24c",
+  "pins" : [
+    {
+      "identity" : "highlightr",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/raspu/Highlightr",
+      "state" : {
+        "revision" : "05e7fcc63b33925cd0c1faaa205cdd5681e7bbef",
+        "version" : "2.3.0"
+      }
+    },
+    {
+      "identity" : "zurafa-chat",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/devjasha/zurafa-chat",
+      "state" : {
+        "revision" : "ffb1cceed4b27d44037988b1e27f5262fa73899f"
+      }
+    }
+  ],
+  "version" : 3
+}

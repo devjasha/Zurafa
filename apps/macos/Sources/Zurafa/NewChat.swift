@@ -1,8 +1,9 @@
+import AgentChat
 import SwiftUI
 
 /// zurafa-orch, run off the main thread; its output, nil when it fails.
 @MainActor func runOrch(_ args: [String]) async -> Data? {
-    guard let path = ChatFeed.orch() else { return nil }
+    guard let path = PaneFeed.orch() else { return nil }
     let socket = DaemonClient.socket
     return await Task.detached {
         let p = Process(), out = Pipe()

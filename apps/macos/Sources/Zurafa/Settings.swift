@@ -1,3 +1,4 @@
+import AgentChat
 import CoreImage.CIFilterBuiltins
 import ServiceManagement
 import SwiftUI

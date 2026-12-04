@@ -1,3 +1,4 @@
+import AgentChat
 import SwiftUI
 import VisionKit
 
@@ -6,6 +7,11 @@ struct ZurafaMobileApp: App {
     @UIApplicationDelegateAdaptor(Notifications.self) private var notifications
     @Environment(\.scenePhase) private var phase
     @AppStorage("macAddress") private var address = ""
+
+    init() {
+        // Through the Mac's daemon, which runs zurafa-orch there.
+        CompletionCatalog.run = { args in (try? await MacOrch.run(args)).map { Data($0.utf8) } }
+    }
 
     var body: some Scene {
         WindowGroup {

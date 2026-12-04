@@ -11,6 +11,7 @@
 		A10000000000000000000002 /* EventModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000002 /* EventModels.swift */; };
 		A10000000000000000000003 /* Layout.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000003 /* Layout.swift */; };
 		A10000000000000000000004 /* GhosttyVt in Frameworks */ = {isa = PBXBuildFile; productRef = A90000000000000000000001 /* GhosttyVt */; };
+		A100000000000000000000C2 /* AgentChat in Frameworks */ = {isa = PBXBuildFile; productRef = A90000000000000000000002 /* AgentChat */; };
 		AE0000000000000000000001 /* GhosttyTerminal.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE0000000000000000000011 /* GhosttyTerminal.swift */; };
 		AE0000000000000000000002 /* TerminalRenderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE0000000000000000000012 /* TerminalRenderView.swift */; };
 		AE0000000000000000000003 /* TerminalFrame.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE0000000000000000000013 /* TerminalFrame.swift */; };
@@ -18,11 +19,8 @@
 		A10000000000000000000005 /* NerdFontFallback.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000004 /* NerdFontFallback.swift */; };
 		A10000000000000000000006 /* Resources/SymbolsNerdFontMono-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000005 /* Resources/SymbolsNerdFontMono-Regular.ttf */; };
 		A10000000000000000000007 /* Program.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000006 /* Program.swift */; };
-		A10000000000000000000009 /* ChatMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000008 /* ChatMotion.swift */; };
 		A1000000000000000000000B /* AgentFamily.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000B /* AgentFamily.swift */; };
-		A100000000000000000000C1 /* PixelAvatar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000000000000000000C1 /* PixelAvatar.swift */; };
 		A1000000000000000000000A /* Resources/zurafa-star.png in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000009 /* Resources/zurafa-star.png */; };
-		A1000000000000000000C0DE /* ChatModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000007 /* ChatModel.swift */; };
 		A10000000000000000000008 /* ZurafaAgents.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A20000000000000000000011 /* ZurafaAgents.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
@@ -57,11 +55,8 @@
 		A20000000000000000000004 /* NerdFontFallback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NerdFontFallback.swift; sourceTree = "<group>"; };
 		A20000000000000000000005 /* Resources/SymbolsNerdFontMono-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Resources/SymbolsNerdFontMono-Regular.ttf"; sourceTree = "<group>"; };
 		A20000000000000000000006 /* Program.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Program.swift; sourceTree = "<group>"; };
-		A20000000000000000000008 /* ChatMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatMotion.swift; sourceTree = "<group>"; };
 		A2000000000000000000000B /* AgentFamily.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentFamily.swift; sourceTree = "<group>"; };
-		A200000000000000000000C1 /* PixelAvatar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PixelAvatar.swift; sourceTree = "<group>"; };
 		A20000000000000000000009 /* Resources/zurafa-star.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "Resources/zurafa-star.png"; sourceTree = "<group>"; };
-		A20000000000000000000007 /* ChatModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatModel.swift; sourceTree = "<group>"; };
 		AE0000000000000000000011 /* GhosttyTerminal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GhosttyTerminal.swift; sourceTree = "<group>"; };
 		AE0000000000000000000012 /* TerminalRenderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalRenderView.swift; sourceTree = "<group>"; };
 		AE0000000000000000000013 /* TerminalFrame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalFrame.swift; sourceTree = "<group>"; };
@@ -110,6 +105,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A10000000000000000000004 /* GhosttyVt in Frameworks */,
+				A100000000000000000000C2 /* AgentChat in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -134,10 +130,7 @@
 				A20000000000000000000003 /* Layout.swift */,
 				A20000000000000000000004 /* NerdFontFallback.swift */,
 				A20000000000000000000006 /* Program.swift */,
-				A20000000000000000000007 /* ChatModel.swift */,
-				A20000000000000000000008 /* ChatMotion.swift */,
 				A2000000000000000000000B /* AgentFamily.swift */,
-				A200000000000000000000C1 /* PixelAvatar.swift */,
 				A20000000000000000000009 /* Resources/zurafa-star.png */,
 				AE0000000000000000000011 /* GhosttyTerminal.swift */,
 				AE0000000000000000000012 /* TerminalRenderView.swift */,
@@ -182,6 +175,7 @@
 			name = ZurafaMobile;
 			packageProductDependencies = (
 				A90000000000000000000001 /* GhosttyVt */,
+				A90000000000000000000002 /* AgentChat */,
 			);
 			productName = ZurafaMobile;
 			productReference = A20000000000000000000010 /* ZurafaMobile.app */;
@@ -228,6 +222,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				AA0000000000000000000001 /* XCLocalSwiftPackageReference "../GhosttyVt" */,
+				AA0000000000000000000002 /* XCRemoteSwiftPackageReference "zurafa-chat" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = A50000000000000000000003 /* Products */;
@@ -274,13 +269,10 @@
 			files = (
 				A10000000000000000000001 /* Protocol.swift in Sources */,
 				A1000000000000000000000B /* AgentFamily.swift in Sources */,
-				A100000000000000000000C1 /* PixelAvatar.swift in Sources */,
 				A10000000000000000000005 /* NerdFontFallback.swift in Sources */,
 				A10000000000000000000007 /* Program.swift in Sources */,
 				A10000000000000000000002 /* EventModels.swift in Sources */,
 				A10000000000000000000003 /* Layout.swift in Sources */,
-				A1000000000000000000C0DE /* ChatModel.swift in Sources */,
-				A10000000000000000000009 /* ChatMotion.swift in Sources */,
 				AE0000000000000000000001 /* GhosttyTerminal.swift in Sources */,
 				AE0000000000000000000002 /* TerminalRenderView.swift in Sources */,
 				AE0000000000000000000003 /* TerminalFrame.swift in Sources */,
@@ -476,10 +468,26 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		AA0000000000000000000002 /* XCRemoteSwiftPackageReference "zurafa-chat" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/devjasha/zurafa-chat";
+			requirement = {
+				kind = revision;
+				revision = ffb1cceed4b27d44037988b1e27f5262fa73899f;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
 		A90000000000000000000001 /* GhosttyVt */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = GhosttyVt;
+		};
+		A90000000000000000000002 /* AgentChat */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AA0000000000000000000002 /* XCRemoteSwiftPackageReference "zurafa-chat" */;
+			productName = AgentChat;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

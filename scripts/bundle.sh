@@ -91,6 +91,7 @@ cp "$root/apps/macos/Sources/Zurafa/Resources/Themes-LICENSE.txt" "$app/Contents
 cp "$root/apps/macos/Sources/Zurafa/Resources/Ghostty-LICENSE.txt" "$app/Contents/Resources/Ghostty-LICENSE.txt"
 # Highlightr's Bundle.module looks in Contents/Resources and fatalErrors if its bundle is missing.
 cp -R "$bin/Highlightr_Highlightr.bundle" "$app/Contents/Resources/Highlightr_Highlightr.bundle"
+cp -R "$bin/AgentChat_AgentChat.bundle" "$app/Contents/Resources/AgentChat_AgentChat.bundle"
 # Same for SwiftMath: its math fonts live in the bundle, and rendering a formula without them crashes.
 cp -R "$bin/SwiftMath_SwiftMath.bundle" "$app/Contents/Resources/SwiftMath_SwiftMath.bundle"
 # Its fonts ship executable; signing them adds xattrs that Sparkle cannot diff, so no deltas get built.

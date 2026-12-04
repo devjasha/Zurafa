@@ -1,3 +1,4 @@
+import AgentChat
 import SwiftUI
 
 extension Workspace {

@@ -1,3 +1,4 @@
+import AgentChat
 import SwiftUI
 
 /// The Hermes chat (experimental): the daemon talks to the user's Hermes Agent and serves its chat as block `hermes`.

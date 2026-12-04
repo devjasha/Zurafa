@@ -7,7 +7,8 @@ let package = Package(
     dependencies: [
         .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.6.0"),
         .package(url: "https://github.com/gonzalezreal/swift-markdown-ui", from: "2.4.1"),
-        .package(url: "https://github.com/raspu/Highlightr", from: "2.2.1"),
+        // The agent chat. apps/ios pins the same revision.
+        .package(url: "https://github.com/devjasha/zurafa-chat", revision: "ffb1cceed4b27d44037988b1e27f5262fa73899f"),
         .package(url: "https://github.com/mgriebling/SwiftMath", from: "1.7.3"),
         .package(path: "../GhosttyVt"),
     ],
@@ -17,7 +18,7 @@ let package = Package(
             dependencies: [
                 .product(name: "Sparkle", package: "Sparkle"),
                 .product(name: "MarkdownUI", package: "swift-markdown-ui"),
-                .product(name: "Highlightr", package: "Highlightr"),
+                .product(name: "AgentChat", package: "zurafa-chat"),
                 .product(name: "SwiftMath", package: "SwiftMath"),
                 .product(name: "GhosttyVt", package: "GhosttyVt"),
             ],

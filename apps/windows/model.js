@@ -148,6 +148,9 @@
     return home && home !== w;
   });
 
+  /** `pi --list-models`' table as the chat's model rows: [provider/model, model, provider]. */
+  const piModels = (table) => table.split(/\r?\n/).slice(1).map((l) => l.trim().split(/\s+/)).filter((c) => c.length >= 2).map(([p, m]) => [`${p}/${m}`, m, p]);
+
   /** The flags that start `agent` with what was picked; unpicked keeps its default. */
   function startFlags(agent, s) {
     const access = { manual: ['-a', 'untrusted'], acceptEdits: ['-a', 'on-request', '-s', 'workspace-write'], auto: ['-a', 'never', '-s', 'workspace-write'], bypassPermissions: ['--dangerously-bypass-approvals-and-sandbox'] };
@@ -181,6 +184,6 @@
     return t;
   }
 
-  root.Model = { asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, unencrypted, theme, shells, base };
+  root.Model = { asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, theme, shells, base };
   if (typeof module !== 'undefined') module.exports = root.Model;
 })(globalThis);

@@ -1,3 +1,4 @@
+import AgentChat
 import XCTest
 @testable import Zurafa
 

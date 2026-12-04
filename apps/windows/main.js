@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { encode, decoder } = require('./frames');
+const { piModels } = require('./model');
 
 const win32 = process.platform === 'win32';
 // Where the daemon, CLI, orch and Tailscale helper are. ZURAFA_BIN runs a local build.
@@ -115,6 +116,13 @@ ipcMain.handle('branch', (e, dir) => {
     d = path.dirname(d);
   }
   return null;
+});
+
+/** Pi's models: what its logins and providers offer now. */
+ipcMain.handle('models', (e, agent) => {
+  if (!own(e) || agent !== 'pi') return null;
+  // pi is pi.cmd on Windows, which runs only through a shell; the command is fixed text.
+  return new Promise((done) => execFile('pi', ['--list-models'], { shell: true, windowsHide: true, timeout: 30000 }, (err, out) => done(err ? null : piModels(out))));
 });
 
 /** Text from a terminal may hold any link; only web links leave the app. */

@@ -1,3 +1,4 @@
+import AgentChat
 import PhotosUI
 import SwiftUI
 import UIKit

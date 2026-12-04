@@ -1,3 +1,4 @@
+import AgentChat
 import AppKit
 
 /// An app action an agent may ask for with `zurafa do`, after its arguments passed `parse`.

@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('zurafa', {
   look: () => ipcRenderer.invoke('look'),
   chrome: (c) => ipcRenderer.send('chrome', c),
   branch: (dir) => ipcRenderer.invoke('branch', dir),
+  models: (agent) => ipcRenderer.invoke('models', agent),
   type: (pane, text) => ipcRenderer.invoke('type', pane, text),
   onMessage: (f) => ipcRenderer.on('message', (_e, m) => f(m)),
   onLink: (f) => ipcRenderer.on('link', (_e, l) => f(l)),

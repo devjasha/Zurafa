@@ -1,3 +1,4 @@
+import AgentChat
 import Network
 import SwiftUI
 import UniformTypeIdentifiers
@@ -9,8 +10,8 @@ import UniformTypeIdentifiers
 struct HermesChat: View {
     @EnvironmentObject var ws: Workspace
     @Environment(\.openWindow) private var openWindow
-    /// Its own feed, not `ChatFeed.of`: `ChatFeed.keep` stops feeds whose pane is gone, and Hermes has no pane.
-    @StateObject private var feed = ChatFeed()
+    /// Its own feed, not `PaneFeed.of`: `PaneFeed.keep` stops feeds whose pane is gone, and Hermes has no pane.
+    @StateObject private var feed = PaneFeed()
     @State private var draft = ""
     /// Image files going with the next message; the daemon reads them, so they stay paths on this Mac.
     @State private var images: [URL] = []
@@ -19,7 +20,7 @@ struct HermesChat: View {
     @FocusState private var composing: Bool
     var body: some View {
         let name = feed.name ?? "Hermes"
-        let meta = PaneMeta(title: name, thread: AgentThread(agent: "hermes", session: ""), customName: name)
+        let meta = ChatAgent(PaneMeta(title: name, thread: AgentThread(agent: "hermes", session: ""), customName: name))
         let turns = feed.turns(live: feed.busy)
         VStack(spacing: 0) {
             HStack(spacing: 6) {
@@ -53,9 +54,9 @@ struct HermesChat: View {
                 .padding(16).frame(maxWidth: .infinity, alignment: .leading)
             }
             ChatList(turns: turns.indices.map { i in
-                         TurnView(turn: turns[i], pane: "hermes", meta: meta, live: feed.busy && i == turns.count - 1, last: i == turns.count - 1)
+                         TurnView(turn: turns[i], agent: meta, live: feed.busy && i == turns.count - 1, last: i == turns.count - 1)
                      },
-                     earlier: nil, feed: feed, ws: ws, pinned: $pinned)
+                     earlier: nil, feed: feed, open: { _ = ws.openPreview($0, from: "hermes") }, pinned: $pinned)
                 .environment(\.pixelAvatar, (feed.avatar ?? "", feed.color ?? ""))
             VStack(spacing: 0) {
                 Composer(draft: $draft, placeholder: "Message \(name)…", focus: $composing, attached: $images, send: send) {

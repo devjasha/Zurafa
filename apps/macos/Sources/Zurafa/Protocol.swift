@@ -1,3 +1,4 @@
+import AgentChat
 import Foundation
 
 /// Every protocol message in one flat shape (docs/ipc-protocol.md); nil fields are left out on the wire.

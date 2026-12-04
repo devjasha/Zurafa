@@ -1,3 +1,4 @@
+import AgentChat
 import SwiftUI
 
 /// One Mac pane full screen: process and folder up top, a menu to jump to any other pane, and a key bar for what the iOS keyboard lacks.

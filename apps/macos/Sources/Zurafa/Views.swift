@@ -1,3 +1,4 @@
+import AgentChat
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -1040,12 +1041,14 @@ struct PaneView: View {
                     .opacity(chat ? 0 : 1)
                     .allowsHitTesting(!chat)
                 if chat {
-                    ChatView(pane: id, focused: focused && !ws.paletteOpen && !ws.sessionPickerOpen && ws.editor == nil,
-                             feed: ChatFeed.of(ChatFeed.key(id, m)))
+                    let feed = PaneFeed.of(PaneFeed.key(id, m))
+                    ChatView(agent: ChatAgent(m), focused: focused && !ws.paletteOpen && !ws.sessionPickerOpen && ws.editor == nil,
+                             host: ws.chatHost(id), feed: feed)
+                        .onAppear { if ws.currentSession?.remote != nil { feed.start(remotePane: id) } else { feed.start(pane: id) } }
                         // Clear unless the pane is solid, so the chat shows the pane's wash and image like the terminal does.
                         .background(style.focusedPaneSolid && backgroundImage == nil ? Theme.paneTint : .clear)
                         // A tab switch reuses this view for another pane; a new identity starts its feed for that pane.
-                        .id(ChatFeed.key(id, m))
+                        .id(PaneFeed.key(id, m))
                         .transition(.opacity)
                 }
             }
