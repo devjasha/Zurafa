@@ -360,6 +360,13 @@ pub enum Command {
         window: Option<String>,
         label: String,
     },
+    /// Makes `parent` the pane that leads this one (a Captain taking it into its crew), or none.
+    Parent {
+        session: String,
+        block: String,
+        #[serde(default)]
+        parent: Option<String>,
+    },
     CreateSession {
         session: String,
         label: String,
@@ -671,7 +678,8 @@ impl Dispatcher {
             | Command::Float { session, .. }
             | Command::Dock { session, .. }
             | Command::Hide { session, .. }
-            | Command::Label { session, .. } => session.clone(),
+            | Command::Label { session, .. }
+            | Command::Parent { session, .. } => session.clone(),
             _ => unreachable!(),
         };
         // Work on a copy: invalid commands cannot partially mutate authoritative state.
@@ -683,6 +691,8 @@ impl Dispatcher {
             .clone();
         let mut events = vec![];
         let zoom = matches!(command, Command::Zoom { .. });
+        // Every pane's parent, so a new one cannot lead back to the pane itself.
+        let parent_of = |id: &str| i.snapshot.sessions.values().find_map(|s| s.blocks.get(id)).map(|b| b.parent.clone());
         match command {
             Command::Focus { block, .. }
             | Command::Zoom {
@@ -812,6 +822,18 @@ impl Dispatcher {
                     s.label = label.clone();
                     events.push(SessionEvent::SessionLabelChanged { label });
                 }
+            }
+            Command::Parent { block, parent, .. } => {
+                if let Some(p) = &parent {
+                    let mut up = Some(p.clone());
+                    while let Some(id) = up {
+                        if id == block {
+                            return Err("a pane cannot lead itself".into());
+                        }
+                        up = parent_of(&id).ok_or("unknown parent")?;
+                    }
+                }
+                s.blocks.get_mut(&block).ok_or("unknown block")?.parent = parent;
             }
             _ => unreachable!(),
         }
@@ -1084,6 +1106,19 @@ mod tests {
         assert_eq!(blocks["b"].parent.as_deref(), Some("a"));
         assert_eq!(blocks["c"].parent, None);
         assert!(blocks["b"].started > 0);
+    }
+    #[test]
+    fn a_pane_can_join_and_leave_a_crew_but_not_lead_itself() {
+        let d = Dispatcher::new(32);
+        add(&d, "a", None);
+        add(&d, "b", None);
+        let parent = |b: &str, p: Option<&str>| d.command(Command::Parent { session: "default".into(), block: b.into(), parent: p.map(Into::into) });
+        parent("b", Some("a")).unwrap();
+        assert_eq!(d.snapshot().sessions["default"].blocks["b"].parent.as_deref(), Some("a"));
+        assert!(parent("a", Some("b")).is_err(), "a cycle");
+        assert!(parent("a", Some("gone")).is_err());
+        parent("b", None).unwrap();
+        assert_eq!(d.snapshot().sessions["default"].blocks["b"].parent, None);
     }
     #[test]
     fn splits_share_space_evenly_along_their_axis() {
