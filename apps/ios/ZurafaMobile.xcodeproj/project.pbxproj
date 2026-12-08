@@ -11,17 +11,17 @@
 		A10000000000000000000002 /* EventModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000002 /* EventModels.swift */; };
 		A10000000000000000000003 /* Layout.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000003 /* Layout.swift */; };
 		A10000000000000000000004 /* GhosttyVt in Frameworks */ = {isa = PBXBuildFile; productRef = A90000000000000000000001 /* GhosttyVt */; };
+		A10000000000000000000005 /* NerdFontFallback.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000004 /* NerdFontFallback.swift */; };
+		A10000000000000000000006 /* Resources/SymbolsNerdFontMono-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000005 /* Resources/SymbolsNerdFontMono-Regular.ttf */; };
+		A10000000000000000000007 /* Program.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000006 /* Program.swift */; };
+		A10000000000000000000008 /* ZurafaAgents.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A20000000000000000000011 /* ZurafaAgents.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		A1000000000000000000000A /* Resources/zurafa-star.png in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000009 /* Resources/zurafa-star.png */; };
+		A1000000000000000000000B /* AgentFamily.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000B /* AgentFamily.swift */; };
 		A100000000000000000000C2 /* AgentChat in Frameworks */ = {isa = PBXBuildFile; productRef = A90000000000000000000002 /* AgentChat */; };
 		AE0000000000000000000001 /* GhosttyTerminal.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE0000000000000000000011 /* GhosttyTerminal.swift */; };
 		AE0000000000000000000002 /* TerminalRenderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE0000000000000000000012 /* TerminalRenderView.swift */; };
 		AE0000000000000000000003 /* TerminalFrame.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE0000000000000000000013 /* TerminalFrame.swift */; };
 		AE0000000000000000000004 /* Resources/Ghostty-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = AE0000000000000000000014 /* Resources/Ghostty-LICENSE.txt */; };
-		A10000000000000000000005 /* NerdFontFallback.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000004 /* NerdFontFallback.swift */; };
-		A10000000000000000000006 /* Resources/SymbolsNerdFontMono-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000005 /* Resources/SymbolsNerdFontMono-Regular.ttf */; };
-		A10000000000000000000007 /* Program.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000006 /* Program.swift */; };
-		A1000000000000000000000B /* AgentFamily.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000B /* AgentFamily.swift */; };
-		A1000000000000000000000A /* Resources/zurafa-star.png in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000009 /* Resources/zurafa-star.png */; };
-		A10000000000000000000008 /* ZurafaAgents.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A20000000000000000000011 /* ZurafaAgents.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -55,14 +55,14 @@
 		A20000000000000000000004 /* NerdFontFallback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NerdFontFallback.swift; sourceTree = "<group>"; };
 		A20000000000000000000005 /* Resources/SymbolsNerdFontMono-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Resources/SymbolsNerdFontMono-Regular.ttf"; sourceTree = "<group>"; };
 		A20000000000000000000006 /* Program.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Program.swift; sourceTree = "<group>"; };
-		A2000000000000000000000B /* AgentFamily.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentFamily.swift; sourceTree = "<group>"; };
 		A20000000000000000000009 /* Resources/zurafa-star.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "Resources/zurafa-star.png"; sourceTree = "<group>"; };
+		A2000000000000000000000B /* AgentFamily.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentFamily.swift; sourceTree = "<group>"; };
+		A20000000000000000000010 /* ZurafaMobile.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ZurafaMobile.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A20000000000000000000011 /* ZurafaAgents.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ZurafaAgents.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		AE0000000000000000000011 /* GhosttyTerminal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GhosttyTerminal.swift; sourceTree = "<group>"; };
 		AE0000000000000000000012 /* TerminalRenderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalRenderView.swift; sourceTree = "<group>"; };
 		AE0000000000000000000013 /* TerminalFrame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalFrame.swift; sourceTree = "<group>"; };
 		AE0000000000000000000014 /* Resources/Ghostty-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Resources/Ghostty-LICENSE.txt"; sourceTree = "<group>"; };
-		A20000000000000000000010 /* ZurafaMobile.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ZurafaMobile.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		A20000000000000000000011 /* ZurafaAgents.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ZurafaAgents.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -93,19 +93,19 @@
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
-		A40000000000000000000006 /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 		A40000000000000000000001 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 				A10000000000000000000004 /* GhosttyVt in Frameworks */,
 				A100000000000000000000C2 /* AgentChat in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A40000000000000000000006 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -236,13 +236,6 @@
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
-		A40000000000000000000007 /* Resources */ = {
-			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 		A40000000000000000000003 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -253,16 +246,16 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-/* End PBXResourcesBuildPhase section */
-
-/* Begin PBXSourcesBuildPhase section */
-		A40000000000000000000005 /* Sources */ = {
-			isa = PBXSourcesBuildPhase;
+		A40000000000000000000007 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
 		A40000000000000000000002 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -276,6 +269,13 @@
 				AE0000000000000000000001 /* GhosttyTerminal.swift in Sources */,
 				AE0000000000000000000002 /* TerminalRenderView.swift in Sources */,
 				AE0000000000000000000003 /* TerminalFrame.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A40000000000000000000005 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -325,14 +325,14 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = ZurafaMobile.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 24;
+				CURRENT_PROJECT_VERSION = 25;
 				DEVELOPMENT_TEAM = K8T3LW283A;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Zurafa;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_FILE = Info.plist;
-				CODE_SIGN_ENTITLEMENTS = ZurafaMobile.entitlements;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Zurafa scans the Pair code on your Mac to connect to it.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Zurafa connects to your Mac when you enter its local network address.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -355,14 +355,14 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = ZurafaMobile.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 24;
+				CURRENT_PROJECT_VERSION = 25;
 				DEVELOPMENT_TEAM = K8T3LW283A;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Zurafa;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_FILE = Info.plist;
-				CODE_SIGN_ENTITLEMENTS = ZurafaMobile.entitlements;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Zurafa scans the Pair code on your Mac to connect to it.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Zurafa connects to your Mac when you enter its local network address.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -385,7 +385,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 24;
+				CURRENT_PROJECT_VERSION = 25;
 				DEVELOPMENT_TEAM = K8T3LW283A;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "ZurafaAgents-Info.plist";
@@ -409,7 +409,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 24;
+				CURRENT_PROJECT_VERSION = 25;
 				DEVELOPMENT_TEAM = K8T3LW283A;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "ZurafaAgents-Info.plist";
