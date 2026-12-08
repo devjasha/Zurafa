@@ -889,7 +889,7 @@ private struct PhoneEditDiff: View {
 
 /// The agent's Markdown laid out as on the Mac (`ChatMarkdown`): headings, lists, quotes, code and tables,
 /// at the phone's body size so it follows the Text Size setting.
-private struct PhoneMarkdown: View, Equatable {
+struct PhoneMarkdown: View, Equatable {
     let text: String
     var ink = Color.primary
 

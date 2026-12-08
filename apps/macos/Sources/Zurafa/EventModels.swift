@@ -128,3 +128,44 @@ struct EventCursor {
         return true
     }
 }
+
+// Captains (zurafa-orch `captain list --json`), shared with the phone, which reads them through `ui.orch`.
+
+struct CaptainNeed: Decodable, Hashable, Identifiable {
+    let id: Int
+    let kind: String
+    let text: String
+    let pane: String?
+    let label: String?
+}
+
+struct CaptainCrew: Decodable, Hashable, Identifiable {
+    let pane: String
+    let label: String
+    let status: String
+    let message: String
+    var id: String { pane }
+}
+
+struct CaptainWake: Decodable, Hashable {
+    let when: String
+    let text: String
+}
+
+/// One Captain, as `zurafa-orch captain list --json` gives it.
+struct Captain: Decodable, Hashable, Identifiable {
+    let name: String
+    let agent: String
+    let cwd: String
+    let dir: String
+    let pane: String?
+    /// The Captain's pane status (idle, working, blocked, ...), or "closed".
+    let status: String
+    let message: String
+    let digest: String
+    let crew: [CaptainCrew]
+    let needs: [CaptainNeed]?
+    let wake: [CaptainWake]?
+    var id: String { name }
+    var openNeeds: [CaptainNeed] { needs ?? [] }
+}

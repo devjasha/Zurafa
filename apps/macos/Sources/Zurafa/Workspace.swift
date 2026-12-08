@@ -168,11 +168,14 @@ enum EditorKind: String, Identifiable {
         }
         TerminalStore.shared.onOpenLink = { [weak self] id, link in self?.openPreview(link, from: id) ?? false }
         Attention.shared.start(onOpen: { [weak self] pane in
-                                   if pane.hasPrefix("hermes:") { self?.openHermes(chat: String(pane.dropFirst(7))) } else { self?.jump(to: pane) }
+                                   if pane.hasPrefix("hermes:") { self?.openHermes(chat: String(pane.dropFirst(7))) }
+                                   else if pane.hasPrefix("captain:") { self?.openCaptain(String(pane.dropFirst(8).split(separator: ":")[0])) }
+                                   else { self?.jump(to: pane) }
                                },
                                onAnswer: { [weak self] pane, approve in self?.answerPermission(pane, approve: approve) })
         loadZurafaConfig()
         syncTerminalAppearance()
+        Captains.shared.start()
         // shortcut: polls the config's modification date once a second; catches every editor's save style. Switch to FSEvents if it ever shows up in profiles.
         Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.reloadConfigIfChanged() }
@@ -417,6 +420,10 @@ enum EditorKind: String, Identifiable {
     }
     /// The New Chat composer over the window.
     @Published var newChatOpen = false
+    /// The Captains panel beside the panes, the Captain it shows, and the New Captain sheet.
+    @Published var captainsOpen = false
+    @Published var captainShown: String?
+    @Published var newCaptainOpen = false
     /// Agent panes show what the agent-chat setting says; these were switched (⌥⌘C) to the other view.
     @Published var switchedPanes: Set<String> = []
     func toggleChat(_ id: String) {
@@ -505,6 +512,12 @@ enum EditorKind: String, Identifiable {
         let panes = panesNeedingYou
         guard !panes.isEmpty else { return }
         jump(to: panes.firstIndex(of: tab.focus).map { panes[($0 + 1) % panes.count] } ?? panes[0])
+    }
+
+    /// Opens the Captains panel, on `name` when given.
+    func openCaptain(_ name: String?) {
+        if let name { captainShown = name }
+        captainsOpen = true
     }
 
     /// Opens the Hermes panel, on `chat` when given.
@@ -1031,6 +1044,8 @@ struct Command: Identifiable {
         Command(title: "Chat or Terminal", key: "c", mods: [.command, .option]) { $0.toggleChatFocused() },
         Command(title: "New Chat", key: "o", mods: [.command, .shift]) { $0.newChatOpen = true },
         Command(title: "Hermes Chat", key: "h", mods: [.command, .shift]) { $0.hermesOpen.toggle() },
+        Command(title: "Captains", key: "u", mods: [.command, .shift]) { $0.captainsOpen.toggle() },
+        Command(title: "New Captain", key: "u", mods: [.command, .shift, .option]) { $0.newCaptainOpen = true },
         Command(title: "Hide Pane", key: "h", mods: [.command, .control]) { $0.hideFocused() },
         Command(title: "Show Hidden Pane", key: "h", mods: [.command, .control, .shift]) { $0.showHidden() },
         Command(title: "Next Pane", key: "]") { $0.focusStep(1) },

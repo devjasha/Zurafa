@@ -132,11 +132,13 @@ fn follow_remote(dest: &[String], pid: u32, sink: Weak<Follow>) {
 
 /// Runs one zurafa-orch command and returns what it printed.
 pub fn run(args: &[String]) -> Result<String, String> {
-    let out = command(args)?.output().map_err(|e| e.to_string())?;
+    let out = command(args)?.stderr(Stdio::piped()).output().map_err(|e| e.to_string())?;
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {
-        Err(format!("zurafa-orch {} failed", args.first().map_or("", String::as_str)))
+        // What it said went wrong (`Error: ...`), for the phone to show.
+        let said = String::from_utf8_lossy(&out.stderr).trim().trim_start_matches("Error: ").to_owned();
+        Err(if said.is_empty() { format!("zurafa-orch {} failed", args.first().map_or("", String::as_str)) } else { said })
     }
 }
 

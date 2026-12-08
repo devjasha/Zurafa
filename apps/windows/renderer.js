@@ -291,7 +291,7 @@ function drawBar(s, w) {
   $('bar').hidden = vertical && !sideHidden;
   side.hidden = !vertical || sideHidden;
   const stats = Object.keys(s.blocks).map((id) => metaOf(id).statuses.map(([, r]) => r.state));
-  const common = [s.session_id, s.label, link.up, link.error, notice, stats, vertical, sideHidden, hermes.state, hermes.open];
+  const common = [s.session_id, s.label, link.up, link.error, notice, stats, vertical, sideHidden, hermes.state, hermes.open, captains.open, needCount(), captains.list.length];
   const info = (x) => x.windows.map((t) => tabInfo(x, t));
   if (!$('bar').hidden) {
     const shown = vertical ? [] : info(s).filter((t) => t.on || !Model.nested(s.windows, s.blocks, t.w));
@@ -301,7 +301,7 @@ function drawBar(s, w) {
         if (i) strip.append(el('span', `sep${t.on || shown[i - 1].on ? ' off' : ''}`));
         strip.append(tabItem(s, t));
       });
-      return [spaceButton(s), shown.length && strip, el('span', 'grow'), ...status(), hermesButton(), summary(), vertical && tool('window', 'Show sidebar (Ctrl+Shift+B)', toggleSidebar, 14), ...menuTools()];
+      return [spaceButton(s), shown.length && strip, el('span', 'grow'), ...status(), hermesButton(), captainsButton(), summary(), vertical && tool('window', 'Show sidebar (Ctrl+Shift+B)', toggleSidebar, 14), ...menuTools()];
     });
     if (shownTab !== `${space} ${w?.window_id}`) $('bar').querySelector('.tab.on')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
   }
@@ -318,7 +318,7 @@ function drawBar(s, w) {
       }
       const workspaces = tool('stack', 'Workspaces (Ctrl+Shift+K)', sessionPicker, 14);
       workspaces.id = 'space';
-      return [add(el('div', 'top'), el('span', 'grow'), ...menuTools()), list, add(el('div', 'foot'), ...status(), hermesButton(), summary(), el('span', 'grow'), workspaces)];
+      return [add(el('div', 'top'), el('span', 'grow'), ...menuTools()), list, add(el('div', 'foot'), ...status(), hermesButton(), captainsButton(), summary(), el('span', 'grow'), workspaces)];
     });
   }
 }
@@ -551,7 +551,7 @@ function keys(e, pane) {
     else if (k === 'z' || k === 'enter') toggleZoom();
     else if (k === 'p') palette(); else if (k === 'k') sessionPicker(); else if (k === 'n') newSpace().catch(say); else if (k === 'o') newChat();
     else if (k === 'l') toggleLayout(); else if (k === 'b') toggleSidebar(); else if (k === 'f') toggleFloat(); else if (k === 'm') toggleChat(focused());
-    else if (k === 'a') toggleDark(); else if (k === 'j') jumpToAttention(); else if (k === 'g') toggleHermes();
+    else if (k === 'a') toggleDark(); else if (k === 'j') jumpToAttention(); else if (k === 'g') toggleHermes(); else if (k === 'u') toggleCaptains();
     else if (k === 'h') focused() && command({ op: 'hide', session: space, block: focused() });
     else if (k === 'c') pane && zurafa.copy(pane.term.getSelection()); else if (k === 'v') pane?.paste();
     else if (k === 'tab') cycle(-1); else did = false;
@@ -641,7 +641,7 @@ function palette() {
     w && ['Close Tab', '', '', () => closePanes(Model.panes(w))], ordered().length > 1 && ['Delete Workspace', s.label, '', () => deleteSpace(s)], ['Change Theme…', Look.get('theme', '') || 'Default', '›', themeMode, true],
     mode('system', 'Follow System'), mode('light', 'Light'), mode('dark', 'Dark'), [Look.vertical ? 'Switch to Horizontal Tabs' : 'Switch to Vertical Tabs', '', 'Ctrl+Shift+L', toggleLayout], Look.vertical && [sideHidden ? 'Show Sidebar' : 'Hide Sidebar', '', 'Ctrl+Shift+B', toggleSidebar], ['Settings…', '', 'Ctrl+,', () => settings()],
     [null, 'Pane'], ...(w ? [['Split Pane Right', '', 'Ctrl+Shift+D', () => split('horizontal')], ['Split Pane Down', '', 'Ctrl+Shift+E', () => split('vertical')], ['Toggle Pane Zoom', '', 'Ctrl+Shift+Z', toggleZoom], ['Float or Dock Pane', '', 'Ctrl+Shift+F', toggleFloat], m.hasChat && ['Chat or Terminal', '', 'Ctrl+Shift+M', () => toggleChat(focused())], ['Hide Pane', 'It keeps running', 'Ctrl+Shift+H', () => command({ op: 'hide', session: space, block: focused() })], ['Close Pane', '', 'Ctrl+Shift+W', () => closePanes([focused()])]] : []),
-    ['New Chat', 'Claude, Codex or Pi', 'Ctrl+Shift+O', newChat], [hermesName(), 'Your personal agent', 'Ctrl+Shift+G', () => toggleHermes()], ['Jump to Pane Needing You', '', 'Ctrl+Shift+J', jumpToAttention], ...(s.hidden || []).map((id) => [`Show Hidden Pane: ${metaOf(id).title}`, metaOf(id).cwd, '', () => command({ op: 'float', session: space, block: id })]),
+    ['New Chat', 'Claude, Codex or Pi', 'Ctrl+Shift+O', newChat], [hermesName(), 'Your personal agent', 'Ctrl+Shift+G', () => toggleHermes()], ['Captains', 'Agents that lead a crew', 'Ctrl+Shift+U', () => toggleCaptains()], ['New Captain…', '', '', newCaptain], ['Jump to Pane Needing You', '', 'Ctrl+Shift+J', jumpToAttention], ...(s.hidden || []).map((id) => [`Show Hidden Pane: ${metaOf(id).title}`, metaOf(id).cwd, '', () => command({ op: 'float', session: space, block: id })]),
   ].filter(Boolean);
   const row = (title, detail, short, click) => { const b = el('div', 'item'); add(b, el('span', 't', title), detail && el('small', '', detail), short && el('small', '', short)); b.setAttribute('role', 'option'); b.onclick = click; return b; };
   const show = picker(input, rows, (q) => {
@@ -835,11 +835,13 @@ zurafa.onLink(async (l) => {
   if (localStorage.listen === 'yes') request({ type: 'server.listen', enable: true, limit: localStorage.limit !== 'no', hostname: localStorage.hostname }).catch(say);
   take(first);
   request({ type: 'ui.hermes.state' }).then(hermesEvent, () => {});
+  refreshCaptains();
   if (!Object.values(snap.sessions).some((s) => s.windows.length)) newTab();
 });
 
 zurafa.onReveal((id) => {
   if (id.startsWith('hermes:')) return toggleHermes(id.slice(7));
+  if (id.startsWith('captain:')) return toggleCaptains(id.slice(8));
   const x = home(id);
   if (x) reveal(x, id);
 });

@@ -3,6 +3,7 @@ import SwiftUI
 /// Every session on the Mac, with its panes; SSH sessions run on the Mac, which the phone only steers.
 struct SessionsView: View {
     @ObservedObject private var mac = MacClient.shared
+    @ObservedObject private var captains = PhoneCaptains.shared
     @AppStorage("macAddress") private var address = ""
     @State private var path: [String] = []
     @State private var error: String?
@@ -40,6 +41,7 @@ struct SessionsView: View {
             .sheet(isPresented: $settings) { SettingsView() }
             // Here, at the root, so the busy light and a tapped notification open it over any screen.
             .sheet(isPresented: $mac.hermesOpen) { HermesScreen() }
+            .sheet(isPresented: $captains.open) { CaptainsScreen() }
             .refreshable { mac.refreshHosts(); mac.resume() }
             .alert("Zurafa", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: { Text(error ?? "") }
         }
@@ -87,7 +89,12 @@ struct SessionsList: View {
         List {
             if mac.state != .connected { Section { status } }
             // The sessions screen only: a pane has its own Hermes button, so ⌘⇧H is never claimed twice.
-            if current == nil { Section { HermesButton().listRowBackground(rowBackground) } }
+            if current == nil {
+                Section {
+                    HermesButton().listRowBackground(rowBackground)
+                    CaptainsButton().listRowBackground(rowBackground)
+                }
+            }
             ForEach(sessions, id: \.sessionID) { session in
                 Section {
                     // One row per Mac tab; its panes are switched inside the terminal screen. A tab whose agent

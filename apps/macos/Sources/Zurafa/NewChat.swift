@@ -3,7 +3,14 @@ import SwiftUI
 
 /// zurafa-orch, run off the main thread; its output, nil when it fails.
 @MainActor func runOrch(_ args: [String]) async -> Data? {
-    guard let path = PaneFeed.orch() else { return nil }
+    try? await runOrchResult(args).get()
+}
+
+struct OrchError: Error { let message: String }
+
+/// zurafa-orch's output, or what it said went wrong.
+@MainActor func runOrchResult(_ args: [String]) async -> Result<Data, OrchError> {
+    guard let path = PaneFeed.orch() else { return .failure(OrchError(message: "This build of Zurafa lacks zurafa-orch.")) }
     let socket = DaemonClient.socket
     return await Task.detached {
         let p = Process(), out = Pipe()
@@ -13,12 +20,16 @@ import SwiftUI
         let home = NSHomeDirectory()
         let dirs = [Bundle.main.resourcePath, "\(home)/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", ProcessInfo.processInfo.environment["PATH"]]
         p.environment = ProcessInfo.processInfo.environment.merging(["PATH": dirs.compactMap { $0 }.joined(separator: ":")]) { $1 }
+        let err = Pipe()
         p.standardOutput = out
-        p.standardError = FileHandle.nullDevice
-        guard (try? p.run()) != nil else { return nil }
+        p.standardError = err
+        guard (try? p.run()) != nil else { return .failure(OrchError(message: "Could not run zurafa-orch.")) }
+        // Read stderr alongside, so neither pipe fills and stalls the other.
+        let errData = Task.detached { err.fileHandleForReading.readDataToEndOfFile() }
         let data = out.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
-        return p.terminationStatus == 0 ? data : nil
+        let message = String(decoding: await errData.value, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        return p.terminationStatus == 0 ? .success(data) : .failure(OrchError(message: message.replacingOccurrences(of: "Error: ", with: "")))
     }.value
 }
 

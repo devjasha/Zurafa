@@ -320,6 +320,7 @@ struct RootView: View {
         .onAppear { ws.syncTerminalAppearance() }
         .onReceive(Self.systemAppearance) { _ in ws.syncTerminalAppearance() }
         .sheet(isPresented: $ws.newChatOpen) { NewChat().environmentObject(ws) }
+        .sheet(isPresented: $ws.newCaptainOpen) { NewCaptain().environmentObject(ws) }
         .confirmationDialog("Delete \(ws.name)?", isPresented: $ws.confirmCloseSession) {
             Button("Delete Workspace", role: .destructive) { ws.closeSession() }
         } message: { Text("This closes every terminal in the workspace.") }
@@ -340,6 +341,9 @@ struct RootView: View {
             }
             if ws.hermesOpen {
                 HermesChat().frame(minWidth: 320, idealWidth: 420, maxWidth: 560)
+            }
+            if ws.captainsOpen {
+                CaptainsPanel().frame(minWidth: 320, idealWidth: 400, maxWidth: 560)
             }
             if let peek = ws.peek {
                 AgentPeek(pane: peek)
@@ -393,6 +397,7 @@ struct TopBar: View {
             AgentSummary(hover: true)
             UpdateButton()
             HermesIndicator()
+            CaptainsIndicator()
             PaletteButton()
             BarButton(symbol: "plus", help: "New Tab (⌘T)") { ws.newTab() }
         }
@@ -514,6 +519,7 @@ struct VerticalTabSidebar: View {
                 Spacer(minLength: 0)
                 UpdateButton()
                 HermesIndicator()
+                CaptainsIndicator()
                 PaletteButton()
                 BarButton(symbol: "sidebar.left", help: "Toggle File Tree (⌥⌘B)") { ws.fileTreeOpen.toggle() }
                 BarButton(symbol: "plus", help: "New Tab (⌘T)") { ws.newTab() }
@@ -523,6 +529,7 @@ struct VerticalTabSidebar: View {
             .background(WindowDragView())
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
+                    CaptainsSidebarSection()
                     ForEach(ws.orderedSessions, id: \.sessionID) { session in
                         let current = session.sessionID == ws.sessionID
                         Text(session.remote.map { "\(session.label) · \($0.hostname)" } ?? session.label)

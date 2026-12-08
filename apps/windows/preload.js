@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('zurafa', {
   paste: () => ipcRenderer.invoke('paste'),
   folder: () => ipcRenderer.invoke('folder'),
   open: (url) => ipcRenderer.send('open', url),
+  captainFolder: (name) => ipcRenderer.send('captain-folder', name),
   look: () => ipcRenderer.invoke('look'),
   chrome: (c) => ipcRenderer.send('chrome', c),
   branch: (dir) => ipcRenderer.invoke('branch', dir),
