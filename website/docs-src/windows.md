@@ -4,24 +4,24 @@ A first test build of Zurafa for Windows. It is **not code signed** and has not 
 
 ## Download and install
 
-1. Download [the installer for Intel and AMD PCs](https://github.com/devjasha/Zurafa/releases/download/v0.1.52-windows-preview.5/Zurafa-0.1.52-windows-x64-setup.exe), or [the one for ARM PCs](https://github.com/devjasha/Zurafa/releases/download/v0.1.52-windows-preview.5/Zurafa-0.1.52-windows-arm64-setup.exe).
+1. Download [the installer for Intel and AMD PCs](https://github.com/devjasha/Zurafa/releases/download/v0.1.53-windows-preview.6/Zurafa-0.1.53-windows-x64-setup.exe), or [the one for ARM PCs](https://github.com/devjasha/Zurafa/releases/download/v0.1.53-windows-preview.6/Zurafa-0.1.53-windows-arm64-setup.exe).
 2. Check the file, as described below.
 3. Run it. Windows will probably warn about an unknown publisher. If the checksum matches, choose **More info → Run anyway**.
 
-It installs for your user only. Zip files and release notes are on the [release page](https://github.com/devjasha/Zurafa/releases/tag/v0.1.52-windows-preview.5).
+It installs for your user only. Zip files and release notes are on the [release page](https://github.com/devjasha/Zurafa/releases/tag/v0.1.53-windows-preview.6).
 
 ## Verify the download
 
 In PowerShell, in the folder that holds the file:
 
 ```powershell
-Get-FileHash .\Zurafa-0.1.52-windows-x64-setup.exe
+Get-FileHash .\Zurafa-0.1.53-windows-x64-setup.exe
 ```
 
 The expected SHA-256 values are:
 
-- Intel and AMD: `04fa36b791bdfebbe0a4ff5d2c7a6ba58ba3a697caa0d200061624e91a1eefbe`
-- ARM: `3d13a1e9bf79bb97f78164a8e4e661a51a7a7aa9baf73d475ebdb05855e61dee`
+- Intel and AMD: `420ba606d4164af8f27f8a58b04dd6f892da53e33237118481325fd2cdf3b850`
+- ARM: `aca9e99734853de16f5565ed96b38048558d5682ddd0d21dd12a3ca99f77581a`
 
 ## What it includes
 
@@ -29,6 +29,7 @@ The expected SHA-256 values are:
 - Windows notifications when an agent finishes, fails or needs you while Zurafa is in the background. Clicking one opens that pane.
 - SSH hosts, agent chats, Hermes, and serving over Tailscale. These are untested on Windows so far.
 - Terminals that keep running when the window closes, and a layout that comes back after the server restarts.
+- Captains: agents that lead a crew toward a goal and ask you only what needs you (`Ctrl+Shift+U`).
 - The `zurafa` command line tool and zurafa-orch.
 
 Terminals start PowerShell 7 when it is installed, and Windows PowerShell otherwise.
@@ -40,6 +41,7 @@ Terminals start PowerShell 7 when it is installed, and Windows PowerShell otherw
 - `Ctrl+Shift+W`: close the pane
 - `Ctrl+Shift+Z`: zoom the pane
 - `Ctrl+Shift+H`: hide the pane
+- `Ctrl+Shift+U`: Captains
 - `Ctrl+Tab`: next tab
 - `Ctrl+Shift+C` and `Ctrl+Shift+V`: copy and paste
 - `Ctrl+,`: settings

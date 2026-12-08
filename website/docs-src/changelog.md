@@ -2,6 +2,15 @@
 
 What changed in each Zurafa release. On the Mac, Zurafa installs updates itself through Sparkle, so you get these without downloading again. Downloads for every version are on [GitHub releases](https://github.com/devjasha/Zurafa/releases).
 
+## 0.1.53
+
+**December 8, 2026**
+
+- **Captains.** A Captain is an agent that leads a crew of other agents toward a goal you give it. It keeps its rules and plan in its own folder, rereads them every turn, writes a digest of where things stand, and only interrupts you when it needs a decision, an approval or access. Its requests appear in the Captains panel (⇧⌘U) and as notifications, and you can answer them from the Mac or your iPhone. Captains can wake up on a schedule, such as weekdays at 9:00 or every 2 hours. Start one with New Captain (⌥⇧⌘U), from scratch or from the chat you're in.
+- **Pi's newest models in the picker.** The model menu reads Pi's list again after half a minute, so a new login or provider shows up without restarting Zurafa, and each model names its provider.
+- **Remote tabs by Tailscale address.** A host saved as its 100.x address now uses its ts.net name for the HTTPS certificate.
+- **One chat on every Zurafa.** The Mac, iPhone and Windows apps now share the same chat code, so fixes reach all three at once.
+
 ## 0.1.49 for Windows (preview 1)
 
 **December 1, 2026**
