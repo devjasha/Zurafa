@@ -324,26 +324,33 @@ struct CaptainsPanel: View {
                     .onTapGesture { captains.problem = nil }
             }
             if let c = shown {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
+                Form {
+                    Section {
                         header(c)
-                        if !c.openNeeds.isEmpty {
-                            GroupBox("Needs you") {
-                                VStack(spacing: 10) {
-                                    ForEach(c.openNeeds) { NeedCard(captain: c, need: $0) }
-                                }
-                            }
+                        if !c.message.isEmpty {
+                            Text(c.message).font(.callout).foregroundStyle(.secondary).lineLimit(4).textSelection(.enabled)
                         }
-                        GroupBox("Digest") {
-                            Markdown(c.digest.isEmpty ? "_Nothing yet._" : c.digest)
-                                .textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading).padding(4)
-                        }
-                        GroupBox("Crew") { CrewList(captain: c) }
-                        GroupBox("Wake-ups") { WakeList(captain: c) }
                     }
-                    .padding(12)
+                    if !c.openNeeds.isEmpty {
+                        Section("Needs you") { ForEach(c.openNeeds) { NeedCard(captain: c, need: $0) } }
+                    }
+                    Section("Digest") {
+                        Markdown(c.digest.isEmpty ? "_Nothing yet._" : c.digest)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    Section {
+                        CrewList(captain: c)
+                    } header: {
+                        Text(c.crew.isEmpty ? "Crew" : "Crew · \(c.crew.count)")
+                    } footer: {
+                        Text("The Zur starts crew agents itself as it works: ask it in a message. Add to Crew hands it an agent that is already open.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Section("Wake-ups") { WakeList(captain: c) }
                 }
+                .formStyle(.grouped)
+                .scrollContentBackground(.hidden)
                 Divider().opacity(0.35)
                 HStack(spacing: 6) {
                     TextField("Message \(c.name)…", text: $message).textFieldStyle(.roundedBorder).onSubmit { send(c) }
@@ -367,37 +374,36 @@ struct CaptainsPanel: View {
     }
 
     private func header(_ c: Captain) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Button { captains.choosePicture(for: c) } label: { captains.face(c, size: 40) }
+        HStack(spacing: 12) {
+            Button { captains.choosePicture(for: c) } label: { captains.face(c, size: 52) }
                 .buttonStyle(.plain).help("Change Picture…")
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
-                    Image(systemName: "circle.fill").font(.system(size: 8)).foregroundStyle(Color.captainStatus(c.status))
-                    Text(c.status == "closed" ? "Not running" : c.status.capitalized).font(.headline)
-                    Text("· \((c.agent as NSString).lastPathComponent)").foregroundStyle(.secondary)
-                    Spacer(minLength: 0)
-                    Button(c.pane == nil ? "Start" : "Open") { Task { await captains.open(c.name, on: c.host, in: ws) } }
-                    Menu {
-                        Button("Change Picture…") { captains.choosePicture(for: c) }
-                        if c.avatar != nil { Button("Remove Picture") { Task { await captains.run(["avatar", c.name, "--clear"], on: c.host) } } }
-                        // A remote Zur's folder is on its host.
-                        if c.host == nil {
-                            Divider()
-                            Button("Show Folder in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: c.dir)]) }
-                            Button("Edit Rules (AGENTS.md)") { NSWorkspace.shared.open(URL(fileURLWithPath: c.dir).appendingPathComponent("AGENTS.md")) }
-                            Button("Edit Crew Rules (CREW.md)") { NSWorkspace.shared.open(URL(fileURLWithPath: c.dir).appendingPathComponent("CREW.md")) }
-                            Button("Edit Plan (NOTES.md)") { NSWorkspace.shared.open(URL(fileURLWithPath: c.dir).appendingPathComponent("NOTES.md")) }
-                        }
-                        Divider()
-                        Button("Archive Zur…", role: .destructive) { confirmArchive = true }
-                    } label: { Image(systemName: "ellipsis.circle") }
-                    .menuStyle(.borderlessButton).fixedSize()
+            VStack(alignment: .leading, spacing: 3) {
+                Text(c.name).font(.title3.weight(.semibold)).lineLimit(1)
+                HStack(spacing: 5) {
+                    Image(systemName: "circle.fill").font(.system(size: 7)).foregroundStyle(Color.captainStatus(c.status))
+                    Text(c.status == "closed" ? "Not running" : c.status.capitalized)
+                    Text("· \((c.agent as NSString).lastPathComponent)")
                 }
-                if !c.message.isEmpty {
-                    Text(c.message).font(.callout).foregroundStyle(.secondary).lineLimit(3)
-                }
+                .font(.callout).foregroundStyle(.secondary)
                 Text(c.host.map { "\($0.name): \(c.cwd)" } ?? c.cwd).font(.caption).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
             }
+            Spacer(minLength: 0)
+            Button(c.pane == nil ? "Start" : "Open") { Task { await captains.open(c.name, on: c.host, in: ws) } }
+            Menu {
+                Button("Change Picture…") { captains.choosePicture(for: c) }
+                if c.avatar != nil { Button("Remove Picture") { Task { await captains.run(["avatar", c.name, "--clear"], on: c.host) } } }
+                // A remote Zur's folder is on its host.
+                if c.host == nil {
+                    Divider()
+                    Button("Show Folder in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: c.dir)]) }
+                    Button("Edit Rules (AGENTS.md)") { NSWorkspace.shared.open(URL(fileURLWithPath: c.dir).appendingPathComponent("AGENTS.md")) }
+                    Button("Edit Crew Rules (CREW.md)") { NSWorkspace.shared.open(URL(fileURLWithPath: c.dir).appendingPathComponent("CREW.md")) }
+                    Button("Edit Plan (NOTES.md)") { NSWorkspace.shared.open(URL(fileURLWithPath: c.dir).appendingPathComponent("NOTES.md")) }
+                }
+                Divider()
+                Button("Archive Zur…", role: .destructive) { confirmArchive = true }
+            } label: { Image(systemName: "ellipsis.circle") }
+            .menuStyle(.borderlessButton).fixedSize()
         }
     }
 
@@ -418,7 +424,7 @@ private struct NeedCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Label(need.kind.capitalized, systemImage: symbol).font(.caption.weight(.semibold))
+                Label(need.kind.capitalized, systemImage: symbol).font(.caption.weight(.semibold)).foregroundStyle(.red)
                 Spacer(minLength: 0)
                 Text("from \(need.label?.isEmpty == false ? need.label! : need.pane ?? captain.name)").font(.caption).foregroundStyle(.secondary)
             }
@@ -432,9 +438,9 @@ private struct NeedCard: View {
                 Button { dismiss() } label: { Image(systemName: "xmark") }.help("Dismiss without answering")
             }
             .disabled(sending)
+            .labelsHidden()
         }
-        .padding(8)
-        .background(Color.red.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+        .padding(.vertical, 2)
     }
 
     private var symbol: String {
@@ -470,17 +476,17 @@ private struct CrewList: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        Group {
             if captain.crew.isEmpty {
-                Text(captain.pane == nil ? "Start the Zur to see its crew." : "No crew yet: the Zur spawns agents as it works.")
-                    .font(.callout).foregroundStyle(.secondary)
+                Text(captain.pane == nil ? "Start the Zur to see its crew." : "No crew yet.")
+                    .foregroundStyle(.secondary)
             }
             ForEach(captain.crew) { m in
                 // A remote crew's panes are the host's, not this Mac's.
                 Button { if captain.host == nil { ws.jump(to: m.pane) } } label: {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Image(systemName: "circle.fill").font(.system(size: 7)).foregroundStyle(Color.captainStatus(m.status))
-                        VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 10) {
+                        ZurFace(photo: nil, name: m.label.isEmpty ? m.pane : m.label, size: 26, status: m.status)
+                        VStack(alignment: .leading, spacing: 2) {
                             Text(m.label.isEmpty ? m.pane : m.label).lineLimit(1)
                             if !m.message.isEmpty { Text(m.message).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
                         }
@@ -494,16 +500,15 @@ private struct CrewList: View {
                 }
             }
             if captain.pane != nil && captain.host == nil {
-                Menu("Add to Crew") {
+                Menu {
                     ForEach(candidates, id: \.pane) { c in
                         Button(c.label) { Task { await Captains.shared.run(["adopt", captain.name, c.pane]) } }
                     }
-                }
+                } label: { Label("Add to Crew", systemImage: "plus.circle") }
                 .menuStyle(.borderlessButton).fixedSize().disabled(candidates.isEmpty)
-                .padding(.top, 4)
+                .help(candidates.isEmpty ? "No other agent pane is open on this Mac" : "Hand the Zur an agent that is already open")
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading).padding(4)
     }
 }
 
@@ -514,7 +519,7 @@ private struct WakeList: View {
     @State private var text = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        Group {
             ForEach(Array((captain.wake ?? []).enumerated()), id: \.offset) { i, w in
                 HStack(alignment: .firstTextBaseline) {
                     Text(w.when).monospacedDigit().frame(width: 110, alignment: .leading)
@@ -530,8 +535,8 @@ private struct WakeList: View {
                 TextField("What to do", text: $text).textFieldStyle(.roundedBorder).onSubmit(add)
                 Button("Add", action: add).disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
             }
+            .labelsHidden()
         }
-        .frame(maxWidth: .infinity, alignment: .leading).padding(4)
     }
 
     private func add() {
