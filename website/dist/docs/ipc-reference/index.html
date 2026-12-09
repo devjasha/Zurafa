@@ -13,7 +13,7 @@
   <header class="site-header"><div class="shell nav-wrap">
     <a class="brand" href="/" aria-label="Zurafa home"><img src="/assets/zurafa-icon.png" alt=""><span>zurafa</span></a>
     <nav id="site-nav" aria-label="Main navigation"><a href="/#features">Product</a><a href="/docs/" aria-current="page">Docs</a><a href="https://github.com/devjasha/Zurafa" target="_blank" rel="noopener">GitHub</a></nav>
-    <a class="nav-download" href="/releases/Zurafa-0.1.53-macos-universal.dmg" download>Download <span class="btn-arrow"><svg viewBox="0 0 256 256" aria-hidden="true"><path d="M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z"/></svg></span></a>
+    <a class="nav-download" href="/releases/Zurafa-0.1.57-macos-universal.dmg" download>Download <span class="btn-arrow"><svg viewBox="0 0 256 256" aria-hidden="true"><path d="M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z"/></svg></span></a>
     <button class="nav-toggle" type="button" aria-label="Menu" aria-expanded="false" aria-controls="site-nav"><span></span></button>
   </div></header>
   <div class="docs-layout shell">
@@ -143,6 +143,7 @@
 <pre><code>{&quot;id&quot;:10,&quot;type&quot;:&quot;layout.tab&quot;,&quot;session&quot;:&quot;default&quot;,&quot;label&quot;:&quot;Shell&quot;,&quot;cols&quot;:80,&quot;rows&quot;:24}
 {&quot;id&quot;:11,&quot;type&quot;:&quot;layout.split&quot;,&quot;session&quot;:&quot;default&quot;,&quot;block&quot;:&quot;t1&quot;,&quot;axis&quot;:&quot;horizontal&quot;,&quot;cols&quot;:40,&quot;rows&quot;:24}</code></pre>
 <p>Both accept optional <code>cwd</code> and <code>command</code>, and reply with <code>spawned</code>. Tab label defaults to <code>Terminal</code>. Axes are <code>horizontal</code> or <code>vertical</code>; the old block is first and the new block second, initially at ratio 0.5. The new block becomes selected, its window becomes active, and splitting clears that window&#x27;s zoom.</p>
+<p>In a remote workspace, <code>layout.tab</code> also takes <code>attach</code>: a terminal id on that workspace&#x27;s host. The tab then shows that terminal (a Zur&#x27;s pane) instead of starting a shell there, and closing the tab leaves it running on the host.</p>
 <p>Ask clients to show a file in the preview beside a block. <code>path</code> must be absolute; the reply is <code>ok</code> and subscribers receive <code>terminal.preview_requested</code>:</p>
 <pre><code>{&quot;id&quot;:12,&quot;type&quot;:&quot;layout.preview&quot;,&quot;session&quot;:&quot;default&quot;,&quot;block&quot;:&quot;t1&quot;,&quot;path&quot;:&quot;/tmp/notes.md&quot;}</code></pre>
 <p>Set a status record on a block for a program that can&#x27;t write to the block&#x27;s terminal, such as hooks Codex runs in its own background server. <code>body</code> is an OSC 7501 report body, validated and applied as if the block&#x27;s program had printed it. The reply is <code>ok</code>, or an error for an unknown block or an invalid body:</p>

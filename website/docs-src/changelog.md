@@ -2,6 +2,18 @@
 
 What changed in each Zurafa release. On the Mac, Zurafa installs updates itself through Sparkle, so you get these without downloading again. Downloads for every version are on [GitHub releases](https://github.com/devjasha/Zurafa/releases).
 
+## 0.1.57
+
+**December 9, 2026**
+
+- **Captains are called Zurs now, and have a face.** Give a Zur a picture (New Zur, or click its picture in the panel); it shows in the sidebar, on its crew's cards and beside its turns in the chat. Zurs can run on a remote workspace's host too.
+- **A Zur's panel is its chat.** ⇧⌘U shows the Zur's own conversation with the full composer, and you answer its permission prompts right there, instead of a one-line field that opened another tab. What it needs from you sits on top, then its crew as cards with each agent's status and latest word: click one to see that agent beside the panel. Digest, wake-ups and rules are behind the info button.
+- **One Zur, one tab.** Messaging a running Zur sometimes started a second copy of it in a new tab, and its requests to you failed with "this pane has no Zur". Fixed.
+- **No tab switching.** A Zur starts in a tab behind the one you're in, and its chat shows in the panel.
+- **No hidden trust prompt.** Claude Code's "trust this folder" question is answered ahead of time for a Zur's folder and for its crew's worktrees of a repository you already trust, so an agent no longer waits on it in a tab nobody looks at.
+- **Security fixes** from the fourth audit: the server runs only the apps' own zurafa-orch commands for the iPhone and remote clients, gives up on a hung Tailscale lookup after 10 seconds, and a malformed Zur notification no longer crashes the app.
+- **Pixel faces.** A Zur without a picture wears a pixel avatar picked from its name, the same one on the Mac and the iPhone.
+
 ## 0.1.53
 
 **December 8, 2026**
