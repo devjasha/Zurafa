@@ -211,6 +211,27 @@ pub(crate) fn default_shell() -> String {
     choose_shell(login_shell().as_deref(), env::var("SHELL").ok().as_deref())
 }
 
+/// The folder of the tools this Zurafa ships (zurafa-orch, zurafa): the app's Resources beside
+/// this daemon's MacOS folder, or the daemon's own folder on a remote host.
+#[cfg(unix)]
+fn shipped_tools() -> Option<std::path::PathBuf> {
+    let dir = env::current_exe().ok()?.parent()?.to_path_buf();
+    [dir.join("../Resources"), dir].into_iter().find(|d| d.join("zurafa-orch").is_file())?.canonicalize().ok()
+}
+
+#[cfg(unix)]
+/// PATH with the shipped tools last, so agents in panes (a Zur's `need`, the hooks) find
+/// zurafa-orch even when nothing installed it, while a copy the user put on PATH still wins.
+fn with_shipped_tools(path: Option<std::ffi::OsString>, tools: Option<std::path::PathBuf>) -> Option<std::ffi::OsString> {
+    let tools = tools?;
+    let mut dirs: Vec<_> = path.as_deref().map(|p| env::split_paths(p).collect()).unwrap_or_default();
+    if dirs.contains(&tools) {
+        return None;
+    }
+    dirs.push(tools);
+    env::join_paths(dirs).ok()
+}
+
 /// `~` comes from the directory picker; a missing directory falls back to $HOME instead of failing the tab.
 fn start_dir(cwd: Option<String>, home: Option<String>) -> Option<String> {
     let cwd = cwd
@@ -489,6 +510,11 @@ impl Terminals {
         if let Ok(socket) = env::var("ZURAFA_SOCKET") {
             cmd.env("ZURAFA_SOCKET", socket);
         }
+        // shortcut: Unix only; Windows keeps its env as `Path`, and a second `PATH` beside it is a guess at which wins.
+        #[cfg(unix)]
+        if let Some(path) = with_shipped_tools(env::var_os("PATH"), shipped_tools()) {
+            cmd.env("PATH", path);
+        }
         // OSC 7577: Hermes signs its session reports with this.
         let token = crate::mcp::new_token()?;
         cmd.env("OSC7577_TOKEN", &token);
@@ -658,6 +684,15 @@ impl Terminals {
 #[cfg(all(test, unix))]
 mod shell_tests {
     use super::*;
+
+    #[test]
+    fn panes_find_the_shipped_tools_after_their_own() {
+        let tools = Some(std::path::PathBuf::from("/Applications/Zurafa.app/Contents/Resources"));
+        assert_eq!(with_shipped_tools(Some("/usr/bin:/bin".into()), tools.clone()), Some("/usr/bin:/bin:/Applications/Zurafa.app/Contents/Resources".into()));
+        assert_eq!(with_shipped_tools(None, tools.clone()), Some("/Applications/Zurafa.app/Contents/Resources".into()));
+        assert_eq!(with_shipped_tools(Some("/Applications/Zurafa.app/Contents/Resources:/bin".into()), tools), None, "already there");
+        assert_eq!(with_shipped_tools(Some("/bin".into()), None), None);
+    }
 
     #[test]
     fn account_shell_takes_precedence_over_gui_environment() {
