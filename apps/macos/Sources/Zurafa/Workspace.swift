@@ -433,9 +433,10 @@ enum EditorKind: String, Identifiable {
     }
     func toggleChatFocused() { if metas[tab.focus]?.hasChat == true { toggleChat(tab.focus) } }
     /// What the chat of `pane` asks of Zurafa.
-    func chatHost(_ pane: String) -> ChatHost {
+    /// `showTerminal`: what Show Terminal does when the chat is not in the pane itself (the Zurs panel).
+    func chatHost(_ pane: String, showTerminal: (() -> Void)? = nil) -> ChatHost {
         ChatHost(send: { self.sendChat(pane, $0) }, press: { self.press(pane, $0) }, answerPermission: { self.answerPermission(pane, approve: $0) },
-                 showTerminal: { self.toggleChat(pane) }, open: { _ = self.openPreview($0, from: pane) }) { s in
+                 showTerminal: showTerminal ?? { self.toggleChat(pane) }, open: { _ = self.openPreview($0, from: pane) }) { s in
             var args = ["set", pane]
             // The values come from what the agent reported, so only plain words go back as flags.
             for (flag, value) in [("--model", s.model), ("--effort", s.effort), ("--mode", s.mode)] {

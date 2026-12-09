@@ -367,6 +367,9 @@ enum Request {
         /// A remote workspace's tab that shows this pane of the host's (a Zur's) instead of a new shell.
         #[serde(default)]
         attach: Option<String>,
+        /// Open behind the tab in view.
+        #[serde(default)]
+        background: bool,
     },
     #[serde(rename = "layout.split")]
     Split {
@@ -755,7 +758,7 @@ async fn request(
                 if terms.dispatcher.sole_docked(session, block) {
                     let (t, session, block) = (terms.clone(), session.clone(), block.clone());
                     let (cols, rows) = terms.size(&block).unwrap_or((80, 24));
-                    let options = SpawnOptions { cols, rows, cwd: None, command: None, session, split: Some(block), axis: Axis::Horizontal, label: label(), raw: false, parent: None, attach: None };
+                    let options = SpawnOptions { cols, rows, cwd: None, command: None, session, split: Some(block), axis: Axis::Horizontal, label: label(), raw: false, parent: None, attach: None, background: false };
                     match tokio::task::spawn_blocking(move || t.spawn_at(options)).await {
                         Ok(Ok(_)) => {}
                         Ok(Err(e)) => return Some(error(id, e)),
@@ -780,6 +783,7 @@ async fn request(
             label,
             parent,
             attach,
+            background,
         } => {
             let t = terms.clone();
             spawn_reply(
@@ -797,6 +801,7 @@ async fn request(
                         raw: false,
                         parent,
                         attach,
+                        background,
                     })
                 })
                 .await,
@@ -829,6 +834,7 @@ async fn request(
                         raw: false,
                         parent,
                         attach: None,
+                        background: false,
                     })
                 })
                 .await,

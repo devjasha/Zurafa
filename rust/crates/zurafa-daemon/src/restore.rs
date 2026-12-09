@@ -169,6 +169,7 @@ fn open(terms: &Arc<Terminals>, s: &Session, old: &str, split: Option<String>, a
         raw: false,
         parent,
         attach: None,
+        background: false,
     })?;
     // Kept for the next restart, even when the agent's own hooks don't report it again.
     if let Some(r) = resume {

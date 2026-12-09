@@ -89,6 +89,8 @@ struct PhoneChat: View {
     let remote: RemoteHost?
     /// Reported to the screen, which ends the pane bar above the composer.
     @Binding var composerHeight: CGFloat
+    /// In a terminal screen, whose pane bar the composer reaches into; false on a Zur's screen.
+    var besideBar = true
     @StateObject private var feed = PhoneChatFeed()
     @ObservedObject private var models = PhoneModels.shared
     @ObservedObject private var zurs = PhoneCaptains.shared
@@ -102,10 +104,11 @@ struct PhoneChat: View {
     /// How many of the newest turns are laid out.
     @State private var shown = 30
 
-    init(pane: String, block: BlockSnapshot?, remote: RemoteHost?, composerHeight: Binding<CGFloat>) {
+    init(pane: String, block: BlockSnapshot?, remote: RemoteHost?, composerHeight: Binding<CGFloat>, besideBar: Bool = true) {
         self.pane = pane
         self.block = block
         self.remote = remote
+        self.besideBar = besideBar
         _composerHeight = composerHeight
         _draft = AppStorage(wrappedValue: "", PhoneChat.draftKey + pane)
     }
@@ -179,7 +182,7 @@ struct PhoneChat: View {
             }
             .padding(.horizontal, 12).padding(.bottom, 8)
             // Full width: into the pane bar's column, which ends above the composer.
-            .padding(TerminalScreen.barEdge, -TerminalScreen.barWidth)
+            .padding(TerminalScreen.barEdge, besideBar ? -TerminalScreen.barWidth : 0)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
         }
         .task { feed.start(pane) }

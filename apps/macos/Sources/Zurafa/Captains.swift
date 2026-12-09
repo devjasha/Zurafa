@@ -129,30 +129,31 @@ import UniformTypeIdentifiers
         }
     }
 
-    /// Shows the Zur's chat, starting it if closed; a remote one in a tab of its host's workspace here.
-    func open(_ name: String, on host: ZurHost?, in ws: Workspace) async {
+    /// The pane on this Mac that shows the Zur's chat: its own, or for a remote Zur the tab here attached to it.
+    func localPane(_ c: Captain, in ws: Workspace) -> String? {
+        guard let host = c.host else { return c.pane.flatMap { ws.metas[$0] == nil ? nil : $0 } }
+        guard c.pane != nil, let session = c.session else { return nil }
+        return ws.orderedSessions.filter { $0.remote?.id == host.id }.flatMap { $0.blocks.keys }.first { ws.meta($0).thread?.session == session }
+    }
+
+    /// Starts the Zur if closed, in a tab behind the one in view, so its chat shows in the panel; a
+    /// remote one also gets a tab of its host's workspace here, attached to it.
+    func start(_ name: String, on host: ZurHost?, in ws: Workspace) async {
         guard let host else {
-            guard let pane = await run(["start", name, "-s", ws.sessionID]), !pane.isEmpty else { return }
-            await ws.revealChat(pane)
+            await run(["start", name, "-s", ws.sessionID])
             return
         }
         guard let remote = await run(["start", name], on: host), !remote.isEmpty else { return }
-        let c = list.first { $0.name == name && $0.host == host }
-        if let session = c?.session,
-           let here = ws.orderedSessions.filter({ $0.remote?.id == host.id }).flatMap({ $0.blocks.keys }).first(where: { ws.meta($0).thread?.session == session }) {
-            await ws.revealChat(here)
-            return
-        }
+        guard let c = list.first(where: { $0.name == name && $0.host == host }), localPane(c, in: ws) == nil else { return }
         do {
-            let tab = try await DaemonClient.shared.request(["type": .string("layout.tab"), "session": .string(host.session), "label": .string(name),
-                                                              "cols": .number(80), "rows": .number(24), "attach": .string(remote)])
+            let tab = try await DaemonClient.shared.request(["type": .string("layout.tab"), "session": .string(host.session), "label": .string("zur: \(name)"),
+                                                              "cols": .number(80), "rows": .number(24), "attach": .string(remote), "background": .bool(true)])
             guard let pane = tab.terminal else { return }
             // Tells the tab which chat it shows, so its chat view and picture find the Zur at once.
-            if let c, let session = c.session {
+            if let session = c.session {
                 _ = try? await DaemonClient.shared.request(["type": .string("layout.resume"), "block": .string(pane),
                                                             "agent": .string((c.agent as NSString).lastPathComponent), "session": .string(session)])
             }
-            await ws.revealChat(pane)
         } catch { problem = error.localizedDescription }
     }
 
@@ -286,12 +287,13 @@ struct CaptainsSidebarSection: View {
     }
 }
 
-/// ⇧⌘U: a Zur beside the panes: what it needs from you, its digest, its crew and its wake-ups.
+/// ⇧⌘U: a Zur beside the panes: its chat, with what it needs from you and its crew above it.
 struct CaptainsPanel: View {
     @EnvironmentObject var ws: Workspace
     @ObservedObject private var captains = Captains.shared
-    @State private var message = ""
+    @State private var infoOpen = false
     @State private var confirmArchive = false
+    @State private var starting = false
 
     private var shown: Captain? {
         captains.list.first { $0.id == ws.captainShown } ?? captains.list.first
@@ -324,42 +326,22 @@ struct CaptainsPanel: View {
                     .onTapGesture { captains.problem = nil }
             }
             if let c = shown {
-                Form {
-                    Section {
-                        header(c)
-                        if !c.message.isEmpty {
-                            Text(c.message).font(.callout).foregroundStyle(.secondary).lineLimit(4).textSelection(.enabled)
-                        }
+                header(c)
+                if !c.openNeeds.isEmpty {
+                    ScrollView {
+                        VStack(spacing: 8) { ForEach(c.openNeeds) { NeedCard(captain: c, need: $0) } }
                     }
-                    if !c.openNeeds.isEmpty {
-                        Section("Needs you") { ForEach(c.openNeeds) { NeedCard(captain: c, need: $0) } }
-                    }
-                    Section("Digest") {
-                        Markdown(c.digest.isEmpty ? "_Nothing yet._" : c.digest)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    Section {
-                        CrewList(captain: c)
-                    } header: {
-                        Text(c.crew.isEmpty ? "Crew" : "Crew · \(c.crew.count)")
-                    } footer: {
-                        Text("The Zur starts crew agents itself as it works: ask it in a message. Add to Crew hands it an agent that is already open.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Section("Wake-ups") { WakeList(captain: c) }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(maxHeight: 260).fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 12).padding(.bottom, 10)
                 }
-                .formStyle(.grouped)
-                .scrollContentBackground(.hidden)
+                if c.pane != nil { CrewStrip(captain: c).padding(.bottom, 10) }
                 Divider().opacity(0.35)
-                HStack(spacing: 6) {
-                    TextField("Message \(c.name)…", text: $message).textFieldStyle(.roundedBorder).onSubmit { send(c) }
-                    Button("Send") { send(c) }.disabled(message.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
-                .padding(10)
-                .confirmationDialog("Archive Zur \(c.name)?", isPresented: $confirmArchive) {
-                    Button("Archive", role: .destructive) { Task { await captains.run(["remove", c.name], on: c.host) } }
-                } message: { Text("Its folder moves to captains/.archive. Its pane and crew keep running.") }
+                chat(c)
+                    .sheet(isPresented: $infoOpen) { ZurInfo(captain: c) }
+                    .confirmationDialog("Archive Zur \(c.name)?", isPresented: $confirmArchive) {
+                        Button("Archive", role: .destructive) { Task { await captains.run(["remove", c.name], on: c.host) } }
+                    } message: { Text("Its folder moves to captains/.archive. Its pane and crew keep running.") }
             } else {
                 VStack(spacing: 10) {
                     Text("A Zur is an agent that leads a crew of agents, keeps its plan in files, and only asks you what needs you.")
@@ -374,44 +356,55 @@ struct CaptainsPanel: View {
     }
 
     private func header(_ c: Captain) -> some View {
-        HStack(spacing: 12) {
-            Button { captains.choosePicture(for: c) } label: { captains.face(c, size: 52) }
+        HStack(spacing: 10) {
+            Button { captains.choosePicture(for: c) } label: { captains.face(c, size: 40, status: true) }
                 .buttonStyle(.plain).help("Change Picture…")
-            VStack(alignment: .leading, spacing: 3) {
-                Text(c.name).font(.title3.weight(.semibold)).lineLimit(1)
-                HStack(spacing: 5) {
-                    Image(systemName: "circle.fill").font(.system(size: 7)).foregroundStyle(Color.captainStatus(c.status))
-                    Text(c.status == "closed" ? "Not running" : c.status.capitalized)
-                    Text("· \((c.agent as NSString).lastPathComponent)")
-                }
-                .font(.callout).foregroundStyle(.secondary)
-                Text(c.host.map { "\($0.name): \(c.cwd)" } ?? c.cwd).font(.caption).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(c.name).font(.headline).lineLimit(1)
+                Text([c.status == "closed" ? "Not running" : c.status.capitalized, (c.agent as NSString).lastPathComponent,
+                      c.host.map { "\($0.name): \(c.cwd)" } ?? (c.cwd as NSString).abbreviatingWithTildeInPath].joined(separator: " · "))
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             }
             Spacer(minLength: 0)
-            Button(c.pane == nil ? "Start" : "Open") { Task { await captains.open(c.name, on: c.host, in: ws) } }
+            IconButton(symbol: "info.circle", help: "Digest, Wake-ups and Rules") { infoOpen = true }
             Menu {
+                if let pane = captains.localPane(c, in: ws) { Button("Show Terminal") { ws.jump(to: pane) } }
                 Button("Change Picture…") { captains.choosePicture(for: c) }
                 if c.avatar != nil { Button("Remove Picture") { Task { await captains.run(["avatar", c.name, "--clear"], on: c.host) } } }
-                // A remote Zur's folder is on its host.
-                if c.host == nil {
-                    Divider()
-                    Button("Show Folder in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: c.dir)]) }
-                    Button("Edit Rules (AGENTS.md)") { NSWorkspace.shared.open(URL(fileURLWithPath: c.dir).appendingPathComponent("AGENTS.md")) }
-                    Button("Edit Crew Rules (CREW.md)") { NSWorkspace.shared.open(URL(fileURLWithPath: c.dir).appendingPathComponent("CREW.md")) }
-                    Button("Edit Plan (NOTES.md)") { NSWorkspace.shared.open(URL(fileURLWithPath: c.dir).appendingPathComponent("NOTES.md")) }
-                }
                 Divider()
                 Button("Archive Zur…", role: .destructive) { confirmArchive = true }
             } label: { Image(systemName: "ellipsis.circle") }
-            .menuStyle(.borderlessButton).fixedSize()
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
         }
+        .padding(.horizontal, 12).padding(.vertical, 10)
     }
 
-    private func send(_ c: Captain) {
-        let text = message.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        message = ""
-        Task { await captains.run(["send", c.name, "--", text], on: c.host) }
+    /// The Zur's own chat, answered here: a terminal of its own sits in a tab behind, for when you want it.
+    @ViewBuilder private func chat(_ c: Captain) -> some View {
+        if let pane = captains.localPane(c, in: ws) {
+            let m = ws.meta(pane)
+            let feed = PaneFeed.of(PaneFeed.key(pane, m))
+            PaneChat(pane: pane, meta: m, host: c.host?.id, focused: false,
+                     chatHost: ws.chatHost(pane) { ws.jump(to: pane) }, feed: feed)
+                .onAppear { if c.host != nil { feed.start(remotePane: pane) } else { feed.start(pane: pane) } }
+                .id(PaneFeed.key(pane, m))
+        } else {
+            VStack(spacing: 12) {
+                captains.face(c, size: 56)
+                Text(c.pane == nil ? "\(c.name) is not running." : "Opening \(c.name)…").foregroundStyle(.secondary)
+                if c.pane == nil {
+                    Button(starting ? "Starting…" : "Start \(c.name)") {
+                        starting = true
+                        Task { await captains.start(c.name, on: c.host, in: ws); starting = false }
+                    }
+                    .buttonStyle(.borderedProminent).disabled(starting)
+                    Text("It picks up its plan and crew where it left off.").font(.caption).foregroundStyle(.tertiary)
+                }
+            }
+            .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
+            // A remote Zur that runs needs a tab here to show its chat.
+            .task(id: c.id) { if c.pane != nil && c.host != nil { await captains.start(c.name, on: c.host, in: ws) } }
+        }
     }
 }
 
@@ -424,7 +417,7 @@ private struct NeedCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Label(need.kind.capitalized, systemImage: symbol).font(.caption.weight(.semibold)).foregroundStyle(.red)
+                Label(need.kind.capitalized, systemImage: symbol).font(.caption.weight(.semibold)).foregroundStyle(.orange)
                 Spacer(minLength: 0)
                 Text("from \(need.label?.isEmpty == false ? need.label! : need.pane ?? captain.name)").font(.caption).foregroundStyle(.secondary)
             }
@@ -432,15 +425,16 @@ private struct NeedCard: View {
             HStack(spacing: 6) {
                 TextField("Answer", text: $answer, axis: .vertical).textFieldStyle(.roundedBorder).onSubmit(reply)
                 if need.kind == "approval" {
-                    Button("Approve") { answer = "Approved."; reply() }
+                    Button("Approve") { answer = "Approved."; reply() }.buttonStyle(.borderedProminent)
                 }
                 Button("Send", action: reply).disabled(answer.trimmingCharacters(in: .whitespaces).isEmpty)
-                Button { dismiss() } label: { Image(systemName: "xmark") }.help("Dismiss without answering")
+                Button { dismiss() } label: { Image(systemName: "xmark") }.buttonStyle(.borderless).help("Dismiss without answering")
             }
             .disabled(sending)
             .labelsHidden()
         }
-        .padding(.vertical, 2)
+        .padding(10)
+        .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     private var symbol: String {
@@ -462,8 +456,8 @@ private struct NeedCard: View {
     }
 }
 
-/// The Zur's crew: each agent's status and latest word; add agent panes, or let one go.
-private struct CrewList: View {
+/// The Zur's crew under it, a card each: status and latest word. A card opens the agent beside the panel.
+private struct CrewStrip: View {
     @EnvironmentObject var ws: Workspace
     let captain: Captain
 
@@ -476,38 +470,104 @@ private struct CrewList: View {
     }
 
     var body: some View {
-        Group {
-            if captain.crew.isEmpty {
-                Text(captain.pane == nil ? "Start the Zur to see its crew." : "No crew yet.")
-                    .foregroundStyle(.secondary)
-            }
-            ForEach(captain.crew) { m in
-                // A remote crew's panes are the host's, not this Mac's.
-                Button { if captain.host == nil { ws.jump(to: m.pane) } } label: {
-                    HStack(spacing: 10) {
-                        ZurFace(photo: nil, name: m.label.isEmpty ? m.pane : m.label, size: 26, status: m.status)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(m.label.isEmpty ? m.pane : m.label).lineLimit(1)
-                            if !m.message.isEmpty { Text(m.message).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
-                        }
-                        Spacer(minLength: 0)
+        VStack(alignment: .leading, spacing: 6) {
+            Text(captain.crew.isEmpty ? "Crew" : "Crew · \(captain.crew.count)")
+                .font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal, 12)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    if captain.crew.isEmpty {
+                        Text("No crew yet. \(captain.name) starts agents as it works; ask it in the chat.")
+                            .font(.caption).foregroundStyle(.secondary).frame(height: 52)
                     }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .contextMenu {
-                    Button("Release from Crew") { Task { await Captains.shared.run(["release", m.pane], on: captain.host) } }
-                }
-            }
-            if captain.pane != nil && captain.host == nil {
-                Menu {
-                    ForEach(candidates, id: \.pane) { c in
-                        Button(c.label) { Task { await Captains.shared.run(["adopt", captain.name, c.pane]) } }
+                    ForEach(captain.crew) { m in card(m) }
+                    if captain.host == nil {
+                        Menu {
+                            ForEach(candidates, id: \.pane) { c in
+                                Button(c.label) { Task { await Captains.shared.run(["adopt", captain.name, c.pane]) } }
+                            }
+                        } label: { Image(systemName: "plus").frame(width: 36, height: 52) }
+                        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                        .disabled(candidates.isEmpty)
+                        .help(candidates.isEmpty ? "No other agent pane is open on this Mac" : "Add an agent that is already open to the crew")
                     }
-                } label: { Label("Add to Crew", systemImage: "plus.circle") }
-                .menuStyle(.borderlessButton).fixedSize().disabled(candidates.isEmpty)
-                .help(candidates.isEmpty ? "No other agent pane is open on this Mac" : "Hand the Zur an agent that is already open")
+                }
+                .padding(.horizontal, 12)
             }
+        }
+    }
+
+    private func card(_ m: CaptainCrew) -> some View {
+        let name = m.label.isEmpty ? m.pane : m.label
+        return Button { show(m.pane) } label: {
+            HStack(alignment: .top, spacing: 8) {
+                ZurFace(photo: nil, name: name, size: 24, status: m.status)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                    Text(inlineMarkdown(m.message.isEmpty ? m.status.capitalized : m.message)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(8).frame(width: 190, height: 52, alignment: .topLeading)
+            .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(captain.host != nil) // a remote crew's panes are the host's
+        .help(m.message.isEmpty ? name : m.message)
+        .contextMenu {
+            if captain.host == nil { Button("Go to Its Tab") { ws.jump(to: m.pane) } }
+            Button("Release from Crew") { Task { await Captains.shared.run(["release", m.pane], on: captain.host) } }
+        }
+    }
+
+    /// Beside the panel when the pane is in this workspace, else in its own tab.
+    private func show(_ pane: String) {
+        if ws.tabs.contains(where: { $0.panes.contains(pane) }) && !ws.tab.panes.contains(pane) { ws.openPeek(pane) } else { ws.jump(to: pane) }
+    }
+}
+
+/// An agent's latest word as it wrote it, with its **bold** and `code` drawn rather than shown.
+func inlineMarkdown(_ text: String) -> AttributedString {
+    (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
+}
+
+/// What the Zur keeps besides its chat: its digest, wake-ups and rule files.
+private struct ZurInfo: View {
+    @Environment(\.dismiss) private var dismiss
+    let captain: Captain
+
+    var body: some View {
+        Form {
+            Section("Digest") {
+                Markdown(captain.digest.isEmpty ? "_Nothing yet._" : captain.digest)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Section {
+                WakeList(captain: captain)
+            } header: {
+                Text("Wake-ups")
+            } footer: {
+                Text("\(captain.name) is started, if it isn't running, and told this at these times.").font(.caption).foregroundStyle(.secondary)
+            }
+            // A remote Zur's folder is on its host.
+            if captain.host == nil {
+                Section("Files") {
+                    file("Rules", "AGENTS.md")
+                    file("Crew Rules", "CREW.md")
+                    file("Plan", "NOTES.md")
+                    Button("Show Folder in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: captain.dir)]) }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 520, height: 560)
+        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+    }
+
+    private func file(_ title: String, _ name: String) -> some View {
+        LabeledContent(title) {
+            Button("Edit \(name)") { NSWorkspace.shared.open(URL(fileURLWithPath: captain.dir).appendingPathComponent(name)) }
         }
     }
 }
@@ -675,7 +735,7 @@ struct NewCaptain: View {
             if let picture { await captains.run(["avatar", name, picture], on: host) }
             ws.openCaptain(host.map { "\(name)@\($0.id)" } ?? name)
             dismiss()
-            await captains.open(name, on: host, in: ws)
+            await captains.start(name, on: host, in: ws)
         }
     }
 }

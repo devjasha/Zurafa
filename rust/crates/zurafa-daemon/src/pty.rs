@@ -132,6 +132,8 @@ pub struct SpawnOptions {
     pub parent: Option<String>,
     /// In a remote workspace: show this pane of the host's (a Zur's) instead of starting a shell there.
     pub attach: Option<String>,
+    /// A new tab opens behind the one in view, as a spawned agent's does (a Zur started from its panel).
+    pub background: bool,
 }
 
 pub struct Terminals {
@@ -393,6 +395,7 @@ impl Terminals {
             raw,
             parent: None,
             attach: None,
+            background: false,
         })
     }
 
@@ -409,6 +412,7 @@ impl Terminals {
             raw,
             parent,
             attach,
+            background,
         } = options;
         let session = session.as_str();
         let split = split.as_deref();
@@ -493,7 +497,7 @@ impl Terminals {
         let shell_pid = child.process_id();
         drop(pair.slave); // otherwise the reader never sees EOF
         self.dispatcher
-            .add_block(session, &id, split, axis, label, parent)?;
+            .add_block(session, &id, split, axis, label, parent, background)?;
         let (input, input_rx) = mpsc::sync_channel::<Vec<u8>>(64);
         #[cfg(windows)]
         let _ = input.try_send(b"\x1b[1;1R".to_vec()); // answers win::CursorQuery

@@ -234,6 +234,7 @@ function part(node, what, make) {
 function draw() {
   if (!snap) { part($('bar'), [link.up, link.error, notice], () => [el('span', 'grow'), ...status()]); return; }
   if (!snap.sessions[space]) space = ordered()[0]?.session_id;
+  if (captains.open) drawZurChat(); // the Zur's chat follows its pane's status, as a pane's chat does
   const s = session(), w = tab();
   if (!s) return;
   for (const id of [...panes.keys()]) if (!home(id)) panes.get(id).close();

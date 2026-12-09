@@ -531,6 +531,7 @@ impl Dispatcher {
         axis: Axis,
         label: String,
         parent: Option<String>,
+        background: bool,
     ) -> Result<(), String> {
         let mut i = self.inner.lock().unwrap();
         let s = i.snapshot.sessions.get(session).ok_or("unknown session")?;
@@ -550,7 +551,7 @@ impl Dispatcher {
         // An unknown parent just means the pane stands on its own.
         let parent = parent.filter(|p| i.snapshot.sessions.values().any(|s| s.blocks.contains_key(p)));
         // A spawned agent's tab opens behind the one you are in; the app shows it beside its parent.
-        let background = parent.is_some() && split.is_none() && s.active_window.is_some();
+        let background = (background || parent.is_some()) && split.is_none() && s.active_window.is_some();
         i.next_window += 1;
         let next = format!("w{}", i.next_window);
         let s = i.snapshot.sessions.get_mut(session).unwrap();
@@ -996,7 +997,7 @@ impl Dispatcher {
 mod tests {
     use super::*;
     fn add(d: &Dispatcher, id: &str, target: Option<&str>) {
-        d.add_block("default", id, target, Axis::Horizontal, "Shell".into(), None)
+        d.add_block("default", id, target, Axis::Horizontal, "Shell".into(), None, false)
             .unwrap();
     }
     #[test]
@@ -1049,7 +1050,7 @@ mod tests {
         assert_eq!(tab().floating[0].frame, [0.5, 0.0, 0.5, 0.1]);
         assert!(float("c", Some([f64::NAN, 0.0, 0.5, 0.5])).is_err());
         d.command(Command::Focus { session: "default".into(), block: "c".into() }).unwrap();
-        assert!(d.add_block("default", "x", Some("c"), Axis::Horizontal, "Shell".into(), None).is_err(), "a floating pane is not split");
+        assert!(d.add_block("default", "x", Some("c"), Axis::Horizontal, "Shell".into(), None, false).is_err(), "a floating pane is not split");
 
         hide("c").unwrap();
         let s = &d.snapshot().sessions["default"];
@@ -1102,12 +1103,15 @@ mod tests {
     fn spawned_panes_remember_a_parent_that_exists() {
         let d = Dispatcher::new(32);
         add(&d, "a", None);
-        d.add_block("default", "b", None, Axis::Horizontal, "Agent".into(), Some("a".into())).unwrap();
+        d.add_block("default", "b", None, Axis::Horizontal, "Agent".into(), Some("a".into()), false).unwrap();
         let s = &d.snapshot().sessions["default"];
         assert_eq!(s.active_window, Some(s.windows[0].window_id.clone()), "a spawned tab opens in the background");
-        d.add_block("default", "c", None, Axis::Horizontal, "Agent".into(), Some("gone".into())).unwrap();
+        d.add_block("default", "c", None, Axis::Horizontal, "Agent".into(), Some("gone".into()), false).unwrap();
         let s = &d.snapshot().sessions["default"];
         assert_eq!(s.active_window, Some(s.windows[2].window_id.clone()));
+        d.add_block("default", "z", None, Axis::Horizontal, "zur: web".into(), None, true).unwrap();
+        let s = &d.snapshot().sessions["default"];
+        assert_eq!(s.active_window, Some(s.windows[2].window_id.clone()), "asked for the background, without a parent");
         let blocks = &d.snapshot().sessions["default"].blocks;
         assert_eq!(blocks["b"].parent.as_deref(), Some("a"));
         assert_eq!(blocks["c"].parent, None);
@@ -1131,9 +1135,9 @@ mod tests {
         let d = Dispatcher::new(32);
         add(&d, "a", None);
         add(&d, "b", Some("a"));
-        d.add_block("default", "c", Some("b"), Axis::Vertical, "Shell".into(), None)
+        d.add_block("default", "c", Some("b"), Axis::Vertical, "Shell".into(), None, false)
             .unwrap();
-        d.add_block("default", "d", Some("c"), Axis::Vertical, "Shell".into(), None)
+        d.add_block("default", "d", Some("c"), Axis::Vertical, "Shell".into(), None, false)
             .unwrap();
         let layout = d.snapshot().sessions["default"].windows[0].layout.clone();
         let Layout::Split { ratio, second, .. } = layout else {

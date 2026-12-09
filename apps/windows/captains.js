@@ -1,8 +1,10 @@
 // Zurs (they were called Captains): long-lived agents that lead a crew of agent panes, as the Mac's Captains.swift.
 // zurafa-orch's `captain` commands keep them (run by the daemon through `ui.orch`, on a remote workspace's host
 // when given its session); this file is the whole Windows side.
-const captains = { list: [], byHost: {}, open: false, shown: null, problem: '', seen: null, readHosts: new Set(), tick: 0, top: el('div'), room: el('div', 'room scroll') };
-const captainsPanel = add(el('aside'), captains.top, captains.room);
+const captains = { list: [], byHost: {}, open: false, shown: null, problem: '', seen: null, readHosts: new Set(), tick: 0, info: false, chat: null,
+  top: el('div'), head: el('div', 'zurhead'), room: el('div', 'room scroll'), chatRoom: el('div', 'chatroom'), idle: el('div') };
+captains.chatRoom.append(captains.idle);
+const captainsPanel = add(el('aside'), captains.top, captains.head, captains.room, captains.chatRoom);
 captainsPanel.id = 'captains';
 captainsPanel.hidden = true;
 $('body').append(captainsPanel);
@@ -66,22 +68,28 @@ async function captain(args, host) {
   }
 }
 
-/** Shows the Zur's pane, starting it if closed; a remote one in a tab of its host's workspace here. */
-async function openZur(name, host) {
-  const here = ordered().find((s) => s.session_id === space && !s.remote) || ordered().find((s) => !s.remote);
-  const pane = await captain(['start', name, ...(!host && here ? ['--session', here.session_id] : [])], host);
-  if (!pane) return;
-  let shown = pane;
-  if (host) {
-    const c = captains.list.find((x) => x.name === name && x.host?.id === host.id);
-    const known = c?.session && ordered().filter((s) => s.remote?.id === host.id).flatMap((s) => Object.keys(s.blocks)).find((id) => s_resume(id) === c.session);
-    shown = known || (await request({ type: 'layout.tab', session: host.session, label: name, cols: 80, rows: 24, attach: pane })).terminal;
-  }
-  const x = shown && home(shown);
-  if (x) reveal(x, shown);
+/** The pane here that shows the Zur's chat: its own, or for a remote Zur this app's tab attached to it. */
+function zurPane(c) {
+  if (!c.pane) return null;
+  if (!c.host) return home(c.pane) ? c.pane : null;
+  return c.session && ordered().filter((s) => s.remote?.id === c.host.id).flatMap((s) => Object.keys(s.blocks)).find((id) => s_resume(id) === c.session) || null;
 }
 /** The chat session a pane's agent reported. */
 const s_resume = (id) => ordered().map((s) => s.blocks[id]).find(Boolean)?.resume?.session;
+
+/** Starts the Zur if closed, in a tab behind the one in view, so its chat shows in the panel; a remote
+ * one also gets a tab of its host's workspace here, attached to it. */
+async function startZur(name, host) {
+  const here = ordered().find((s) => s.session_id === space && !s.remote) || ordered().find((s) => !s.remote);
+  const pane = await captain(['start', name, ...(!host && here ? ['--session', here.session_id] : [])], host);
+  if (!pane || !host) return;
+  const c = captains.list.find((x) => x.name === name && x.host?.id === host.id);
+  if (!c || zurPane(c)) return;
+  try {
+    await request({ type: 'layout.tab', session: host.session, label: `zur: ${name}`, cols: 80, rows: 24, attach: pane, background: true });
+  } catch (e) { captains.problem = e.message; drawCaptains(); }
+}
+const showPane = (id) => { const x = home(id); if (x) reveal(x, id); };
 
 /** Ctrl+Shift+U: the Zurs beside the panes. With `id`, opens that one. */
 function toggleCaptains(id) {
@@ -124,20 +132,49 @@ function drawCaptains() {
     pick.setAttribute('aria-label', 'Zur');
     for (const x of captains.list) { const o = el('option', '', x.host ? `${x.name} · ${x.host.name}` : x.name); o.value = zurId(x); pick.append(o); }
     if (c) pick.value = zurId(c);
-    pick.onchange = () => { captains.shown = pick.value; drawCaptains(); };
+    pick.onchange = () => { captains.shown = pick.value; captains.info = false; drawCaptains(); };
     const problem = captains.problem && add(el('div', 'problem'), icon('warn', 13), el('span', '', captains.problem));
     return [add(el('div', 'head'), icon('agents', 14), captains.list.length ? pick : el('b', '', 'Zurs'), el('span', 'grow'),
       tool('plus', 'New Zur', newCaptain), tool('x', 'Close Zurs (Ctrl+Shift+U)', () => toggleCaptains())), problem];
   });
-  part(captains.room, [c], () => {
-    if (!c) {
-      const b = el('button', 'btn primary', 'New Zur…');
-      b.onclick = newCaptain;
-      return [add(el('div', 'none'), el('p', '', 'A Zur is an agent that leads a crew of agents, keeps its plan in files, and only asks you what needs you.'), b)];
-    }
+  // Above the chat: who the Zur is, what it needs from you, and its crew.
+  part(captains.head, [c, captains.info], () => {
+    if (!c) return [];
     const run = (args) => captain(args, c.host);
-    const open = el('button', 'btn', c.pane ? 'Open' : 'Start');
-    open.onclick = () => openZur(c.name, c.host);
+    const status = [c.status === 'closed' ? 'Not running' : c.status, c.agent.split(/[\\/]/).pop(), c.host ? `${c.host.name}: ${c.cwd}` : c.cwd].join(' · ');
+    const info = tool('gear', captains.info ? 'Back to the chat' : 'Digest, wake-ups and settings', () => { captains.info = !captains.info; drawCaptains(); });
+    if (captains.info) info.classList.add('on');
+    const who = add(el('div', 'row zur'), zurFace(c, 36), captainDot(c.status), add(el('div', 'grow'), el('b', '', c.name), el('div', 'soft small ell', status)), info);
+    const needs = (c.needs || []).map((n) => needCard(c, n));
+    const cards = c.crew.map((m) => {
+      const card = add(el('div', 'card'), add(el('div', 'row'), captainDot(m.status), el('b', 'ell', m.label || m.pane)), el('div', 'soft small clamp', (m.message || m.status).replace(/[*`]/g, '')),
+        tool('x', 'Release from Crew', () => run(['release', m.pane]), 10));
+      card.title = m.message || m.label || m.pane;
+      // A remote crew's panes are the host's, not this app's.
+      if (!c.host) pressable(card, 'button', m.label || m.pane, () => showPane(m.pane));
+      return card;
+    });
+    const candidates = c.host ? [] : ordered().filter((x) => !x.remote).flatMap((x) => Object.keys(x.blocks)).filter((id) => metaOf(id).hasChat && id !== c.pane && !c.crew.some((m) => m.pane === id));
+    const join = candidates.length && el('select', 'join');
+    if (join) {
+      join.setAttribute('aria-label', 'Add to Crew');
+      add(join, el('option', '', '+'), ...candidates.map((id) => { const o = el('option', '', metaOf(id).title); o.value = id; return o; }));
+      join.title = 'Add an agent that is already open to the crew';
+      join.onchange = () => join.value && run(['adopt', c.name, join.value]);
+    }
+    const crew = c.pane && add(el('div', 'crewsec'), el('h3', '', c.crew.length ? `Crew · ${c.crew.length}` : 'Crew'),
+      add(el('div', 'strip'), ...(cards.length ? cards : [el('span', 'soft small', `No crew yet. ${c.name} starts agents as it works; ask it in the chat.`)]), join));
+    return [who, needs.length && add(el('div', 'needs'), ...needs), crew];
+  });
+  const room = captains.info && c;
+  captains.room.hidden = !room;
+  captains.chatRoom.hidden = !!room;
+  part(captains.room, [room && c], () => {
+    if (!room) return [];
+    const run = (args) => captain(args, c.host);
+    const pane = zurPane(c);
+    const show = pane && el('button', 'btn', 'Show Terminal');
+    if (show) show.onclick = () => showPane(pane);
     const picture = el('button', 'btn', c.avatar ? 'Picture…' : 'Add Picture…');
     picture.onclick = async () => { const p = await pickZurPicture(); if (p) run(['avatar', c.name, p]); };
     // A remote Zur's folder is on its host.
@@ -145,37 +182,51 @@ function drawCaptains() {
     if (folder) folder.onclick = () => zurafa.captainFolder(c.name);
     const archive = el('button', 'btn', 'Archive…');
     archive.onclick = () => ask(`Archive Zur ${c.name}?`, [{ note: 'Its folder moves to captains/.archive. Its pane and crew keep running.' }], async () => { if (await run(['remove', c.name]) === null) throw new Error(captains.problem); }, 'Archive');
-    const head = add(el('div', 'sec'), add(el('div', 'row wrap'), zurFace(c, 36), captainDot(c.status), el('b', '', c.status === 'closed' ? 'Not running' : c.status), el('span', 'soft', `· ${c.agent.split(/[\\/]/).pop()}`), el('span', 'grow'), open, picture, folder, archive),
-      c.message && el('p', 'soft', c.message), el('p', 'soft small', c.host ? `${c.host.name}: ${c.cwd}` : c.cwd));
-    const needs = (c.needs || []).map((n) => needCard(c, n));
     const digest = add(el('div', 'digest'), ZurafaChat.markdown(c.digest || 'Nothing yet.'));
-    const crew = c.crew.map((m) => {
-      const r = add(el('div', 'row crew'), captainDot(m.status), add(el('div', 'grow'), el('div', '', m.label || m.pane), m.message && el('div', 'soft small', m.message)),
-        tool('x', 'Release from Crew', () => run(['release', m.pane]), 10));
-      // A remote crew's panes are the host's, not this app's.
-      if (!c.host) pressable(r, 'button', m.label || m.pane, () => { const x = home(m.pane); if (x) reveal(x, m.pane); });
-      return r;
-    });
-    const candidates = c.host ? [] : ordered().filter((x) => !x.remote).flatMap((x) => Object.keys(x.blocks)).filter((id) => metaOf(id).hasChat && id !== c.pane && !c.crew.some((m) => m.pane === id));
-    const join = el('select');
-    join.setAttribute('aria-label', 'Add to Crew');
-    add(join, el('option', '', 'Add to Crew…'), ...candidates.map((id) => { const o = el('option', '', metaOf(id).title); o.value = id; return o; }));
-    join.onchange = () => join.value && run(['adopt', c.name, join.value]);
     const wakes = (c.wake || []).map((w, i) => add(el('div', 'row'), el('code', '', w.when), el('span', 'grow', w.text), tool('x', 'Remove', () => run(['wake', c.name, 'remove', String(i + 1)]), 10)));
     const when = el('input'), what = el('input'), addWake = el('button', 'btn', 'Add');
     Object.assign(when, { value: 'weekdays 09:00', title: 'weekdays 09:00, daily 18:00, mon,thu 14:00, every 2h' });
     what.placeholder = 'What to do';
     addWake.onclick = async () => { if (what.value.trim() && await run(['wake', c.name, 'add', when.value, '--', what.value.trim()]) !== null) what.value = ''; };
-    const msg = el('input'), send = el('button', 'btn primary', 'Send');
-    msg.placeholder = `Message ${c.name}…`;
-    send.onclick = () => { const t = msg.value.trim(); if (t) { msg.value = ''; run(['send', c.name, '--', t]); } };
-    msg.onkeydown = (e) => { if (e.key === 'Enter') send.onclick(); };
-    return [head, needs.length && add(el('div', 'sec'), el('h3', '', 'Needs you'), ...needs),
-      add(el('div', 'sec'), el('h3', '', 'Digest'), digest),
-      add(el('div', 'sec'), el('h3', '', 'Crew'), ...(crew.length ? crew : [el('p', 'soft', c.pane ? 'No crew yet.' : 'Start the Zur to see its crew.')]), c.pane && candidates.length && join),
-      add(el('div', 'sec'), el('h3', '', 'Wake-ups'), ...wakes, add(el('div', 'row'), when, what, addWake)),
-      add(el('div', 'sec row'), msg, send)];
+    return [add(el('div', 'sec'), el('h3', '', 'Digest'), digest),
+      add(el('div', 'sec'), el('h3', '', 'Wake-ups'), ...wakes, add(el('div', 'row'), when, what, addWake), el('p', 'soft small', `${c.name} is started, if it isn't running, and told this at these times.`)),
+      add(el('div', 'sec row wrap'), show, picture, folder, archive)];
   });
+  if (!c && !captains.info) {
+    part(captains.idle, ['none'], () => {
+      const b = el('button', 'btn primary', 'New Zur…');
+      b.onclick = newCaptain;
+      return [add(el('div', 'none'), el('p', '', 'A Zur is an agent that leads a crew of agents, keeps its plan in files, and only asks you what needs you.'), b)];
+    });
+  }
+  drawZurChat();
+}
+
+/** The Zur's own chat, answered in the panel: its terminal sits in a tab behind, for when you want it. */
+function drawZurChat() {
+  const c = captains.open && !captains.info && shownCaptain();
+  const pane = c && zurPane(c), m = pane && metaOf(pane);
+  const key = pane && `${pane} ${m.thread?.session || m.program}`;
+  if (captains.chat && captains.chat.k !== key) { captains.chat.close(); captains.chat = null; }
+  if (key && !captains.chat) {
+    captains.chat = new ZurafaChat.Chat({ ...chatHost(pane), showTerminal: () => showPane(pane) }, m.thread?.session || m.program);
+    captains.chat.k = key;
+    captains.chatRoom.append(captains.chat.box);
+  }
+  captains.idle.hidden = !!captains.chat;
+  captains.chat?.update();
+  if (!c || captains.chat) return;
+  part(captains.idle, [zurId(c), !!c.pane, captains.starting], () => {
+    const start = !c.pane && el('button', 'btn primary', captains.starting ? 'Starting…' : `Start ${c.name}`);
+    if (start) {
+      start.disabled = !!captains.starting;
+      start.onclick = async () => { captains.starting = true; drawCaptains(); await startZur(c.name, c.host); captains.starting = false; drawCaptains(); };
+    }
+    return [add(el('div', 'none'), zurFace(c, 56), el('p', '', c.pane ? `Opening ${c.name}…` : `${c.name} is not running.`), start,
+      start && el('p', 'soft small', 'It picks up its plan and crew where it left off.'))];
+  });
+  // A remote Zur that runs needs a tab here to show its chat.
+  if (c.pane && c.host && captains.attaching !== zurId(c)) { captains.attaching = zurId(c); startZur(c.name, c.host); }
 }
 
 /** A request to you: answer it (typed to the agent that asked) or dismiss it. */
@@ -228,7 +279,7 @@ function newCaptain() {
     captains.tick = 0;
     await refreshCaptains();
     toggleCaptains(host ? `${name}@${host.id}` : name);
-    await openZur(name, host);
+    await startZur(name, host);
   }, 'Create', [pic, choose]);
   $('dialog').classList.add('wide'); // its four buttons don't fit the narrow dialog
   // The folder field holds a path on the chosen machine: a remote host's starts empty.
