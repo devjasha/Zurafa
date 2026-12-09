@@ -129,21 +129,25 @@ private func statusColor(_ status: String) -> Color {
     }
 }
 
-/// A Zur's picture, round, or its initial when it has none.
+/// A Zur's picture, round, or else its pixel avatar (bobbing while it works); the initial for a name with no Zur yet.
 private struct PhoneZurFace: View {
     let photo: UIImage?
     let name: String
     var size: CGFloat = 36
+    var working = false
+    private var pixel: (avatar: String, color: String) { Captain.pixel(name) }
     var body: some View {
         Group {
             if let photo {
-                Image(uiImage: photo).resizable().scaledToFill()
+                Image(uiImage: photo).resizable().scaledToFill().clipShape(Circle())
+            } else if name != "?" {
+                WorkingAvatar(avatar: pixel.avatar, color: pixel.color, working: working)
             } else {
-                Text(name.prefix(1).uppercased()).font(.system(size: size * 0.45, weight: .semibold)).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity).background(.quaternary)
+                Text("?").font(.system(size: size * 0.45, weight: .semibold)).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity).background(.quaternary).clipShape(Circle())
             }
         }
-        .frame(width: size, height: size).clipShape(Circle())
+        .frame(width: size, height: size)
         .accessibilityHidden(true)
     }
 }
@@ -195,65 +199,89 @@ struct CaptainsButton: View {
     }
 }
 
-/// The Zurs sheet: each Zur, by the machine it runs on, and a new one.
+/// The Zurs sheet, opened from the sessions screen's row and from a Zur's notification.
 struct CaptainsScreen: View {
-    @ObservedObject private var captains = PhoneCaptains.shared
     @Environment(\.dismiss) private var dismiss
-    @State private var creating = false
 
     var body: some View {
         NavigationStack {
-            List {
-                if captains.list.isEmpty {
-                    Text("A Zur is an agent on your Mac, or on one of its remote hosts, that leads a crew of agents, keeps its plan in files, and only asks you what needs you.")
-                        .foregroundStyle(.secondary)
-                }
-                let groups = [(nil as ZurHost?, "Mac")] + captains.hosts.map { ($0 as ZurHost?, $0.name) }
-                ForEach(groups, id: \.1) { host, title in
-                    let zurs = captains.list.filter { $0.host == host }
-                    if !zurs.isEmpty {
-                        Section(groups.count > 1 ? title : "") {
-                            ForEach(zurs) { row($0) }
-                        }
-                    }
-                }
-            }
-            .navigationTitle("Zurs")
-            .navigationBarTitleDisplayMode(.inline)
-            .navigationDestination(for: String.self) { CaptainDetail(id: $0) }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
-                ToolbarItem(placement: .primaryAction) { Button("New Zur", systemImage: "plus") { creating = true } }
-            }
-            .sheet(isPresented: $creating) { NewCaptainScreen() }
-            .refreshable { await captains.refresh() }
+            ZursList { $0.id }
+                .navigationTitle("Zurs")
+                .navigationBarTitleDisplayMode(.inline)
+                .navigationDestination(for: String.self) { CaptainDetail(id: $0) }
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
         }
         .modifier(MacLook())
-        .task { await captains.poll() }
     }
+}
 
-    private func row(_ c: Captain) -> some View {
-        NavigationLink(value: c.id) {
-            HStack(spacing: 12) {
-                PhoneZurFace(photo: captains.photos[c.id], name: c.name)
-                    .overlay(alignment: .bottomTrailing) { Circle().fill(statusColor(c.status)).frame(width: 11, height: 11) }
-                VStack(alignment: .leading) {
-                    Text(c.name)
-                    Text(c.status == "closed" ? "Not running" : "\(c.status.capitalized) · \(c.crew.count) in crew")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                if !c.openNeeds.isEmpty {
-                    Text("\(c.openNeeds.count)").font(.caption.bold()).foregroundStyle(.white)
-                        .padding(.horizontal, 7).padding(.vertical, 2).background(.red, in: Capsule())
-                }
+/// Every Zur as a conversation: its face, name and latest word, a dot while it waits on you. `link` is the
+/// navigation value that opens one, for whichever stack the list is in.
+struct ZursList: View {
+    let link: (Captain) -> String
+    @ObservedObject private var captains = PhoneCaptains.shared
+    @State private var query = ""
+    @State private var creating = false
+
+    var body: some View {
+        let shown = captains.list.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) || $0.message.localizedCaseInsensitiveContains(query) }
+        List {
+            if captains.list.isEmpty {
+                Text("A Zur is an agent on your Mac, or on one of its remote hosts, that leads a crew of agents, keeps its plan in files, and only asks you what needs you.")
+                    .foregroundStyle(.secondary).listRowSeparator(.hidden)
+            }
+            ForEach(shown) { c in
+                // A chat list, not a settings list: the link without its chevron.
+                ZurRow(captain: c).background { NavigationLink(value: link(c)) { EmptyView() }.opacity(0) }
+                    .listRowSeparator(.hidden)
             }
         }
+        .listStyle(.plain)
+        .searchable(text: $query, prompt: "Search")
+        .toolbar { ToolbarItem(placement: .primaryAction) { Button("New Zur", systemImage: "plus") { creating = true } } }
+        .sheet(isPresented: $creating) { NewCaptainScreen() }
+        .refreshable { await captains.refresh() }
+        .task { await captains.poll() }
+    }
+}
+
+private struct ZurRow: View {
+    let captain: Captain
+    @ObservedObject private var captains = PhoneCaptains.shared
+
+    var body: some View {
+        let c = captain
+        HStack(spacing: 14) {
+            PhoneZurFace(photo: captains.photos[c.id], name: c.name, size: 44, working: c.status == "working")
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(c.name).font(.headline).lineLimit(1)
+                    if let host = c.host { Text(host.name).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                }
+                Text(preview).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            if !c.openNeeds.isEmpty {
+                Circle().fill(Color.accentColor).frame(width: 10, height: 10)
+                    .accessibilityLabel("\(c.openNeeds.count) waiting on you")
+            }
+        }
+        .padding(.vertical, 6)
+    }
+
+    /// What it asks of you first, else its latest word as plain text.
+    private var preview: String {
+        if let need = captain.openNeeds.first { return need.text }
+        let said = (try? AttributedString(markdown: captain.message, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+            .map { String($0.characters) } ?? captain.message
+        let line = said.split(whereSeparator: \.isNewline).joined(separator: " ")
+        if !line.isEmpty { return line }
+        return captain.status == "closed" ? "Not running" : "No messages yet"
     }
 }
 
 /// One Zur: its chat, with what it needs from you and its crew above it.
-private struct CaptainDetail: View {
+struct CaptainDetail: View {
     let id: String
     @ObservedObject private var captains = PhoneCaptains.shared
     @ObservedObject private var mac = MacClient.shared
@@ -309,7 +337,7 @@ private struct CaptainDetail: View {
             if let c {
                 ToolbarItem(placement: .principal) {
                     HStack(spacing: 8) {
-                        PhoneZurFace(photo: captains.photos[c.id], name: c.name, size: 26)
+                        PhoneZurFace(photo: captains.photos[c.id], name: c.name, size: 26, working: c.status == "working")
                             .overlay(alignment: .bottomTrailing) { Circle().fill(statusColor(c.status)).frame(width: 8, height: 8) }
                         VStack(alignment: .leading, spacing: 0) {
                             Text(c.name).font(.headline)

@@ -186,10 +186,14 @@ struct ZurFace: View {
     let name: String
     var size: CGFloat = 20
     var status: String?
+    /// A Zur's pixel avatar, worn when it has no picture; crew members show their initial.
+    var pixel: (avatar: String, color: String)?
     var body: some View {
         Group {
             if let photo {
                 Image(nsImage: photo).resizable().scaledToFill()
+            } else if let pixel {
+                PixelAvatarView(avatar: pixel.avatar, color: pixel.color).padding(size * 0.16).background(.quaternary)
             } else {
                 Text(name.prefix(1).uppercased()).font(.system(size: size * 0.45, weight: .semibold)).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity).background(.quaternary)
@@ -208,7 +212,7 @@ struct ZurFace: View {
 
 extension Captains {
     func face(_ c: Captain, size: CGFloat = 20, status: Bool = false) -> ZurFace {
-        ZurFace(photo: photos[c.id], name: c.name, size: size, status: status ? c.status : nil)
+        ZurFace(photo: photos[c.id], name: c.name, size: size, status: status ? c.status : nil, pixel: c.pixel)
     }
 }
 
@@ -645,7 +649,7 @@ struct NewCaptain: View {
         Form {
             Section {
                 HStack(spacing: 14) {
-                    ZurFace(photo: picture.flatMap { Data(base64Encoded: $0) }.flatMap(NSImage.init(data:)), name: slug.isEmpty ? "?" : slug, size: 56)
+                    ZurFace(photo: picture.flatMap { Data(base64Encoded: $0) }.flatMap(NSImage.init(data:)), name: slug.isEmpty ? "?" : slug, size: 56, pixel: slug.isEmpty ? nil : Captain.pixel(slug))
                     VStack(alignment: .leading, spacing: 6) {
                         Button(picture == nil ? "Choose Picture…" : "Change Picture…") { if let p = pickPicture() { picture = p } }
                         if picture != nil { Button("Remove Picture") { picture = nil } }

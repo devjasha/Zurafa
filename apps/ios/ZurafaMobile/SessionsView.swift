@@ -8,6 +8,8 @@ struct SessionsView: View {
     @State private var path: [String] = []
     @State private var error: String?
     @State private var settings = false
+    /// The home screen lists only the Zurs, as chats, instead of the Mac's sessions.
+    @AppStorage("homeShowsZurs") private var zursOnly = false
 
     private var sessions: [SessionSnapshot] { mac.sessions }
     /// `my-mac` for `my-mac.tail1234.ts.net`; an IP address stays whole.
@@ -19,24 +21,36 @@ struct SessionsView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            SessionsList { path.append($0) }
-            .navigationTitle(title)
+            Group {
+                // shortcut: a Zur's screen is pushed as "zur:ID" beside the pane ids; a typed path if more kinds come.
+                if zursOnly { ZursList { "zur:\($0.id)" } } else { SessionsList { path.append($0) } }
+            }
+            .navigationTitle(zursOnly ? "Zurs" : title)
             .navigationBarTitleDisplayMode(.inline)
-            .navigationDestination(for: String.self) { TerminalScreen(id: $0) }
+            .navigationDestination(for: String.self) { id in
+                if id.hasPrefix("zur:") { CaptainDetail(id: String(id.dropFirst(4))) } else { TerminalScreen(id: id) }
+            }
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(zursOnly ? "Show Sessions" : "Show Only Zurs", systemImage: zursOnly ? "person.3.sequence.fill" : "person.3.sequence") {
+                        zursOnly.toggle()
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) { HermesIndicator() }
                 ToolbarItemGroup(placement: .bottomBar) {
                     Button("Settings", systemImage: "gearshape") { settings = true }
-                    Menu("New", systemImage: "plus") {
+                    if !zursOnly { Menu("New", systemImage: "plus") {
                         Button("New Session", systemImage: "laptopcomputer") { newSession(remote: nil) }
                         Menu("New SSH Session", systemImage: "network") {
                             ForEach(mac.hosts) { host in Button(host.label) { newSession(remote: host) } }
                             if mac.hosts.isEmpty { Text("Add hosts in Zurafa on your Mac") }
                         }
                     }
-                    .disabled(mac.state != .connected)
+                    .disabled(mac.state != .connected) }
                     Spacer()
                 }
+                // The Zurs' search beside Settings, as a messenger has it.
+                if #available(iOS 26, *), zursOnly { DefaultToolbarItem(kind: .search, placement: .bottomBar) }
             }
             .sheet(isPresented: $settings) { SettingsView() }
             // Here, at the root, so the busy light and a tapped notification open it over any screen.

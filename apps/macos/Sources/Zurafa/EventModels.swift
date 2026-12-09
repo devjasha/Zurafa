@@ -202,6 +202,12 @@ struct Captain: Decodable, Hashable, Identifiable {
     var id: String { host.map { "\(name)@\($0.id)" } ?? name }
     var openNeeds: [CaptainNeed] { needs ?? [] }
     var picture: Data? { avatar.flatMap { Data(base64Encoded: $0) } }
+    /// The pixel avatar a Zur without a picture wears, picked from its name, so it is the same on every device.
+    var pixel: (avatar: String, color: String) { Self.pixel(name) }
+    static func pixel(_ name: String) -> (avatar: String, color: String) {
+        let h = name.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFFFF }
+        return (PixelAvatar.all[h % PixelAvatar.all.count].id, PixelAvatar.colors[(h / 7) % PixelAvatar.colors.count].id)
+    }
 
     /// A name the user typed, as a Zur name: lowercase letters, digits, - and _.
     static func slug(_ name: String) -> String {
