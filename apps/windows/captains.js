@@ -208,11 +208,11 @@ function newCaptain() {
   const choose = el('button', 'btn', 'Choose Folder…');
   choose.type = 'button';
   choose.onclick = async () => { const f = await zurafa.folder(); if (f) $('dialog').querySelector('[name=cwd]').value = f; };
-  const pic = el('button', 'btn', 'Choose Picture…');
+  const pic = el('button', 'btn', 'Picture…');
   pic.type = 'button';
   pic.onclick = async () => {
     picture = await pickZurPicture() || picture;
-    if (picture) pic.replaceChildren(zurFace({ name: '', avatar: picture }, 20), ' Change Picture…');
+    if (picture) pic.replaceChildren(zurFace({ name: '', avatar: picture }, 18), ' Picture…');
   };
   const form = ask('New Zur', [
     { name: 'name', label: 'Name', required: true },
@@ -230,6 +230,7 @@ function newCaptain() {
     toggleCaptains(host ? `${name}@${host.id}` : name);
     await openZur(name, host);
   }, 'Create', [pic, choose]);
+  $('dialog').classList.add('wide'); // its four buttons don't fit the narrow dialog
   // The folder field holds a path on the chosen machine: a remote host's starts empty.
   const hostPick = form.querySelector('[name=host]');
   if (hostPick) hostPick.onchange = () => { form.querySelector('[name=cwd]').value = hostPick.value ? '' : Model.folder(here?.blocks[focused()]) || Look.home; choose.hidden = !!hostPick.value; };
