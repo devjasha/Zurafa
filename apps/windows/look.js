@@ -102,7 +102,8 @@ function tiles(keys, size) {
   s.append(tile(keys[0], size));
   return s;
 }
-const spinner = (size = 11) => { const s = el('span', 'spinner'); s.style.width = s.style.height = `${size}px`; s.setAttribute('aria-label', 'working'); return s; };
+// The bar is rebuilt on every title change, so phase the 1 s spin off the clock or each new spinner restarts at 0° and looks frozen.
+const spinner = (size = 11) => { const s = el('span', 'spinner'); s.style.width = s.style.height = `${size}px`; s.style.animationDelay = `-${Math.round(performance.now() % 1000)}ms`; s.setAttribute('aria-label', 'working'); return s; };
 /** One task a program reports, with its state as a dot. */
 function statusIcon(id, r, fallback, size = 15) {
   const s = el('span', 'status'), p = Model.appProgram(r.app);
