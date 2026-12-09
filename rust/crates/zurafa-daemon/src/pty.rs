@@ -223,8 +223,9 @@ fn shipped_tools() -> Option<std::path::PathBuf> {
 /// PATH with the shipped tools last, so agents in panes (a Zur's `need`, the hooks) find
 /// zurafa-orch even when nothing installed it, while a copy the user put on PATH still wins.
 fn with_shipped_tools(path: Option<std::ffi::OsString>, tools: Option<std::path::PathBuf>) -> Option<std::ffi::OsString> {
-    let tools = tools?;
-    let mut dirs: Vec<_> = path.as_deref().map(|p| env::split_paths(p).collect()).unwrap_or_default();
+    // No PATH at all: leave it to the shell's own default, which a lone folder would replace.
+    let (tools, path) = (tools?, path?);
+    let mut dirs: Vec<_> = env::split_paths(&path).collect();
     if dirs.contains(&tools) {
         return None;
     }
@@ -689,7 +690,7 @@ mod shell_tests {
     fn panes_find_the_shipped_tools_after_their_own() {
         let tools = Some(std::path::PathBuf::from("/Applications/Zurafa.app/Contents/Resources"));
         assert_eq!(with_shipped_tools(Some("/usr/bin:/bin".into()), tools.clone()), Some("/usr/bin:/bin:/Applications/Zurafa.app/Contents/Resources".into()));
-        assert_eq!(with_shipped_tools(None, tools.clone()), Some("/Applications/Zurafa.app/Contents/Resources".into()));
+        assert_eq!(with_shipped_tools(None, tools.clone()), None, "the shell's default PATH stays");
         assert_eq!(with_shipped_tools(Some("/Applications/Zurafa.app/Contents/Resources:/bin".into()), tools), None, "already there");
         assert_eq!(with_shipped_tools(Some("/bin".into()), None), None);
     }
