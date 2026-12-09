@@ -22,7 +22,7 @@ import SwiftUI
         Task { await refresh() }
         // shortcut: polls every 5 s; push from zurafa-orch if Captains ever need to feel instant.
         timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { _ in
-            MainActor.assumeIsolated { Task { await Captains.shared.refresh() } }
+            Task { @MainActor in await Captains.shared.refresh() }
         }
     }
 
