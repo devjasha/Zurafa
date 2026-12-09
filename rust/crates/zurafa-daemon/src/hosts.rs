@@ -150,9 +150,30 @@ pub fn tailscale(args: &[&str]) -> Option<Vec<u8>> {
     CLIS.iter()
         .filter(|cli| std::path::Path::new(cli).is_file())
         // Without a terminal, Tailscale.app's binary starts its GUI instead of the CLI (and exits 0).
-        .find_map(|cli| crate::no_window(&mut std::process::Command::new(cli)).args(args).env("TAILSCALE_BE_CLI", "1").output().ok())
-        .filter(|out| out.status.success())
-        .map(|out| out.stdout)
+        .find_map(|cli| bounded(crate::no_window(&mut std::process::Command::new(cli)).args(args).env("TAILSCALE_BE_CLI", "1")))
+}
+
+/// Stdout of a command that succeeds within 10 s; a hung `tailscale` is killed, so a caller waiting on it can't wedge.
+fn bounded(cmd: &mut std::process::Command) -> Option<Vec<u8>> {
+    use std::{io::Read, process::Stdio, time::{Duration, Instant}};
+    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let mut pipe = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut out = Vec::new();
+        pipe.read_to_end(&mut out).map(|_| out)
+    });
+    let end = Instant::now() + Duration::from_secs(10);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return reader.join().ok()?.ok().filter(|_| status.success()),
+            Ok(None) if Instant::now() < end => std::thread::sleep(Duration::from_millis(20)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
 }
 
 fn resolves(name: &str) -> bool {

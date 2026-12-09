@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
 # Cross-builds Zurafa for Windows from a Mac: scripts/package-windows.sh <version> [release tag]
 # The update feeds it writes to website/dist/windows/<arch>/latest.yml point at that GitHub release.
-# Needs llvm-mingw (github.com/mstorsjo/llvm-mingw) in PATH, Go and npm. Not code signed.
+# Needs llvm-mingw (github.com/mstorsjo/llvm-mingw) in PATH, Go and npm. Not code signed; the feeds are signed with
+# the update key (ZURAFA_UPDATE_KEY, default ~/.config/zurafa-release/windows-update.pem), whose public half is in
+# apps/windows/update.js: the app installs no update that key didn't sign.
 # ZURAFA_ORCH_SRC=<checkout> builds a local zurafa-orch instead of the pinned commit.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 version="${1:?usage: package-windows.sh <version> [release tag]}"
 tag="${2:-v$version-windows}"
+key="${ZURAFA_UPDATE_KEY:-$HOME/.config/zurafa-release/windows-update.pem}"
+[ -r "$key" ] || { echo "no update signing key at $key" >&2; exit 1; }
 target_dir="${CARGO_TARGET_DIR:-$root/rust/target}"
 export CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER=x86_64-w64-mingw32-clang
 export CARGO_TARGET_AARCH64_PC_WINDOWS_GNULLVM_LINKER=aarch64-w64-mingw32-clang
@@ -44,6 +48,11 @@ cd "$root/apps/windows"
 npm ci --no-audit --no-fund
 npx electron-builder --win --x64 --arm64 -c.extraMetadata.version="$version"
 cd "$root"
+# The packed app too: the check above saw only the programs.
+if LC_ALL=C grep -rlaF -e "$(id -un)" build/windows/dist/*-unpacked; then
+  echo "the packed app above contains this machine's user name" >&2
+  exit 1
+fi
 for f in build/windows/dist/Zurafa-"$version"-windows-*.{exe,zip,exe.blockmap}; do
   cp "$f" build/
   shasum -a 256 "build/$(basename "$f")" > "build/$(basename "$f").sha256"
@@ -64,4 +73,7 @@ path: $url
 sha512: $sha512
 releaseDate: '$(date -u +%Y-%m-%dT%H:%M:%S.000Z)'
 YML
+  # Signs what update.js checks: the version, then each file's URL and sha512.
+  signature="$(printf '%s\n%s\n%s' "$version" "$url" "$sha512" | node -e 'const c=require("crypto"),fs=require("fs");process.stdout.write(c.sign(null,fs.readFileSync(0),fs.readFileSync(process.argv[1])).toString("base64"))' "$key")"
+  echo "signature: $signature" >> "website/dist/windows/$arch/latest.yml"
 done

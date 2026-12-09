@@ -153,6 +153,7 @@ function newCaptain() {
     { name: 'cwd', label: 'Folder', value: Model.folder(here?.blocks[focused()]) || Look.home, required: true },
     { name: 'goal', label: 'Goal', rows: 3 },
   ], async (v) => {
+    if (!/^[a-z0-9][a-z0-9_-]{0,39}$/.test(v.name)) throw new Error('Use lowercase letters, digits, - and _ (at most 40), starting with a letter or digit.');
     await orch(['captain', 'new', v.name, '--agent', v.agent, '--cwd', v.cwd, ...(v.goal ? ['--goal', v.goal] : [])]);
     const pane = await orch(['captain', 'start', v.name, ...(here ? ['--session', here.session_id] : [])]);
     await refreshCaptains();

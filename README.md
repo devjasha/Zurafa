@@ -28,7 +28,7 @@ A macOS terminal workspace: a SwiftUI app (`apps/macos`) whose terminals and wor
 </p>
 
 - Native macOS app with a SwiftUI interface and Rust-powered daemon.
-- Signed release builds with Sparkle auto-update support.
+- Signed and notarized Mac release builds with Sparkle auto-update support.
 - Typed event, subscription, and snapshot protocol for terminal workspaces.
 - Early `zurafa` CLI for daemon automation and inspection.
 - Import support for Ghostty terminal appearance settings.

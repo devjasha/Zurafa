@@ -261,7 +261,7 @@ enum Request {
         #[serde(default)]
         new_token: bool,
     },
-    /// One zurafa-orch command run on this machine (set, spawn, threads) and its output.
+    /// One zurafa-orch command run on this machine and its output; chat::run allows only the apps' own commands.
     #[serde(rename = "ui.orch")]
     UiOrch { id: u64, args: Vec<String> },
     /// A phone's pasted image or attached file, saved on the Mac so the pane's agent can read it by path.

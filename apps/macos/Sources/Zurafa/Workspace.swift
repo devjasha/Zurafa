@@ -169,7 +169,7 @@ enum EditorKind: String, Identifiable {
         TerminalStore.shared.onOpenLink = { [weak self] id, link in self?.openPreview(link, from: id) ?? false }
         Attention.shared.start(onOpen: { [weak self] pane in
                                    if pane.hasPrefix("hermes:") { self?.openHermes(chat: String(pane.dropFirst(7))) }
-                                   else if pane.hasPrefix("captain:") { self?.openCaptain(String(pane.dropFirst(8).split(separator: ":")[0])) }
+                                   else if pane.hasPrefix("captain:") { self?.openCaptain(pane.dropFirst(8).split(separator: ":").first.map(String.init)) }
                                    else { self?.jump(to: pane) }
                                },
                                onAnswer: { [weak self] pane, approve in self?.answerPermission(pane, approve: approve) })
@@ -437,8 +437,11 @@ enum EditorKind: String, Identifiable {
         ChatHost(send: { self.sendChat(pane, $0) }, press: { self.press(pane, $0) }, answerPermission: { self.answerPermission(pane, approve: $0) },
                  showTerminal: { self.toggleChat(pane) }, open: { _ = self.openPreview($0, from: pane) }) { s in
             var args = ["set", pane]
+            // The values come from what the agent reported, so only plain words go back as flags.
             for (flag, value) in [("--model", s.model), ("--effort", s.effort), ("--mode", s.mode)] {
-                if let value { args += [flag, value] }
+                guard let value else { continue }
+                guard value.range(of: #"^[\w.:/\[\]-]{1,80}$"#, options: .regularExpression) != nil else { return false }
+                args += [flag, value]
             }
             return await runOrch(args) != nil
         }

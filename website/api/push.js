@@ -14,7 +14,9 @@ let counts = { minute: 0, seen: new Map() };
 /** Whether `key` is still within `limit` requests this minute. */
 function allowed(key, limit, now = Date.now()) {
   const minute = Math.floor(now / 60000);
-  if (counts.minute !== minute || counts.seen.size > 10000) counts = { minute, seen: new Map() };
+  if (counts.minute !== minute) counts = { minute, seen: new Map() };
+  // Full: new keys wait for the next minute. Clearing instead would let a flood of new keys reset everyone's count.
+  if (!counts.seen.has(key) && counts.seen.size >= 10000) return false;
   const n = (counts.seen.get(key) || 0) + 1;
   counts.seen.set(key, n);
   return n <= limit;

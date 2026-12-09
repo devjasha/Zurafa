@@ -196,8 +196,10 @@ fn login_shell() -> Option<String> {
 #[cfg(windows)]
 pub(crate) fn default_shell() -> String {
     let path = env::var_os("PATH").unwrap_or_default();
-    let pwsh = env::split_paths(&path).map(|d| d.join("pwsh.exe")).find(|p| p.is_file());
-    pwsh.map_or_else(|| "powershell.exe".into(), |p| p.to_string_lossy().into_owned())
+    let pwsh = env::split_paths(&path).map(|d| d.join("pwsh.exe")).find(|p| p.is_absolute() && p.is_file());
+    // By full path: a bare name would let the pane's starting folder supply a planted powershell.exe.
+    let root = env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    pwsh.map_or_else(|| format!(r"{root}\System32\WindowsPowerShell\v1.0\powershell.exe"), |p| p.to_string_lossy().into_owned())
 }
 
 #[cfg(unix)]

@@ -132,14 +132,45 @@ fn follow_remote(dest: &[String], pid: u32, sink: Weak<Follow>) {
 
 /// Runs one zurafa-orch command and returns what it printed.
 pub fn run(args: &[String]) -> Result<String, String> {
+    if !allowed(args) {
+        return Err(format!("zurafa-orch {} is not available here", args.first().map_or("", String::as_str)));
+    }
     let out = command(args)?.stderr(Stdio::piped()).output().map_err(|e| e.to_string())?;
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {
         // What it said went wrong (`Error: ...`), for the phone to show.
-        let said = String::from_utf8_lossy(&out.stderr).trim().trim_start_matches("Error: ").to_owned();
+        let said: String = String::from_utf8_lossy(&out.stderr).trim().trim_start_matches("Error: ").chars().filter(|c| !c.is_control() || *c == '\n').take(1000).collect();
         Err(if said.is_empty() { format!("zurafa-orch {} failed", args.first().map_or("", String::as_str)) } else { said })
     }
+}
+
+/// The zurafa-orch commands the apps run (chats, spawns, models, completions, Captains); clients get no others.
+fn allowed(args: &[String]) -> bool {
+    let at = |i: usize| args.get(i).map(String::as_str);
+    match at(0) {
+        // A chat's settings chips: model, effort and mode as plain words (they come from what the agent reported).
+        Some("set") => {
+            let word = |v: &str| (1..=80).contains(&v.len()) && v.chars().all(|c| c.is_ascii_alphanumeric() || "_.:/[]-".contains(c));
+            args.len() > 2 && args[2..].chunks(2).all(|p| p.len() == 2 && matches!(p[0].as_str(), "--model" | "--effort" | "--mode") && word(&p[1]))
+        }
+        Some("spawn" | "threads" | "models" | "commands" | "files") => true,
+        Some("captain") => matches!(at(1), Some("list" | "new" | "start" | "adopt" | "release" | "remove" | "wake" | "answer" | "send")),
+        _ => false,
+    }
+}
+
+#[test]
+fn only_app_commands_reach_orch() {
+    let v = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert!(allowed(&v(&["set", "t1", "--model", "claude-opus-5-5[1m]", "--mode", "acceptEdits"])));
+    assert!(!allowed(&v(&["set", "t1", "--model", "a b"])));
+    assert!(!allowed(&v(&["set", "t1", "--yolo", "x"])));
+    assert!(allowed(&v(&["captain", "answer", "x", "1", "--drop"])));
+    assert!(!allowed(&v(&["captain", "rm-rf"])));
+    assert!(!allowed(&v(&["captain"])));
+    assert!(!allowed(&v(&["notes", "write"])));
+    assert!(!allowed(&[]));
 }
 
 #[cfg(all(test, unix))]

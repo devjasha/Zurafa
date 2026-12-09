@@ -13,7 +13,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
           # website/dist/releases holds gigabytes of installers no test needs.
@@ -22,7 +22,7 @@ jobs:
           sparse-checkout: |
             /*
             !/website/dist/releases/
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: tailscale/go.mod
           cache-dependency-path: tailscale/go.sum
@@ -46,7 +46,7 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
           filter: blob:none
@@ -62,4 +62,8 @@ jobs:
           cargo test --locked -p zurafa-daemon --bin zurafa-daemon win::
       - name: App
         working-directory: apps/windows
-        run: node --test test.js
+        # npm ci checks package-lock.json against what it fetches; no install scripts run (Electron's download isn't needed).
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node --test test.js

@@ -825,12 +825,18 @@ impl Dispatcher {
             }
             Command::Parent { block, parent, .. } => {
                 if let Some(p) = &parent {
+                    parent_of(p).ok_or("unknown parent")?;
+                    // A closed pane higher up ends the chain; `seen` stops the walk on any loop already there.
+                    let mut seen = std::collections::HashSet::new();
                     let mut up = Some(p.clone());
                     while let Some(id) = up {
                         if id == block {
                             return Err("a pane cannot lead itself".into());
                         }
-                        up = parent_of(&id).ok_or("unknown parent")?;
+                        if !seen.insert(id.clone()) {
+                            break;
+                        }
+                        up = parent_of(&id).flatten();
                     }
                 }
                 s.blocks.get_mut(&block).ok_or("unknown block")?.parent = parent;

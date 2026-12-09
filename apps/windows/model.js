@@ -22,16 +22,18 @@
     return block?.foreground?.name || block?.title || label || 'Terminal';
   }
 
-  /** A new pane starts in this one's folder; OSC 7 says file://host/C:/path. */
+  /** A new pane starts in this one's folder; OSC 7 says file://host/C:/path. Only a local folder: what runs in a
+   * terminal says what OSC 7 says, and starting in \\server\share would sign in to that server. */
   function folder(block) {
+    const local = (p) => (typeof p === 'string' && /^([A-Za-z]:[\\/]|\/(?!\/))/.test(p) ? p : undefined);
     const pwd = block?.pwd;
     if (pwd?.startsWith('file:')) {
       try {
         const path = decodeURIComponent(new URL(pwd).pathname);
-        return /^\/[A-Za-z]:/.test(path) ? path.slice(1) : path;
+        return local(/^\/[A-Za-z]:/.test(path) ? path.slice(1) : path);
       } catch { /* a malformed URL says nothing */ }
     }
-    return block?.foreground?.cwd || pwd || undefined;
+    return local(block?.foreground?.cwd) || local(pwd);
   }
 
   /** Whether output ends in a question to the terminal: device attributes, cursor, keyboard or color. */

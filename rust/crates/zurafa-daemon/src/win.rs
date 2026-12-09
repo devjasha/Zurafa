@@ -27,8 +27,40 @@ pub async fn connect(path: &Path) -> io::Result<DuplexStream> {
     Ok(to_async(tokio::task::spawn_blocking(move || UnixStream::connect(path)).await.map_err(io::Error::other)??))
 }
 
+/// Gives a folder under ~/.zurafa an access list of its own: its owner and the system, inherited by what is
+/// made inside it. A socket's access list is who may connect, so it no longer rests on the profile's defaults.
+fn private(dir: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1};
+    use windows_sys::Win32::Security::{SetFileSecurityW, DACL_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION};
+    // A socket placed elsewhere (--socket, tailnet-serve://) keeps the access list its folder has.
+    let ours = std::env::var_os("USERPROFILE").is_some_and(|home| dir.starts_with(Path::new(&home).join(".zurafa")));
+    if !ours {
+        return Ok(());
+    }
+    let wide = |s: &std::ffi::OsStr| s.encode_wide().chain([0]).collect::<Vec<u16>>();
+    let sddl = wide("D:P(A;OICI;FA;;;OW)(A;OICI;FA;;;SY)".as_ref());
+    let mut sd = std::ptr::null_mut();
+    // SAFETY: both strings are NUL-terminated and live across the calls; `sd` is freed once set.
+    unsafe {
+        if ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.as_ptr(), SDDL_REVISION_1, &mut sd, std::ptr::null_mut()) == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let set = SetFileSecurityW(wide(dir.as_os_str()).as_ptr(), DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, sd);
+        LocalFree(sd);
+        if set == 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    Ok(())
+}
+
 /// tokio has no Unix sockets on Windows, so a thread accepts them.
 pub fn listen(path: &Path) -> io::Result<tokio::sync::mpsc::Receiver<DuplexStream>> {
+    if let Some(dir) = path.parent() {
+        private(dir)?;
+    }
     let listener = UnixListener::bind(path)?;
     let rt = tokio::runtime::Handle::current();
     let (tx, rx) = tokio::sync::mpsc::channel(16);

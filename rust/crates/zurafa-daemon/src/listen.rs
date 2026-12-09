@@ -256,7 +256,8 @@ async fn serve_tailnet<S>(stream: S, peer: IpAddr, target: Target, me: Arc<Value
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    let Ok(asking) = WHOIS.acquire().await else { return };
+    // tailscale() gives up after 10 s, so a permit frees in time; a caller waits no longer than that.
+    let Ok(Ok(asking)) = tokio::time::timeout(Duration::from_secs(15), WHOIS.acquire()).await else { return };
     let whois = tokio::task::spawn_blocking(move || tailscale(&["whois", "--json", &peer.to_string()]))
         .await
         .ok()

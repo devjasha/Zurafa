@@ -1,0 +1,27 @@
+// What the page may ask of the main process and the server: main.js checks every message against these.
+// The page's whole vocabulary with the server. A page tricked into sending anything else gets an error, not a channel.
+const kinds = new Set(['input', 'attach', 'claim', 'resize', 'release', 'layout.command', 'layout.tab', 'layout.split', 'hosts.list', 'hosts.add', 'hosts.remove',
+  'server.status', 'server.listen', 'server.logout', 'events.snapshot', 'events.subscribe_all', 'events.resync', 'ui.chat.read', 'ui.orch',
+  'ui.hermes.state', 'ui.hermes.send', 'ui.hermes.new', 'ui.hermes.close', 'ui.hermes.config', 'ui.hermes.control']);
+const paneId = /^[A-Za-z0-9][\w:.-]{0,63}$/;
+const captainName = /^[a-z0-9][a-z0-9_-]{0,39}$/;
+/** Why a `ui.orch` argument list isn't one this app's own screens build (the daemon allows a wider set, for the phone). */
+function orchRefusal(args) {
+  if (!Array.isArray(args) || !args.every((a) => typeof a === 'string')) return 'zurafa-orch takes text arguments';
+  const [cmd, sub, name] = args;
+  if (cmd === 'spawn') return false;
+  if (cmd === 'set') {
+    // A chat's settings chips: model, effort and mode, as plain words. They come from what the agent reported.
+    const pairs = args.slice(2);
+    const ok = paneId.test(sub || '') && pairs.length % 2 === 0 && pairs.every((a, i) => (i % 2 ? /^[\w.:/[\]-]{1,80}$/.test(a) : ['--model', '--effort', '--mode'].includes(a)));
+    return !ok && 'not a setting this app changes';
+  }
+  if (cmd === 'captain') {
+    if (sub === 'list' || sub === 'release') return false;
+    if (!['new', 'start', 'adopt', 'remove', 'wake', 'answer', 'send'].includes(sub)) return `not a Captain command this app runs: ${sub}`;
+    return !captainName.test(name || '') && 'A Captain\'s name is lowercase letters, digits, - and _ (at most 40).';
+  }
+  return `not a zurafa-orch command this app runs: ${cmd}`;
+}
+
+module.exports = { kinds, paneId, captainName, orchRefusal };

@@ -85,3 +85,35 @@ test('a Hermes address that would send the key in the clear', () => {
   assert.deepEqual(plain.map(M.unencrypted), plain.map(() => true));
   assert.deepEqual(safe.map(M.unencrypted), safe.map(() => false));
 });
+
+test('updates install only what the release key signed', () => {
+  const crypto = require('crypto');
+  const { trusted, signedText } = require('./update');
+  const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
+  const url = 'https://github.com/devjasha/Zurafa/releases/download/v1/Zurafa-1-windows-x64-setup.exe';
+  const info = { version: '0.1.54', files: [{ url, sha512: 'abc' }] };
+  info.signature = crypto.sign(null, Buffer.from(signedText(info)), privateKey).toString('base64');
+  assert.ok(trusted(info, publicKey));
+  assert.ok(!trusted({ ...info, files: [{ url, sha512: 'evil' }] }, publicKey));
+  assert.ok(!trusted({ ...info, version: '9.9.9' }, publicKey));
+  assert.ok(!trusted({ ...info, signature: undefined }, publicKey));
+  assert.ok(!trusted(info), 'a test key is not the release key');
+  const elsewhere = { version: '0.1.54', files: [{ url: 'https://evil.example/x.exe', sha512: 'abc' }] };
+  elsewhere.signature = crypto.sign(null, Buffer.from(signedText(elsewhere)), privateKey).toString('base64');
+  assert.ok(!trusted(elsewhere, publicKey));
+});
+
+test('the page sends the server only what its own screens build', () => {
+  const { kinds, orchRefusal } = require('./guard');
+  assert.ok(kinds.has('ui.orch') && !kinds.has('ui.paste_image'));
+  assert.equal(orchRefusal(['set', 't3', '--model', 'claude-opus-5-5[1m]', '--mode', 'acceptEdits']), false);
+  assert.ok(orchRefusal(['set', 't3', '--dangerously-skip-permissions', 'x']));
+  assert.ok(orchRefusal(['set', 't3', '--model', 'a b']));
+  assert.ok(orchRefusal(['set', '-x', '--model', 'a']));
+  assert.equal(orchRefusal(['captain', 'answer', 'ops', '3', '--', 'yes']), false);
+  assert.ok(orchRefusal(['captain', 'new', '../x', '--cwd', 'C:\\']));
+  assert.ok(orchRefusal(['notes', 'write']));
+  assert.ok(orchRefusal('set'));
+  assert.equal(M.folder({ pwd: 'file://host//server/share' }), undefined);
+  assert.equal(M.folder({ foreground: { cwd: 'C:\\code' } }), 'C:\\code');
+});

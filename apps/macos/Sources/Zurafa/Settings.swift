@@ -690,7 +690,7 @@ struct ServerPane: View {
         }
         let pkill = Process()
         pkill.executableURL = URL(fileURLWithPath: "/usr/bin/pkill")
-        pkill.arguments = ["-TERM", "-f", "(^|/)zurafa-daemon --socket \(DaemonClient.socket)$"]
+        pkill.arguments = ["-TERM", "-f", "(^|/)zurafa-daemon --socket \(NSRegularExpression.escapedPattern(for: DaemonClient.socket))$"]
         try? pkill.run()
     }
 

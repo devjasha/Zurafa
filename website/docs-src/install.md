@@ -18,7 +18,7 @@ To check the DMG in Terminal, run:
 shasum -a 256 Zurafa-0.1.53-macos-universal.dmg
 ```
 
-The expected SHA-256 is `de653bba3a26b78bf6c2f5f0954301635735a7d4836b3f43ec8244fc065bbade`.
+The expected SHA-256 is `9935fa8f03a9f42c1d142c25d9c04394c14ed1c4b79f466ac4e040e9136cd459`.
 
 ## What starts with the app
 

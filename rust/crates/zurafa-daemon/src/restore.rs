@@ -177,8 +177,8 @@ fn open(terms: &Arc<Terminals>, s: &Session, old: &str, split: Option<String>, a
 /// Like an orchestrator's spawn: through the login shell, which stays open when the agent exits.
 fn resume_command(r: &zurafa_events::Resume, parent: Option<&str>, shell: &str) -> Vec<String> {
     if cfg!(windows) {
-        // A pane id is t plus digits, so it needs no quoting.
-        let parent = parent.map(|p| format!("$env:ZURAFA_PARENT='{p}'; ")).unwrap_or_default();
+        // A pane id is t plus digits, so it needs no quoting; a saved file saying otherwise is ignored.
+        let parent = parent.filter(|p| p.chars().all(|c| c.is_ascii_alphanumeric())).map(|p| format!("$env:ZURAFA_PARENT='{p}'; ")).unwrap_or_default();
         return vec![shell.into(), "-NoExit".into(), "-Command".into(), format!("{parent}{}", r.command())];
     }
     let interactive = if shell.ends_with("fish") { "-l" } else { "-li" };

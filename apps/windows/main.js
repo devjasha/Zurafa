@@ -5,6 +5,8 @@ const path = require('path');
 const os = require('os');
 const { encode, decoder } = require('./frames');
 const { piModels } = require('./model');
+const { trusted } = require('./update');
+const { kinds, paneId, captainName, orchRefusal } = require('./guard');
 
 const win32 = process.platform === 'win32';
 // Where the daemon, CLI, orch and Tailscale helper are. ZURAFA_BIN runs a local build.
@@ -55,7 +57,12 @@ function connect() {
 
 // Only this app's own page may call these.
 const own = (e) => e.senderFrame === window?.webContents.mainFrame;
-ipcMain.on('send', (e, msg) => { if (own(e) && bridge) bridge.stdin.write(encode(msg)); });
+ipcMain.on('send', (e, msg) => {
+  if (!own(e) || !bridge) return;
+  const why = !kinds.has(msg?.type) ? `not a message this app sends: ${msg?.type}` : msg.type === 'ui.orch' && orchRefusal(msg.args);
+  if (why) tell('message', { id: msg?.id, type: 'error', message: why });
+  else bridge.stdin.write(encode(msg));
+});
 ipcMain.on('ready', (e) => { if (own(e)) { const old = bridge; bridge = null; old?.kill(); connect(); } });
 ipcMain.on('copy', (e, text) => { if (own(e)) clipboard.writeText(String(text)); });
 ipcMain.handle('paste', (e) => (own(e) ? clipboard.readText() : ''));
@@ -67,7 +74,7 @@ ipcMain.handle('folder', async (e) => {
 ipcMain.on('open', (e, url) => { if (own(e)) openLink(url); });
 // A Captain's folder (zurafa-orch's ~/.config/zurafa/captains/NAME), by a name that can't leave it.
 ipcMain.on('captain-folder', (e, name) => {
-  if (own(e) && /^[a-z0-9][a-z0-9_-]{0,39}$/.test(String(name))) shell.openPath(path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'zurafa', 'captains', name));
+  if (own(e) && captainName.test(String(name))) shell.openPath(path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'zurafa', 'captains', name));
 });
 // One notification per pane: a newer one replaces it. Kept here so a click still reaches its handler.
 const notes = new Map();
@@ -83,7 +90,8 @@ ipcMain.on('notify', (e, n) => {
   note.show();
 });
 ipcMain.handle('type', (e, pane, text) => new Promise((done) => {
-  if (!own(e)) return done('refused');
+  // A pane id is never a flag to the CLI.
+  if (!own(e) || !paneId.test(String(pane))) return done('refused');
   execFile(program('zurafa'), ['--socket', socket, 'send', String(pane), '--enter', '--', String(text)], { windowsHide: true }, (err, _out, stderr) => done(err ? stderr || err.message : null));
 }));
 
@@ -125,8 +133,11 @@ ipcMain.handle('branch', (e, dir) => {
 /** Pi's models: what its logins and providers offer now. */
 ipcMain.handle('models', (e, agent) => {
   if (!own(e) || agent !== 'pi') return null;
-  // pi is pi.cmd on Windows, which runs only through a shell; the command is fixed text.
-  return new Promise((done) => execFile('pi', ['--list-models'], { shell: true, windowsHide: true, timeout: 30000 }, (err, out) => done(err ? null : piModels(out))));
+  // pi is pi.cmd on Windows, which runs only through a shell. By full path, from PATH's absolute folders:
+  // a bare name would let the shell's working folder supply it.
+  const pi = (process.env.PATH || '').split(path.delimiter).filter((d) => path.isAbsolute(d)).map((d) => path.join(d, win32 ? 'pi.cmd' : 'pi')).find((f) => fs.existsSync(f));
+  if (!pi) return null;
+  return new Promise((done) => execFile(win32 ? `"${pi}"` : pi, ['--list-models'], { shell: win32, windowsHide: true, timeout: 30000 }, (err, out) => done(err ? null : piModels(out))));
 });
 
 /** Text from a terminal may hold any link; only web links leave the app. */
@@ -158,6 +169,9 @@ function checkForUpdates() {
   const { autoUpdater } = require('electron-updater');
   autoUpdater.setFeedURL({ provider: 'generic', url: `https://zurafa-website.vercel.app/windows/${process.arch}/` });
   autoUpdater.autoInstallOnAppQuit = false;
+  // Downloads only an update the release key signed (update.js); a feed edited by anyone else is ignored.
+  autoUpdater.autoDownload = false;
+  autoUpdater.on('update-available', (info) => { if (trusted(info)) autoUpdater.downloadUpdate().catch(() => {}); });
   autoUpdater.on('error', () => {}); // offline, or no feed yet: the next check tries again
   autoUpdater.on('update-downloaded', async ({ version }) => {
     const r = await dialog.showMessageBox(window, {
