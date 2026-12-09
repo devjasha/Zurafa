@@ -30,6 +30,7 @@ sibling() { # chat|orch -> checkout path, or nothing
   local var dir
   if [ "$1" = chat ]; then var="${ZURAFA_CHAT_SRC:-}"; dir=zurafa-chat; else var="${ZURAFA_ORCH_SRC:-}"; dir=zurafa-orch; fi
   for d in "$var" "$root/../$dir"; do [ -n "$d" ] && [ -d "$d/.git" ] && { (cd "$d" && pwd); return; }; done
+  return 0 # none: CI checks out no siblings
 }
 
 # Each place a pin is written, as "file: commit".
@@ -56,7 +57,7 @@ check_one() { # chat|orch
     return
   fi
   dir="$(sibling "$1")"
-  [ -z "$dir" ] && return
+  [ -z "$dir" ] && return 0
   [ -z "$(git -C "$dir" status --porcelain --untracked-files=no)" ] || echo "pins: zurafa-$1 has uncommitted changes ($dir): this repo builds without them until they are committed" >&2
   if ! git -C "$dir" merge-base --is-ancestor "$pinned" origin/main 2>/dev/null; then
     problem "zurafa-$1 is pinned to $pinned, which is not on its origin/main: push it ($dir)"
