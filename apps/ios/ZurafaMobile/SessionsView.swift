@@ -271,7 +271,7 @@ struct PaneRow: View {
             PaneStack(front: block?.program(remote: remote) ?? (remote == nil ? .shell : remote!.shellProgram), behind: behind, size: 30)
             VStack(alignment: .leading) {
                 Text(block?.title ?? label).lineLimit(1)
-                if let pwd = block?.pwd { Text(URL(string: pwd)?.path ?? pwd).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head) }
+                if let folder = block?.folder { Text(folder).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head) }
             }
             Spacer()
             if hidden { Image(systemName: "eye.slash").foregroundStyle(.secondary).accessibilityLabel("Hidden") }

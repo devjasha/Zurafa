@@ -182,6 +182,10 @@ defaults to `Terminal`. Axes are `horizontal` or `vertical`; the old block is
 first and the new block second, initially at ratio 0.5. The new block becomes
 selected, its window becomes active, and splitting clears that window's zoom.
 
+In a remote workspace, `layout.tab` also takes `attach`: a terminal id on that
+workspace's host. The tab then shows that terminal (a Zur's pane) instead of
+starting a shell there, and closing the tab leaves it running on the host.
+
 Ask clients to show a file in the preview beside a block. `path` must be
 absolute; the reply is `ok` and subscribers receive `terminal.preview_requested`:
 

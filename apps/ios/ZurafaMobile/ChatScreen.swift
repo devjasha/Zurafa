@@ -91,6 +91,7 @@ struct PhoneChat: View {
     @Binding var composerHeight: CGFloat
     @StateObject private var feed = PhoneChatFeed()
     @ObservedObject private var models = PhoneModels.shared
+    @ObservedObject private var zurs = PhoneCaptains.shared
     /// Kept per pane, so it waits through leaving, flipping and relaunching; SessionsView drops gone panes'.
     @AppStorage private var draft: String
     @State private var changed = AgentSettings()
@@ -112,8 +113,11 @@ struct PhoneChat: View {
 
     private var program: Program { block?.program(remote: remote) ?? .shell }
     private var agent: String { block?.agent(remote: remote) ?? "" }
+    /// The Zur this pane is, if it is one.
+    private var zur: Captain? { zurs.zur(pane: pane, thread: block?.resume?.session, host: remote?.id) }
     private var name: String {
-        switch agent { case "claude": "Claude"; case "codex": "Codex"; case "pi": "Pi"
+        if let zur { return zur.name }
+        return switch agent { case "claude": "Claude"; case "codex": "Codex"; case "pi": "Pi"
         default: block?.statuses.shownRecord?.app.map { $0.capitalized } ?? "The agent" }
     }
 
@@ -131,7 +135,7 @@ struct PhoneChat: View {
                     }
                     ForEach(Array(turns.enumerated()).suffix(shown), id: \.element.id) { i, turn in
                         PhoneTurn(turn: turn, name: name, program: program, live: live && i == turns.count - 1, record: record,
-                                  dir: block?.foreground?.cwd ?? block?.pwd)
+                                  dir: block?.foreground?.cwd ?? block?.folder)
                     }
                     if live && turns.isEmpty {
                         Label("\(name) working…", systemImage: "circle.dotted").foregroundStyle(.secondary).font(.subheadline)
@@ -145,6 +149,7 @@ struct PhoneChat: View {
             .scrollDismissesKeyboard(.interactively)
             .modifier(StaysAtBottom(proxy: proxy, count: feed.log.items.count, result: feed.log.items.last?.result))
         }
+        .environment(\.zurPhoto, zur.flatMap { zurs.photos[$0.id] })
         .safeAreaInset(edge: .bottom) {
             VStack(alignment: .leading, spacing: 6) {
                 if live, let asked = feed.log.items.last(where: { !$0.questions.isEmpty && $0.result == nil }), !answered.contains(asked.id) {
@@ -178,6 +183,8 @@ struct PhoneChat: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
         }
         .task { feed.start(pane) }
+        // Knows the Zurs before their screen was opened, for this chat's name and picture.
+        .task { if zurs.list.isEmpty { await zurs.refresh() } }
         .onDisappear { feed.stop() }
     }
 
@@ -188,7 +195,7 @@ struct PhoneChat: View {
     }
 
     private var composer: some View {
-        PhoneComposer(draft: $draft, focus: $composing, agent: agent, dir: block?.foreground?.cwd ?? block?.pwd,
+        PhoneComposer(draft: $draft, focus: $composing, agent: agent, dir: block?.foreground?.cwd ?? block?.folder,
                       keys: { MacClient.shared.send(Msg(type: "input", terminal: pane, data: Data([$0]))) },
                       quick: { action in
                           // One that runs is sent as a message; one that doesn't is left in the composer to finish.
@@ -544,6 +551,7 @@ struct PhoneTurn: View {
     @State private var open: Bool?
     @State private var finished = 0
     @Environment(\.pixelAvatar) private var avatar
+    @Environment(\.zurPhoto) private var photo
 
     var body: some View {
         let shown = open ?? live
@@ -557,14 +565,16 @@ struct PhoneTurn: View {
                 }
                 .transition(.asymmetric(insertion: .scale(scale: 0.9, anchor: .bottomTrailing).combined(with: .opacity), removal: .opacity))
             }
-            // With an avatar (Hermes) every answer shows it, work or not.
-            if live || !turn.work.isEmpty || (avatar != nil && turn.answer != nil) {
+            // With an avatar (Hermes) or a picture (a Zur) every answer shows it, work or not.
+            if live || !turn.work.isEmpty || ((avatar != nil || photo != nil) && turn.answer != nil) {
                 Button { withAnimation(.snappy) { open = !shown } } label: {
                     HStack(spacing: 6) {
                         Image(systemName: shown ? "chevron.down" : "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(.secondary).frame(width: 14)
                         // While the agent works its star turns in place of the glyph; when it answers, it bursts back.
                         ZStack {
-                            if live {
+                            if let photo {
+                                ZurPhoto(image: photo, working: live)
+                            } else if live {
                                 WorkingStar(waiting: record?.state == "blocked").transition(.scale(scale: 0.3).combined(with: .opacity))
                             } else {
                                 Group {
@@ -575,7 +585,7 @@ struct PhoneTurn: View {
                             }
                             SparkleBurst(trigger: finished)
                         }
-                        .frame(width: 14, height: 14)
+                        .frame(width: photo == nil ? 14 : 22, height: photo == nil ? 14 : 22)
                         .animation(.spring(duration: 0.4, bounce: 0.5), value: live)
                         if live {
                             TimelineView(.periodic(from: .now, by: 1)) { ctx in Text(liveTitle(ctx.date)).contentTransition(.numericText()) }
@@ -630,6 +640,25 @@ struct PhoneTurn: View {
         guard let start = turn.start else { return "\(name) working…" }
         return "\(name) working for \(duration(now.timeIntervalSince(start)))"
     }
+}
+
+/// A Zur's picture, round; it bobs gently while the Zur works.
+struct ZurPhoto: View {
+    let image: UIImage
+    let working: Bool
+    var body: some View {
+        let face = Image(uiImage: image).resizable().scaledToFill().clipShape(Circle())
+        if working {
+            PhaseAnimator([0.0, -2.0]) { y in face.offset(y: y) } animation: { _ in .easeInOut(duration: 0.5) }
+        } else {
+            face
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// Set on a Zur's chat: its turns show this picture in place of the agent's glyph, also while it works.
+    @Entry var zurPhoto: UIImage?
 }
 
 /// As the Mac's WorkStep: a message at full strength, or a run of calls folded into one line.

@@ -72,7 +72,7 @@ ipcMain.handle('folder', async (e) => {
   return r.canceled ? null : r.filePaths[0];
 });
 ipcMain.on('open', (e, url) => { if (own(e)) openLink(url); });
-// A Captain's folder (zurafa-orch's ~/.config/zurafa/captains/NAME), by a name that can't leave it.
+// A Zur's folder (zurafa-orch's ~/.config/zurafa/captains/NAME), by a name that can't leave it.
 ipcMain.on('captain-folder', (e, name) => {
   if (own(e) && captainName.test(String(name))) shell.openPath(path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'zurafa', 'captains', name));
 });

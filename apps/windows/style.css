@@ -176,4 +176,5 @@ dialog input:not([type=checkbox]):not([type=range]), dialog select, dialog form 
 #captains .row input:not(:first-child) { flex: 1; } #captains .sec.row input { flex: 1; } #captains textarea { resize: vertical; width: 100%; box-sizing: border-box; }
 #captains .row.wrap { flex-wrap: wrap; } #captains .digest { font: 12px/1.5 var(--ui); overflow-wrap: anywhere; } #captains .digest h2 { font: 600 12px var(--ui); margin: 8px 0 2px; } #captains code { font: 11px var(--mono); color: var(--soft); white-space: nowrap; }
 #captains .none { padding: 24px 8px; text-align: center; color: var(--soft); }
+.face { display: inline-grid; place-items: center; flex: none; border-radius: 50%; object-fit: cover; background: var(--i10); color: var(--soft); font-weight: 600; vertical-align: middle; }
 .tool .badge { position: absolute; top: 0; right: 0; font: 700 9px/13px var(--ui); color: #fff; background: var(--red); border-radius: 7px; padding: 0 4px; pointer-events: none; } .tool:has(.badge) { position: relative; }

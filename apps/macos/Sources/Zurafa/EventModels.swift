@@ -1,3 +1,5 @@
+import ImageIO
+import UniformTypeIdentifiers
 import AgentChat
 import Foundation
 
@@ -48,6 +50,8 @@ struct BlockSnapshot: Codable {
     /// The agent session the pane's agent reported; kept after the agent quits.
     var resume: AgentThread?
     enum CodingKeys: String, CodingKey { case blockID = "block_id", running, exitCode = "exit_code", statuses, title, pwd, foreground, parent, started, resume }
+    /// The shell's folder as a path: `pwd` is its OSC 7 report, `file://host/path`.
+    var folder: String? { pwd.map { URL(string: $0).flatMap { $0.isFileURL ? $0.path : nil } ?? $0 } }
 }
 /// A Claude Code session or Codex thread: what `zurafa-orch follow` takes.
 struct AgentThread: Codable, Equatable {
@@ -129,7 +133,8 @@ struct EventCursor {
     }
 }
 
-// Captains (zurafa-orch `captain list --json`), shared with the phone, which reads them through `ui.orch`.
+// Zurs (zurafa-orch `captain list --json`; they were called Captains), shared with the phone, which reads
+// them through `ui.orch`. A remote workspace's host has its own, read through that workspace.
 
 struct CaptainNeed: Decodable, Hashable, Identifiable {
     let id: Int
@@ -152,20 +157,56 @@ struct CaptainWake: Decodable, Hashable {
     let text: String
 }
 
-/// One Captain, as `zurafa-orch captain list --json` gives it.
+/// A picture as a Zur keeps it: the middle square at 128 px, JPEG, in base64; small enough to ride in its list.
+func zurPicture(_ image: CGImage) -> String? {
+    let side = min(image.width, image.height)
+    guard side > 0, let square = image.cropping(to: CGRect(x: (image.width - side) / 2, y: (image.height - side) / 2, width: side, height: side)),
+          let ctx = CGContext(data: nil, width: 128, height: 128, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                              bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+    ctx.interpolationQuality = .high
+    ctx.draw(square, in: CGRect(x: 0, y: 0, width: 128, height: 128))
+    let data = NSMutableData()
+    guard let small = ctx.makeImage(), let dest = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+    CGImageDestinationAddImage(dest, small, [kCGImageDestinationLossyCompressionQuality: 0.8] as CFDictionary)
+    return CGImageDestinationFinalize(dest) ? (data as Data).base64EncodedString() : nil
+}
+
+/// The host a remote Zur runs on, and the workspace of ours that reaches it.
+struct ZurHost: Decodable, Hashable {
+    let id: String
+    let name: String
+    let session: String
+}
+
+/// One Zur, as `zurafa-orch captain list --json` gives it.
 struct Captain: Decodable, Hashable, Identifiable {
     let name: String
     let agent: String
     let cwd: String
     let dir: String
+    /// Its pane, on the machine it runs on.
     let pane: String?
-    /// The Captain's pane status (idle, working, blocked, ...), or "closed".
+    /// Its chat's session id, once its agent reported one: how a remote Zur's pane is found here.
+    let session: String?
+    /// The Zur's pane status (idle, working, blocked, ...), or "closed".
     let status: String
     let message: String
     let digest: String
     let crew: [CaptainCrew]
     let needs: [CaptainNeed]?
     let wake: [CaptainWake]?
-    var id: String { name }
+    /// Its picture: a small image in base64.
+    let avatar: String?
+    /// Set by the app: nil on this machine, else the remote host it was read from.
+    var host: ZurHost?
+    var id: String { host.map { "\(name)@\($0.id)" } ?? name }
     var openNeeds: [CaptainNeed] { needs ?? [] }
+    var picture: Data? { avatar.flatMap { Data(base64Encoded: $0) } }
+
+    /// A name the user typed, as a Zur name: lowercase letters, digits, - and _.
+    static func slug(_ name: String) -> String {
+        let words = name.lowercased().folding(options: .diacriticInsensitive, locale: nil)
+            .components(separatedBy: CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789_").inverted).filter { !$0.isEmpty }
+        return String(words.joined(separator: "-").drop { $0 == "_" }.prefix(40))
+    }
 }

@@ -1049,8 +1049,8 @@ struct PaneView: View {
                     .allowsHitTesting(!chat)
                 if chat {
                     let feed = PaneFeed.of(PaneFeed.key(id, m))
-                    ChatView(agent: ChatAgent(m), focused: focused && !ws.paletteOpen && !ws.sessionPickerOpen && ws.editor == nil,
-                             host: ws.chatHost(id), feed: feed)
+                    PaneChat(pane: id, meta: m, host: ws.currentSession?.remote?.id, focused: focused && !ws.paletteOpen && !ws.sessionPickerOpen && ws.editor == nil,
+                             chatHost: ws.chatHost(id), feed: feed)
                         .onAppear { if ws.currentSession?.remote != nil { feed.start(remotePane: id) } else { feed.start(pane: id) } }
                         // Clear unless the pane is solid, so the chat shows the pane's wash and image like the terminal does.
                         .background(style.focusedPaneSolid && backgroundImage == nil ? Theme.paneTint : .clear)

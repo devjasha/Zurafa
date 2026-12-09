@@ -8,6 +8,16 @@ final class AgentCardTests: XCTestCase {
         XCTAssertEqual(block.resume, AgentThread(agent: "claude", session: "c0ef"))
     }
 
+    func testABlocksFolderIsAPathNotTheShellsFileURL() throws {
+        let json = #"{"block_id":"t4","running":true,"statuses":{"records":{}},"pwd":"file://Mac.fritz.box/Users/me/My%20Code"}"#
+        var block = try JSONDecoder().decode(BlockSnapshot.self, from: Data(json.utf8))
+        XCTAssertEqual(block.folder, "/Users/me/My Code")
+        block.pwd = "/Users/me"
+        XCTAssertEqual(block.folder, "/Users/me")
+        block.pwd = nil
+        XCTAssertNil(block.folder)
+    }
+
     private func tab(_ id: String, _ label: String, _ panes: String...) -> Tab {
         let layout = panes.dropFirst().reduce(Layout.pane(panes[0])) { .split(axis: .horizontal, ratio: 0.5, first: $0, second: .pane($1)) }
         return Tab(id: id, label: label, layout: layout, focus: panes[0], zoomed: false)

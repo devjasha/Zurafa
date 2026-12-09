@@ -19,6 +19,8 @@ use std::time::Duration;
 use std::{env, thread};
 
 static HANGUP: AtomicBool = AtomicBool::new(false);
+/// The tab shows a pane the host already had (ZURAFA_REMOTE_ATTACH, a Zur's): closing the tab leaves it running there.
+static ATTACHED: AtomicBool = AtomicBool::new(false);
 
 #[cfg(unix)]
 extern "C" fn on_hangup(_: libc::c_int) {
@@ -410,39 +412,60 @@ fn upload(dest: &[String], build: &str, binary: &PathBuf, name: &str) -> bool {
     ssh(dest, &[], upload_script(build, name)).stdin(file).stdout(Stdio::null()).status().is_ok_and(|s| s.success())
 }
 
+/// The host's daemon, the way its panes reach it: direct, else over SSH.
+fn reach(dest: &[String]) -> Result<Conn, String> {
+    let (user, host) = destination(dest);
+    match open_first_direct(host, user) {
+        Some((_, conn)) => Ok(conn),
+        None => match open(dest, &build_id()) {
+            Open::Ready(conn) => Ok(conn),
+            _ => Err("Cannot reach the Zurafa daemon on the host".into()),
+        },
+    }
+}
+
+/// Sends one request numbered `id` and waits for its reply.
+fn ask_on(to: &mut impl Write, from: &mut impl BufRead, id: u64, mut req: Value) -> Result<Value, String> {
+    req["id"] = id.into();
+    write_frame(to, &req).map_err(|e| e.to_string())?;
+    loop {
+        let reply = read_frame(from).map_err(|_| "Lost the connection to the host".to_string())?;
+        if reply["id"] == id {
+            let message = reply["message"].as_str().unwrap_or("The host refused");
+            return match reply["type"].as_str() {
+                // A direct connection's service keeps the build it was installed with.
+                Some("error") if message.contains("unknown variant") => {
+                    Err("The Zurafa service on this host is too old for this: turn its direct connection on again to update it".into())
+                }
+                Some("error") => Err(message.to_owned()),
+                _ => Ok(reply),
+            };
+        }
+    }
+}
+
+/// Runs one zurafa-orch command on the host (its daemon allows only the apps' own) and returns what it printed.
+/// shortcut: a new connection per command (over SSH, a new ssh); keep one open per host if the apps' polling makes it slow.
+pub fn orch(dest: &[String], args: &[String]) -> Result<String, String> {
+    let Conn { child, mut to, mut from } = reach(dest)?;
+    let reply = ask_on(&mut to, &mut from, 11, json!({"type":"ui.orch","args":args}));
+    if let Some(mut child) = child {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    Ok(reply?["out"].as_str().unwrap_or_default().to_owned())
+}
+
 /// A remote pane's agent chat, which only the host can read: reaches the remote daemon the way the
 /// pane does (direct, else SSH), finds the terminal whose foreground is process `pid` there, and
 /// hands its `ui.chat.read` lines from index `next` on to `push`, until the connection drops or
 /// `push` returns false (nobody follows this agent any more).
 pub fn follow_chat(dest: &[String], pid: u32, next: &mut u64, push: &dyn Fn(Vec<String>) -> bool) -> Result<(), String> {
-    let (user, host) = destination(dest);
-    let conn = match open_first_direct(host, user) {
-        Some((_, conn)) => conn,
-        None => match open(dest, &build_id()) {
-            Open::Ready(conn) => conn,
-            _ => return Err("Cannot reach the Zurafa daemon on the host".into()),
-        },
-    };
-    let Conn { child, mut to, mut from } = conn;
+    let Conn { child, mut to, mut from } = reach(dest)?;
     let mut id = 10u64;
-    let mut ask = |mut req: Value| -> Result<Value, String> {
+    let mut ask = |req: Value| {
         id += 1;
-        req["id"] = id.into();
-        write_frame(&mut to, &req).map_err(|e| e.to_string())?;
-        loop {
-            let reply = read_frame(&mut from).map_err(|_| "Lost the connection to the host".to_string())?;
-            if reply["id"] == id {
-                let message = reply["message"].as_str().unwrap_or("The host refused");
-                return match reply["type"].as_str() {
-                    // A direct connection's service keeps the build it was installed with.
-                    Some("error") if message.contains("unknown variant") => {
-                        Err("The Zurafa service on this host is too old for chats: turn its direct connection on again to update it".into())
-                    }
-                    Some("error") => Err(message.to_owned()),
-                    _ => Ok(reply),
-                };
-            }
-        }
+        ask_on(&mut to, &mut from, id, req)
     };
     let result = (|| {
         let snapshot = ask(json!({"type":"events.snapshot"}))?;
@@ -535,7 +558,9 @@ fn report_foreground(out: &mut impl Write, process: &Value) {
 
 /// Closes the remote terminal (and its block in the remote layout), then exits with `code`.
 fn finish(writer: &Writer, terminal: &str, code: i32) -> ! {
-    writer.send(json!({"id":1,"type":"layout.command","command":{"op":"close","session":"default","block":terminal}}));
+    if !ATTACHED.load(Ordering::Relaxed) {
+        writer.send(json!({"id":1,"type":"layout.command","command":{"op":"close","session":"default","block":terminal}}));
+    }
     *writer.0.lock().unwrap() = None;
     thread::sleep(Duration::from_millis(100)); // let the bridge forward the close before ssh goes away
     std::process::exit(code)
@@ -558,7 +583,9 @@ pub fn run(dest: Vec<String>) -> ! {
     }
     raw_mode();
     let writer = Arc::new(Writer(Mutex::new(Some(to))));
-    let terminal: Arc<Mutex<Option<String>>> = Arc::default();
+    let attach = env::var("ZURAFA_REMOTE_ATTACH").ok().filter(|t| !t.is_empty());
+    ATTACHED.store(attach.is_some(), Ordering::Relaxed);
+    let terminal: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(attach));
 
     // Keys: the local PTY closing (EOF) means the tab is gone, same as a hangup.
     let (w, t) = (writer.clone(), terminal.clone());
@@ -668,7 +695,8 @@ pub fn run(dest: Vec<String>) -> ! {
                         }
                     }
                     Some("events.subscribed") => {
-                        let block = &v["snapshot"]["sessions"]["default"]["blocks"][&id];
+                        // An attached pane may sit in any of the host's workspaces.
+                        let block = v["snapshot"]["sessions"].as_object().into_iter().flatten().map(|(_, s)| &s["blocks"][&id]).find(|b| !b.is_null()).unwrap_or(&Value::Null);
                         if block["running"] == false {
                             finish(&writer, &id, block["exit_code"].as_i64().unwrap_or(1) as i32);
                         }

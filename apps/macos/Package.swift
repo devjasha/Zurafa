@@ -1,5 +1,12 @@
 // swift-tools-version:5.9
+import Foundation
 import PackageDescription
+
+// The agent chat, pinned like apps/ios and apps/windows (scripts/pins.sh keeps them in step).
+// ZURAFA_CHAT_SRC=<checkout> builds against a local one instead, to try unpushed changes; it rewrites
+// Package.resolved, which `scripts/pins.sh check` then flags: git checkout it before committing.
+let chat: Package.Dependency = ProcessInfo.processInfo.environment["ZURAFA_CHAT_SRC"].map { .package(path: $0) }
+    ?? .package(url: "https://github.com/devjasha/zurafa-chat", revision: "a11babfa62acdf1a6fe95fc9a23e5804f22da672")
 
 let package = Package(
     name: "Zurafa",
@@ -7,8 +14,7 @@ let package = Package(
     dependencies: [
         .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.6.0"),
         .package(url: "https://github.com/gonzalezreal/swift-markdown-ui", from: "2.4.1"),
-        // The agent chat. apps/ios pins the same revision.
-        .package(url: "https://github.com/devjasha/zurafa-chat", revision: "ffb1cceed4b27d44037988b1e27f5262fa73899f"),
+        chat,
         .package(url: "https://github.com/mgriebling/SwiftMath", from: "1.7.3"),
         .package(path: "../GhosttyVt"),
     ],

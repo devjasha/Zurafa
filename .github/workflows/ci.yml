@@ -26,6 +26,9 @@ jobs:
         with:
           go-version-file: tailscale/go.mod
           cache-dependency-path: tailscale/go.sum
+      - name: Pins
+        # zurafa-chat and zurafa-orch are pinned in several files: they must name the same commits.
+        run: scripts/pins.sh check
       - name: Rust
         working-directory: rust
         run: cargo test --locked

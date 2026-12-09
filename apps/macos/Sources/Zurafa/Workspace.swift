@@ -420,7 +420,7 @@ enum EditorKind: String, Identifiable {
     }
     /// The New Chat composer over the window.
     @Published var newChatOpen = false
-    /// The Captains panel beside the panes, the Captain it shows, and the New Captain sheet.
+    /// The Zurs panel beside the panes, the Zur it shows (its id), and the New Zur sheet.
     @Published var captainsOpen = false
     @Published var captainShown: String?
     @Published var newCaptainOpen = false
@@ -517,9 +517,9 @@ enum EditorKind: String, Identifiable {
         jump(to: panes.firstIndex(of: tab.focus).map { panes[($0 + 1) % panes.count] } ?? panes[0])
     }
 
-    /// Opens the Captains panel, on `name` when given.
-    func openCaptain(_ name: String?) {
-        if let name { captainShown = name }
+    /// Opens the Zurs panel, on Zur `id` when given (its name, `name@host` for a remote one).
+    func openCaptain(_ id: String?) {
+        if let id { captainShown = id }
         captainsOpen = true
     }
 
@@ -1047,8 +1047,8 @@ struct Command: Identifiable {
         Command(title: "Chat or Terminal", key: "c", mods: [.command, .option]) { $0.toggleChatFocused() },
         Command(title: "New Chat", key: "o", mods: [.command, .shift]) { $0.newChatOpen = true },
         Command(title: "Hermes Chat", key: "h", mods: [.command, .shift]) { $0.hermesOpen.toggle() },
-        Command(title: "Captains", key: "u", mods: [.command, .shift]) { $0.captainsOpen.toggle() },
-        Command(title: "New Captain", key: "u", mods: [.command, .shift, .option]) { $0.newCaptainOpen = true },
+        Command(title: "Zurs", key: "u", mods: [.command, .shift]) { $0.captainsOpen.toggle() },
+        Command(title: "New Zur", key: "u", mods: [.command, .shift, .option]) { $0.newCaptainOpen = true },
         Command(title: "Hide Pane", key: "h", mods: [.command, .control]) { $0.hideFocused() },
         Command(title: "Show Hidden Pane", key: "h", mods: [.command, .control, .shift]) { $0.showHidden() },
         Command(title: "Next Pane", key: "]") { $0.focusStep(1) },

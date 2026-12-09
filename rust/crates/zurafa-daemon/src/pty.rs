@@ -130,6 +130,8 @@ pub struct SpawnOptions {
     pub raw: bool,
     /// The pane that asked for this one, shown as its parent agent.
     pub parent: Option<String>,
+    /// In a remote workspace: show this pane of the host's (a Zur's) instead of starting a shell there.
+    pub attach: Option<String>,
 }
 
 pub struct Terminals {
@@ -390,6 +392,7 @@ impl Terminals {
             label: "Terminal".into(),
             raw,
             parent: None,
+            attach: None,
         })
     }
 
@@ -405,6 +408,7 @@ impl Terminals {
             label,
             raw,
             parent,
+            attach,
         } = options;
         let session = session.as_str();
         let split = split.as_deref();
@@ -447,6 +451,9 @@ impl Terminals {
                 // The directory is on the remote host: hand it to the remote daemon, start ssh locally in $HOME.
                 if let Some(dir) = cwd.take() {
                     c.env("ZURAFA_REMOTE_CWD", dir);
+                }
+                if let Some(pane) = &attach {
+                    c.env("ZURAFA_REMOTE_ATTACH", pane);
                 }
                 c
             }

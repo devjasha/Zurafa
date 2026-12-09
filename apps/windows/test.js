@@ -111,6 +111,7 @@ test('the page sends the server only what its own screens build', () => {
   assert.ok(orchRefusal(['set', 't3', '--model', 'a b']));
   assert.ok(orchRefusal(['set', '-x', '--model', 'a']));
   assert.equal(orchRefusal(['captain', 'answer', 'ops', '3', '--', 'yes']), false);
+  assert.equal(orchRefusal(['captain', 'avatar', 'ops', 'aGk=']), false);
   assert.ok(orchRefusal(['captain', 'new', '../x', '--cwd', 'C:\\']));
   assert.ok(orchRefusal(['notes', 'write']));
   assert.ok(orchRefusal('set'));

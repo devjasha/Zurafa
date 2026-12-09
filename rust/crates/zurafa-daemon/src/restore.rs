@@ -153,7 +153,9 @@ fn open(terms: &Arc<Terminals>, s: &Session, old: &str, split: Option<String>, a
     let parent = saved.and_then(|b| b.parent.as_ref()).and_then(|p| ids.get(p)).cloned();
     let resume = saved.and_then(|b| b.resume.clone().filter(|_| agent_running(b)))
         // A Hermes session came from text in the terminal: it finds the chat, and starts nothing.
-        .filter(|r| r.agent != "hermes");
+        .filter(|r| r.agent != "hermes")
+        // A remote pane's agent runs on its host: resuming it here would start it on this machine.
+        .filter(|_| s.remote.is_none());
     let command = resume.as_ref().map(|r| resume_command(r, parent.as_deref(), &default_shell()));
     let new = terms.spawn_at(SpawnOptions {
         cols: 80,
@@ -166,6 +168,7 @@ fn open(terms: &Arc<Terminals>, s: &Session, old: &str, split: Option<String>, a
         label: label.into(),
         raw: false,
         parent,
+        attach: None,
     })?;
     // Kept for the next restart, even when the agent's own hooks don't report it again.
     if let Some(r) = resume {

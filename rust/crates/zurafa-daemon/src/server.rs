@@ -263,7 +263,13 @@ enum Request {
     },
     /// One zurafa-orch command run on this machine and its output; chat::run allows only the apps' own commands.
     #[serde(rename = "ui.orch")]
-    UiOrch { id: u64, args: Vec<String> },
+    UiOrch {
+        id: u64,
+        args: Vec<String>,
+        /// A remote workspace: runs it on that workspace's host instead, through its daemon.
+        #[serde(default)]
+        session: Option<String>,
+    },
     /// A phone's pasted image or attached file, saved on the Mac so the pane's agent can read it by path.
     #[serde(rename = "ui.paste_image")]
     UiPasteImage {
@@ -358,6 +364,9 @@ enum Request {
         label: String,
         #[serde(default)]
         parent: Option<String>,
+        /// A remote workspace's tab that shows this pane of the host's (a Zur's) instead of a new shell.
+        #[serde(default)]
+        attach: Option<String>,
     },
     #[serde(rename = "layout.split")]
     Split {
@@ -659,11 +668,20 @@ async fn request(
                 Err(e) => error(id, e),
             }
         }
-        Request::UiOrch { id, args } => match tokio::task::spawn_blocking(move || crate::chat::run(&args)).await {
-            Ok(Ok(out)) => json!({"id":id,"type":"ui.orch","out":out}),
-            Ok(Err(e)) => error(id, e),
-            Err(e) => error(id, e),
-        },
+        Request::UiOrch { id, args, session } => {
+            let remote = match session {
+                None => None,
+                Some(s) => match terms.dispatcher.snapshot().sessions.get(&s) {
+                    Some(s) => s.remote.as_ref().map(crate::hosts::ssh_destination),
+                    None => return Some(error(id, format!("no workspace {s:?}"))),
+                },
+            };
+            match tokio::task::spawn_blocking(move || crate::chat::run_on(&args, remote)).await {
+                Ok(Ok(out)) => json!({"id":id,"type":"ui.orch","out":out}),
+                Ok(Err(e)) => error(id, e),
+                Err(e) => error(id, e),
+            }
+        }
         Request::UiPasteImage { id, data, name } => match B64.decode(data).map_err(|e| e.to_string()).and_then(|b| save_image(&b, name.as_deref()).map_err(|e| e.to_string())) {
             Ok(path) => json!({"id":id,"type":"ui.paste_image","path":path}),
             Err(e) => error(id, e),
@@ -737,7 +755,7 @@ async fn request(
                 if terms.dispatcher.sole_docked(session, block) {
                     let (t, session, block) = (terms.clone(), session.clone(), block.clone());
                     let (cols, rows) = terms.size(&block).unwrap_or((80, 24));
-                    let options = SpawnOptions { cols, rows, cwd: None, command: None, session, split: Some(block), axis: Axis::Horizontal, label: label(), raw: false, parent: None };
+                    let options = SpawnOptions { cols, rows, cwd: None, command: None, session, split: Some(block), axis: Axis::Horizontal, label: label(), raw: false, parent: None, attach: None };
                     match tokio::task::spawn_blocking(move || t.spawn_at(options)).await {
                         Ok(Ok(_)) => {}
                         Ok(Err(e)) => return Some(error(id, e)),
@@ -761,6 +779,7 @@ async fn request(
             command,
             label,
             parent,
+            attach,
         } => {
             let t = terms.clone();
             spawn_reply(
@@ -777,6 +796,7 @@ async fn request(
                         label,
                         raw: false,
                         parent,
+                        attach,
                     })
                 })
                 .await,
@@ -808,6 +828,7 @@ async fn request(
                         label: label(),
                         raw: false,
                         parent,
+                        attach: None,
                     })
                 })
                 .await,

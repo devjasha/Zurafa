@@ -130,6 +130,15 @@ fn follow_remote(dest: &[String], pid: u32, sink: Weak<Follow>) {
     }
 }
 
+/// Runs one zurafa-orch command here, or on the host at SSH destination `remote`, and returns what it printed.
+pub fn run_on(args: &[String], remote: Option<Vec<String>>) -> Result<String, String> {
+    match remote {
+        // Checked here too, though the host checks again: this machine sends a host only what the apps run.
+        Some(dest) if allowed(args) => crate::remote::orch(&dest, args),
+        _ => run(args),
+    }
+}
+
 /// Runs one zurafa-orch command and returns what it printed.
 pub fn run(args: &[String]) -> Result<String, String> {
     if !allowed(args) {
@@ -155,7 +164,7 @@ fn allowed(args: &[String]) -> bool {
             args.len() > 2 && args[2..].chunks(2).all(|p| p.len() == 2 && matches!(p[0].as_str(), "--model" | "--effort" | "--mode") && word(&p[1]))
         }
         Some("spawn" | "threads" | "models" | "commands" | "files") => true,
-        Some("captain") => matches!(at(1), Some("list" | "new" | "start" | "adopt" | "release" | "remove" | "wake" | "answer" | "send")),
+        Some("captain") => matches!(at(1), Some("list" | "new" | "start" | "adopt" | "release" | "remove" | "wake" | "answer" | "send" | "avatar")),
         _ => false,
     }
 }
@@ -167,6 +176,7 @@ fn only_app_commands_reach_orch() {
     assert!(!allowed(&v(&["set", "t1", "--model", "a b"])));
     assert!(!allowed(&v(&["set", "t1", "--yolo", "x"])));
     assert!(allowed(&v(&["captain", "answer", "x", "1", "--drop"])));
+    assert!(allowed(&v(&["captain", "avatar", "x", "aGk="])));
     assert!(!allowed(&v(&["captain", "rm-rf"])));
     assert!(!allowed(&v(&["captain"])));
     assert!(!allowed(&v(&["notes", "write"])));

@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# zurafa-chat and zurafa-orch: every copy of a pin agrees and points at a pushed commit (scripts/pins.sh).
+exec "$(git rev-parse --show-toplevel)/scripts/pins.sh" check

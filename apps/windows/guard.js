@@ -18,8 +18,8 @@ function orchRefusal(args) {
   }
   if (cmd === 'captain') {
     if (sub === 'list' || sub === 'release') return false;
-    if (!['new', 'start', 'adopt', 'remove', 'wake', 'answer', 'send'].includes(sub)) return `not a Captain command this app runs: ${sub}`;
-    return !captainName.test(name || '') && 'A Captain\'s name is lowercase letters, digits, - and _ (at most 40).';
+    if (!['new', 'start', 'adopt', 'remove', 'wake', 'answer', 'send', 'avatar'].includes(sub)) return `not a Zur command this app runs: ${sub}`;
+    return !captainName.test(name || '') && 'A Zur\'s name is lowercase letters, digits, - and _ (at most 40).';
   }
   return `not a zurafa-orch command this app runs: ${cmd}`;
 }
