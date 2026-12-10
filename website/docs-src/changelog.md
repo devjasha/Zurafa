@@ -2,6 +2,16 @@
 
 What changed in each Zurafa release. On the Mac, Zurafa installs updates itself through Sparkle, so you get these without downloading again. Downloads for every version are on [GitHub releases](https://github.com/devjasha/Zurafa/releases).
 
+## 0.1.58
+
+**December 10, 2026**
+
+- **Each Zur in its own workspace.** A Zur starts in a workspace of its own (`zur-NAME`), one pane, and is found again by its chat, its pane or its tab, so messages, wake-ups and requests always reach the same Zur. Sending to a Zur from several places at once starts it only once. Zurs on Pi keep their chat between starts too.
+- **Crew that outlive their Zur.** Closing a Zur no longer closes its crew: they keep working, rejoin the Zur when it starts again, and the Zur is told each time one of them finishes a turn. On every turn a Zur sees its crew, what it still needs from you and its skills.
+- **Nothing gets lost.** A message for a Zur that is on a dialog or still starting waits and is typed once it's ready. Asking you the same thing twice keeps one request. `captain wake NAME add "in 30m" -- …` sets a one-time wake-up, and wake-ups missed while the Mac slept run once.
+- **Safer typing.** A Zur's message is never typed into a shell left in its tab or into a pane that took its old id after Zurafa restarted. A Zur whose agent won't start is retried after ten minutes instead of opening a tab each minute.
+- **Panes find the zurafa-orch Zurafa ships**, after any copy of your own.
+
 ## 0.1.57
 
 **December 9, 2026**
