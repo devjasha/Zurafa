@@ -62,7 +62,7 @@ extension BlockSnapshot {
                 if let reply = try? await MacClient.shared.request(request), let lines = reply.lines {
                     if !lines.isEmpty {
                         var log = self.log
-                        lines.forEach { log.add(Data($0.utf8)) }
+                        log.add(lines.map { Data($0.utf8) })
                         // New lines rise into place once the chat has loaded; its history lands at once.
                         if self.log.items.isEmpty || UIAccessibility.isReduceMotionEnabled { self.log = log }
                         else { withAnimation(.snappy(duration: 0.3)) { self.log = log } }
@@ -638,7 +638,7 @@ struct PhoneTurn: View {
                 .disabled(turn.work.isEmpty)
                 if shown {
                     VStack(alignment: .leading, spacing: 14) {
-                        ForEach(turn.steps) { PhoneWorkStep(step: $0, live: live).transition(.rise) }
+                        ForEach(turn.steps) { PhoneWorkStep(step: $0, live: live).transition($0.isTools ? .rise : .identity) }
                     }
                     .padding(.leading, 10)
                     .overlay(alignment: .leading) { Rectangle().fill(Color.primary.opacity(0.15)).frame(width: 1) }
@@ -648,11 +648,12 @@ struct PhoneTurn: View {
             if let answer = turn.answer {
                 // The answer sits in a bubble on the left, as on the Mac; the work stays bare on its rail.
                 PhoneMarkdown(text: answer.text).equatable()
+                    .streamIn(answer.arrived, length: answer.text.count)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 14).padding(.vertical, 10)
                     .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
-                    .transition(.rise)
+                    .flyIn(answer.arrived)
                 HStack(spacing: 10) {
                     Button { UIPasteboard.general.string = answer.text } label: { Image(systemName: "doc.on.doc") }
                         .buttonStyle(.plain).accessibilityLabel("Copy the answer")
@@ -772,6 +773,8 @@ private struct PhoneWorkRow: View {
         } else {
             // What the agent says between its steps: its own words, so as readable as its answer.
             PhoneMarkdown(text: item.text).equatable()
+                .streamIn(item.arrived, length: item.text.count)
+                .flyIn(item.arrived)
         }
     }
 

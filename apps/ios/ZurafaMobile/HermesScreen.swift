@@ -32,7 +32,7 @@ import SwiftUI
                     let lines = reply.lines ?? []
                     // A `mode` line opens a follow: another chat starts over.
                     var log = lines.contains { $0.contains("\"kind\":\"mode\"") } ? ChatLog() : self.log
-                    lines.forEach { log.add(Data($0.utf8)) }
+                    log.add(lines.map { Data($0.utf8) })
                     if !lines.isEmpty { withAnimation(.snappy(duration: 0.3)) { self.log = log } }
                     next = reply.next ?? next
                     busy = reply.busy ?? false
