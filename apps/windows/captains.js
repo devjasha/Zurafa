@@ -26,7 +26,8 @@ function zurHosts() {
 /** Reads the Zurs, here every 5 s and on remote hosts every 15 s; tells you of each new request. */
 async function refreshCaptains() {
   if (!snap) return; // not connected yet
-  const hosts = zurHosts();
+  // A daemon older than this app ignores ui.orch's `session` and would list this PC's Zurs again as each host's.
+  const hosts = link.stale ? [] : zurHosts();
   // shortcut: remote hosts are read every third time, each over a new connection; keep one open per host if that lags.
   const reading = [null, ...(captains.tick++ % 3 === 0 ? hosts : [])];
   await Promise.all(reading.map(async (host) => {
@@ -101,10 +102,40 @@ function toggleCaptains(id) {
 }
 
 const captainDot = (status) => el('span', `dot ${status}`);
-/** A Zur's picture, round, or its initial. */
+// The Mac's and phone's pixel avatars (zurafa-chat PixelAvatar.swift), 12 rows of 12 each: robot, cat, fox, ghost,
+// owl, frog, alien, slime, knight, wizard. Colors: red, orange, yellow, green, teal, blue, purple, pink.
+const PIXEL_ART = [
+  '.....ll..........oo.......oooooooo...ollmmmmmmo.domwwmmwwmoddomwkmmwkmoddommmmmmmmod.ommkkkkmmo..olmmmmmmdo...oooooooo.....odmmdo.....oooooooo..',
+  '.o........o..oo......oo..olo....omo..olmoooommo..ommmmmmmmo.omkwmmmmkwmoomkkmmmmkkmoormmmrrmmmro.ommkmmkmmo..olmmkkmmdo...oommmmoo......oooo....',
+  'o..........ooo........ooowo......owoowmoooooomwoommmmmmmmmmoomkwmmmmkwmoomkkmmmmkkmo.owwmmmmwwo...owwwwwwo.....owkkwo.......owwo.........oo.....',
+  '....oooo......oollmmoo...ollmmmmmmo..olmmmmmmmo.omwkmmmmwkmoomkkmmmmkkmoommmmmmmmmmoommmmkkmmmmoommmmmmmmmmoommmmmmmmmdoomo.ommo.omo.o...oo...o.',
+  '.o........o..oo......oo..ommmmmmmmo.ommmmmmmmmmoomwwwmmwwwmoowwkwmmwkwwoomwwwyywwwmoommmmyymmmmoomlmlmmlmlmoomllllllllmo.ommllllmmo...oyyooyyo..',
+  '.............ooo....ooo.owkwo..owkwoowwwoooowwwoommmmmmmmmmoollmmmmmmmmoorkmmmmmmkroommkkkkkkmmo.ommmmmmmmo..ollllllllo.oommoooommoooddo....oddo',
+  '.l........l...o......o.....oooooo.....ommmmmmo...olmmmmmmmo.ommmmmmmmmmookkkmmmmkkkookwkkmmkkwko.okkmmmmkko...ommmmmmo.....omkkmo.......oooo....',
+  '.................oo.........olmo.......olmmmo.....olmmmmmo...olmmmmmmmo..omkwmmkwmo.ommkkmmkkmmoormmkmmkmmroommmmkkmmmmoodmmmmmmmmdo.oooooooooo.',
+  '......ll.........ll........oooooo.....ollmmmmo...olmmmmmmmo..ommmmmmmmo..okykkkkyko..omddmmddmo..omkmmmmkmo..ommmmmmmmo...oddmmddo.....oooooo...',
+  '.....o..........omo.........ommo.......omymo.......ommmmo.....ommmmmmo..oddddddddddo..osksskso....owsssswo....owwwwwwo.....owwwwo.......owwo....',
+];
+const PIXEL_COLORS = [0xE5484D, 0xF2853A, 0xF5C542, 0x46A758, 0x12A594, 0x3E7BFA, 0x8E4EC6, 0xE93D82];
+/** The pixel avatar a Zur without a picture wears, picked from its name as the Mac's Captain.pixel does. */
+function zurPixel(name) {
+  let h = 0;
+  for (const ch of name) h = (h * 31 + ch.codePointAt(0)) & 0xFFFFFF;
+  return { art: PIXEL_ART[h % PIXEL_ART.length], rgb: PIXEL_COLORS[Math.floor(h / 7) % PIXEL_COLORS.length] };
+}
+/** That avatar on a 12×12 canvas, scaled up unsmoothed by CSS. */
+function pixelCanvas({ art, rgb }) {
+  const canvas = el('canvas', 'pixel'), g = canvas.getContext('2d');
+  canvas.width = canvas.height = 12;
+  const mix = (to, t) => `rgb(${[16, 8, 0].map((b) => Math.round(((rgb >> b) & 0xFF) + (to - ((rgb >> b) & 0xFF)) * t)).join()})`;
+  const shade = { o: mix(0, 0.65), d: mix(0, 0.3), m: mix(0, 0), l: mix(255, 0.45), w: '#f5f5f5', k: '#1f1f29', r: '#ff8fa3', y: '#ffd44d', s: '#f5c9a1' };
+  [...art].forEach((c, i) => { if (shade[c]) { g.fillStyle = shade[c]; g.fillRect(i % 12, Math.floor(i / 12), 1, 1); } });
+  return canvas;
+}
+/** A Zur's picture, round, or its pixel avatar. */
 function zurFace(c, size) {
-  const face = c.avatar ? el('img', 'face') : el('span', 'face', (c.name || '?')[0].toUpperCase());
-  if (c.avatar) { face.src = `data:image/jpeg;base64,${c.avatar}`; face.alt = ''; }
+  const face = c.avatar ? el('img', 'face') : el('span', 'face pixelface');
+  if (c.avatar) { face.src = `data:image/jpeg;base64,${c.avatar}`; face.alt = ''; } else { const px = face.appendChild(pixelCanvas(zurPixel(c.name || '?'))); px.style.width = px.style.height = `${Math.round(size * 0.68)}px`; }
   face.style.width = face.style.height = `${size}px`;
   face.style.fontSize = `${Math.round(size * 0.45)}px`;
   return face;
@@ -240,6 +271,24 @@ function needCard(c, n) {
   return add(el('div', 'need'), add(el('div', 'row'), el('b', '', n.kind), el('span', 'grow'), el('span', 'soft small', `from ${n.label || n.pane || c.name}`)),
     el('p', '', n.text), answer, add(el('div', 'row'), el('span', 'grow'), approve, send, drop));
 }
+
+/** The vertical sidebar's Zurs, above the workspaces, as the Mac's: a click opens that Zur's chat beside the panes. */
+function zurSidebar() {
+  if (!captains.list.length) return [];
+  return [el('h2', '', 'Zurs'), ...captains.list.map((c) => {
+    const n = (c.needs || []).length, b = el('button', `arow zrow${captains.open && zurId(shownCaptain()) === zurId(c) ? ' on' : ''}`);
+    b.dataset.k = `zur ${zurId(c)}`;
+    const crew = c.crew.length && el('span', 'soft', String(c.crew.length));
+    if (crew) crew.title = `${c.crew.length} in the crew`;
+    const badge = n && el('i', 'zbadge', String(n));
+    if (badge) badge.title = `${n} waiting on you`;
+    add(b, zurFace(c, 18), captainDot(c.status), el('span', 't', c.host ? `${c.name} · ${c.host.name}` : c.name), crew, badge);
+    b.onclick = () => toggleCaptains(zurId(c));
+    return b;
+  })];
+}
+/** What the sidebar's Zurs show, so it redraws when one changes. */
+const zurSidebarKey = () => [captains.open, captains.shown, captains.list.map((c) => [zurId(c), c.status, c.crew.length, (c.needs || []).length, c.avatar?.length])];
 
 /** The bar's button for the Zurs, with the number of requests waiting on you; hidden until there is a Zur. */
 function captainsButton() {

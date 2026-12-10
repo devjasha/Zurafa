@@ -310,8 +310,9 @@ function drawBar(s, w) {
     const all = ordered().map((x) => ({ x, tabs: info(x).filter((t) => !Model.nested(x.windows, x.blocks, t.w)) }));
     const agentsOf = (t) => t.agents.map((id) => { const m = metaOf(id); return [id, m.title, m.state, m.program]; });
     const records = (t) => Model.panes(t.w).flatMap((id) => metaOf(id).statuses.filter(([k, r]) => k || r.title || ['blocked', 'error'].includes(r.state)).map(([k, r]) => [k, r, metaOf(id).program]));
-    part(side, [common, all.map(({ x, tabs }) => [x.session_id, x.label, x.hidden, (x.hidden || []).map((id) => metaOf(id).title), tabs.map((t) => [{ ...t, m: 0, w: t.w.selected_block }, agentsOf(t), records(t)])])], () => {
+    part(side, [common, zurSidebarKey(), all.map(({ x, tabs }) => [x.session_id, x.label, x.hidden, (x.hidden || []).map((id) => metaOf(id).title), tabs.map((t) => [{ ...t, m: 0, w: t.w.selected_block }, agentsOf(t), records(t)])])], () => {
       const list = el('div', 'list scroll');
+      list.append(...zurSidebar());
       for (const { x, tabs } of all) {
         list.append(el('h2', '', x.remote ? `${x.label} · ${x.remote.hostname}` : x.label));
         for (const t of tabs) list.append(t.agents.length ? agentCard(x, t) : sideTab(x, t, records(t)));
