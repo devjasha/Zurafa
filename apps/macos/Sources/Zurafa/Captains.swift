@@ -214,6 +214,39 @@ extension Captains {
     func face(_ c: Captain, size: CGFloat = 20, status: Bool = false) -> ZurFace {
         ZurFace(photo: photos[c.id], name: c.name, size: size, status: status ? c.status : nil, pixel: c.pixel)
     }
+
+    /// The Zur that leads `c`: on its machine by `lead`; a Zur on another device is led from this Mac
+    /// when a Zur here lists it in `remoteMembers` (as `NAME@HOST`, HOST as the app names the host).
+    static func lead(of c: Captain, in list: [Captain]) -> Captain? {
+        if let host = c.host, let here = list.first(where: { $0.host == nil && ($0.remoteMembers ?? []).contains("\(c.name)@\(host.name)") }) { return here }
+        return c.lead.flatMap { l in list.first { $0.host == c.host && $0.name == l && $0.id != c.id } }
+    }
+
+    /// The Zurs as a tree: each lead followed by its members, one level deeper each.
+    static func tree(_ list: [Captain]) -> [(captain: Captain, depth: Int)] {
+        var out: [(captain: Captain, depth: Int)] = []
+        func add(_ c: Captain, _ depth: Int) {
+            guard depth < 8, !out.contains(where: { $0.captain.id == c.id }) else { return }
+            out.append((c, depth))
+            for m in list where lead(of: m, in: list)?.id == c.id { add(m, depth + 1) }
+        }
+        for c in list where lead(of: c, in: list) == nil { add(c, 0) }
+        for c in list { add(c, 0) } // leads in a loop, shown anyway
+        return out
+    }
+
+    /// Who `c` leads: Zurs in the list, and members on other devices this Mac doesn't read (by `NAME@HOST`).
+    static func members(of c: Captain, in list: [Captain]) -> (listed: [Captain], unlisted: [String]) {
+        let listed = list.filter { lead(of: $0, in: list)?.id == c.id }
+        let shown = Set(listed.compactMap { m in m.host.map { "\(m.name)@\($0.name)" } })
+        return (listed, (c.remoteMembers ?? []).filter { !shown.contains($0) })
+    }
+
+    /// Puts `c` in `lead`'s team (a Zur on this Mac), or takes it out with nil.
+    func setLead(_ c: Captain, to lead: String?) async {
+        let name = c.host.map { "\(c.name)@\($0.name)" } ?? c.name
+        await run(["lead", name] + (lead.map { [$0] } ?? ["--clear"]))
+    }
 }
 
 /// A pane's chat; a Zur's shows its name and picture on its turns.
@@ -264,7 +297,7 @@ struct CaptainsSidebarSection: View {
             Text("Zurs")
                 .font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.inkSoft)
                 .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 4)
-            ForEach(captains.list) { c in
+            ForEach(Captains.tree(captains.list), id: \.captain.id) { c, depth in
                 let on = ws.captainsOpen && ws.captainShown == c.id
                 Button { ws.openCaptain(c.id) } label: {
                     HStack(spacing: 8) {
@@ -281,7 +314,7 @@ struct CaptainsSidebarSection: View {
                     }
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.ink)
-                    .padding(.horizontal, 12).frame(height: 28)
+                    .padding(.horizontal, 12).padding(.leading, CGFloat(depth) * 16).frame(height: 28)
                     .background(on ? Theme.activeTab.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 8))
                     .contentShape(Rectangle())
                 }
@@ -339,6 +372,8 @@ struct CaptainsPanel: View {
                     .frame(maxHeight: 260).fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 12).padding(.bottom, 10)
                 }
+                let team = Captains.members(of: c, in: captains.list)
+                if !team.listed.isEmpty || !team.unlisted.isEmpty { TeamStrip(captain: c, listed: team.listed, unlisted: team.unlisted).padding(.bottom, 10) }
                 if c.pane != nil { CrewStrip(captain: c).padding(.bottom, 10) }
                 Divider().opacity(0.35)
                 chat(c)
@@ -374,6 +409,15 @@ struct CaptainsPanel: View {
             Menu {
                 if let pane = captains.localPane(c, in: ws) { Button("Show Terminal") { ws.jump(to: pane) } }
                 Button("Change Picture…") { captains.choosePicture(for: c) }
+                let lead = Captains.lead(of: c, in: captains.list)
+                let leads = captains.list.filter { $0.host == nil && $0.id != c.id }
+                if !leads.isEmpty {
+                    Picker("Team Lead", selection: Binding(get: { lead?.host == nil ? lead?.name ?? "" : "" },
+                                                           set: { l in Task { await captains.setLead(c, to: l.isEmpty ? nil : l) } })) {
+                        Text("None").tag("")
+                        ForEach(leads) { Text($0.name).tag($0.name) }
+                    }
+                }
                 if c.avatar != nil { Button("Remove Picture") { Task { await captains.run(["avatar", c.name, "--clear"], on: c.host) } } }
                 Divider()
                 Button("Archive Zur…", role: .destructive) { confirmArchive = true }
@@ -423,7 +467,8 @@ private struct NeedCard: View {
             HStack {
                 Label(need.kind.capitalized, systemImage: symbol).font(.caption.weight(.semibold)).foregroundStyle(.orange)
                 Spacer(minLength: 0)
-                Text("from \(need.label?.isEmpty == false ? need.label! : need.pane ?? captain.name)").font(.caption).foregroundStyle(.secondary)
+                Text("from \(need.label?.isEmpty == false ? need.label! : need.pane ?? captain.name)\(need.zur.flatMap { $0 == captain.name || (need.label ?? "").contains($0) ? nil : " · \($0)" } ?? "")")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Text(need.text).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 6) {
@@ -457,6 +502,52 @@ private struct NeedCard: View {
 
     private func dismiss() {
         Task { await Captains.shared.run(["answer", captain.name, "\(need.id)", "--drop"], on: captain.host) }
+    }
+}
+
+/// The Zurs a lead leads, a card each: status and latest word. A card shows that Zur in the panel.
+private struct TeamStrip: View {
+    @EnvironmentObject var ws: Workspace
+    @ObservedObject private var captains = Captains.shared
+    let captain: Captain, listed: [Captain], unlisted: [String]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Team · \(listed.count + unlisted.count)").font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal, 12)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(listed) { m in
+                        Button { ws.captainShown = m.id } label: {
+                            card(face: captains.face(m, size: 24, status: true), name: m.host.map { "\(m.name) · \($0.name)" } ?? m.name,
+                                 line: m.message.isEmpty ? (m.status == "closed" ? "Not running" : m.status.capitalized) : m.message)
+                        }
+                        .buttonStyle(.plain).help(m.message.isEmpty ? m.name : m.message)
+                    }
+                    // On a device this Mac doesn't read: as this Mac's supervisor last saw it.
+                    ForEach(unlisted, id: \.self) { spec in
+                        let seen = captain.remoteSeen?[spec]
+                        let line = seen?.reachable == false ? "Out of reach" : seen?.message.flatMap { $0.isEmpty ? nil : $0 } ?? seen?.status?.capitalized ?? "Not looked at yet"
+                        card(face: ZurFace(photo: nil, name: spec, size: 24, status: seen?.reachable == false ? "closed" : seen?.status), name: spec, line: line)
+                            .help(seen?.error ?? spec)
+                    }
+                }
+                .padding(.horizontal, 12)
+            }
+        }
+    }
+
+    private func card(face: ZurFace, name: String, line: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            face
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                Text(inlineMarkdown(line)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(8).frame(width: 190, height: 52, alignment: .topLeading)
+        .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .contentShape(Rectangle())
     }
 }
 
@@ -562,6 +653,13 @@ private struct ZurInfo: View {
                     file("Plan", "NOTES.md")
                     Button("Show Folder in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: captain.dir)]) }
                 }
+                Section {
+                    PlaceList()
+                } header: {
+                    Text("Places")
+                } footer: {
+                    Text("Folders every Zur on this Mac may send its crew to.").font(.caption).foregroundStyle(.secondary)
+                }
             }
         }
         .formStyle(.grouped)
@@ -621,6 +719,8 @@ struct NewCaptain: View {
     @State private var agent = "claude"
     @State private var folder = ""
     @State private var goal = ""
+    /// The Zur on this Mac that leads it, "" for none.
+    @State private var lead = ""
     @State private var picture: String?
     @State private var promote = false
     @State private var working = false
@@ -641,7 +741,6 @@ struct NewCaptain: View {
     private var missing: String? {
         if slug.isEmpty { return "Give the Zur a name." }
         if captains.list.contains(where: { $0.name == slug && $0.host?.id == host?.id }) { return "There is a Zur called \(slug) there already." }
-        if !promoting && folder.isEmpty { return "Choose the folder it works in." }
         return nil
     }
 
@@ -678,7 +777,7 @@ struct NewCaptain: View {
                     if let host {
                         LabeledContent("Folder") {
                             HStack {
-                                TextField("Folder", text: $folder, prompt: Text("A folder on \(host.name)")).labelsHidden()
+                                TextField("Folder", text: $folder, prompt: Text("Any of its places")).labelsHidden()
                                 Menu {
                                     ForEach(hostFolders, id: \.self) { f in Button(f) { folder = f } }
                                 } label: { Image(systemName: "folder") }
@@ -689,13 +788,22 @@ struct NewCaptain: View {
                     } else {
                         LabeledContent("Folder") {
                             HStack {
-                                Text(folder.isEmpty ? "None" : folder).lineLimit(1).truncationMode(.middle).foregroundStyle(folder.isEmpty ? .secondary : .primary)
+                                Text(folder.isEmpty ? "Any of your places" : folder).lineLimit(1).truncationMode(.middle).foregroundStyle(folder.isEmpty ? .secondary : .primary)
+                                if !folder.isEmpty { Button("Clear") { folder = "" } }
                                 Button("Choose…") { choose() }
                             }
                         }
                     }
                 }
                 TextField("Goal", text: $goal, prompt: Text("Ship the iPhone app's offline mode"), axis: .vertical).lineLimit(3...6)
+                let leads = captains.list.filter { $0.host == nil }
+                if !leads.isEmpty {
+                    Picker("Team Lead", selection: $lead) {
+                        Text("None").tag("")
+                        ForEach(leads) { Text($0.name).tag($0.name) }
+                    }
+                    .help("A lead hands its members work, hears when they finish, and sees their requests first")
+                }
             }
             if let text = problem ?? missing {
                 Text(text).foregroundStyle(problem == nil ? Color.secondary : Color.red).font(.callout)
@@ -709,12 +817,8 @@ struct NewCaptain: View {
                 Button("Create") { create() }.disabled(missing != nil || working)
             }
         }
-        .onAppear { folder = localFolder }
-        .onChange(of: hostID) { folder = hostID.isEmpty ? localFolder : ""; problem = nil }
+        .onChange(of: hostID) { folder = ""; problem = nil }
     }
-
-    /// The focused pane's folder, when that pane is on this Mac.
-    private var localFolder: String { ws.currentSession?.remote == nil ? ws.meta(ws.tab.focus).pwd ?? "" : "" }
 
     private func choose() {
         let panel = NSOpenPanel()
@@ -729,17 +833,57 @@ struct NewCaptain: View {
         problem = nil
         let name = slug, host = host
         var args = ["new", name]
-        if promoting, let thread = focusedThread { args += ["--from", thread.session] } else { args += ["--agent", agent, "--cwd", folder.trimmingCharacters(in: .whitespaces)] }
+        let folder = folder.trimmingCharacters(in: .whitespaces)
+        if promoting, let thread = focusedThread { args += ["--from", thread.session] } else { args += ["--agent", agent] + (folder.isEmpty ? [] : ["--cwd", folder]) }
         let goal = goal.trimmingCharacters(in: .whitespacesAndNewlines)
         if !goal.isEmpty { args += ["--goal", goal] }
+        // A lead on this Mac: a Zur here joins at once; one on a host, from here once it exists.
+        let lead = lead
+        if !lead.isEmpty && host == nil { args += ["--lead", lead] }
         Task {
             defer { working = false }
             let captains = Captains.shared
             guard await captains.run(args, on: host) != nil else { problem = captains.problem; return }
             if let picture { await captains.run(["avatar", name, picture], on: host) }
+            if let host, !lead.isEmpty { await captains.run(["lead", "\(name)@\(host.name)", lead]) }
             ws.openCaptain(host.map { "\(name)@\($0.id)" } ?? name)
             dismiss()
             await captains.start(name, on: host, in: ws)
         }
+    }
+}
+
+/// The places every Zur on this Mac may send its crew to (`captain places`).
+private struct PlaceList: View {
+    @State private var places: [String] = []
+
+    var body: some View {
+        Group {
+            if places.isEmpty { Text("None yet: a Zur asks you which folder a task is in.").foregroundStyle(.secondary) }
+            ForEach(places, id: \.self) { p in
+                HStack {
+                    Text((p as NSString).abbreviatingWithTildeInPath).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 0)
+                    Button { change(["remove", p]) } label: { Image(systemName: "minus.circle") }.buttonStyle(.borderless).help("Remove")
+                }
+            }
+            Button("Add Folder…") {
+                let panel = NSOpenPanel()
+                panel.canChooseDirectories = true
+                panel.canChooseFiles = false
+                panel.allowsMultipleSelection = true
+                guard panel.runModal() == .OK else { return }
+                Task { for url in panel.urls { await Captains.shared.run(["places", "add", url.path]) }; await load() }
+            }
+        }
+        .task { await load() }
+    }
+
+    private func load() async {
+        if let data = await runOrch(["captain", "places", "--json"]), let list = try? JSONDecoder().decode([String].self, from: data) { places = list }
+    }
+
+    private func change(_ args: [String]) {
+        Task { await Captains.shared.run(["places"] + args); await load() }
     }
 }

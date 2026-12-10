@@ -674,6 +674,7 @@ function ask(heading, fields, submit, verb = 'Save', extra = []) {
     for (const o of f.options || []) { const x = el('option', '', o.label); x.value = o.value; i.append(x); }
     if (f.type === 'checkbox') i.checked = !!f.value; else if (f.value !== undefined) i.value = f.value;
     if (f.required) i.required = true;
+    if (f.placeholder) i.placeholder = f.placeholder;
     l.append(i);
     if (f.type === 'checkbox') l.append(f.label);
     form.append(l);

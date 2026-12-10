@@ -23,7 +23,7 @@ struct SessionsView: View {
         NavigationStack(path: $path) {
             Group {
                 // shortcut: a Zur's screen is pushed as "zur:ID" beside the pane ids; a typed path if more kinds come.
-                if zursOnly { ZursList { "zur:\($0.id)" } } else { SessionsList { path.append($0) } }
+                if zursOnly { ZursList() } else { SessionsList { path.append($0) } }
             }
             .navigationTitle(zursOnly ? "Zurs" : title)
             .navigationBarTitleDisplayMode(.inline)

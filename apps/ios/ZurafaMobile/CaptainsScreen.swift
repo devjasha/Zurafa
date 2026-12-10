@@ -49,6 +49,38 @@ import SwiftUI
         return fresh
     }
 
+    /// The Zur in the list that leads `c`: for a remote Zur, the Mac's Zur that names it among its remote members,
+    /// else the one its own host names.
+    func lead(of c: Captain) -> Captain? {
+        if let host = c.host, let mine = list.first(where: { $0.host == nil && $0.remoteMembers?.contains("\(c.name)@\(host.name)") == true }) {
+            return mine
+        }
+        guard let name = c.lead else { return nil }
+        return list.first { $0.host == c.host && $0.name == name }
+    }
+
+    func members(of c: Captain) -> [Captain] { list.filter { lead(of: $0)?.id == c.id } }
+
+    /// Remote members of `c` ("NAME@HOST") whose host isn't read here, so only `remoteSeen` tells of them.
+    func unreadMembers(of c: Captain) -> [String] {
+        (c.remoteMembers ?? []).filter { key in !list.contains { z in z.host.map { "\(z.name)@\($0.name)" } == key } }
+    }
+
+    /// The list as a tree: each Zur with its depth, its members right under it. A loop or a lead not in the list
+    /// leaves a Zur at the top; deeper than 8 levels it is shown at the top too.
+    var tree: [(captain: Captain, depth: Int)] {
+        var out: [(captain: Captain, depth: Int)] = []
+        var placed = Set<String>()
+        func add(_ c: Captain, _ depth: Int) {
+            guard depth < 8, placed.insert(c.id).inserted else { return }
+            out.append((c, depth))
+            for m in members(of: c) { add(m, depth + 1) }
+        }
+        for c in list where lead(of: c) == nil { add(c, 0) }
+        for c in list where !placed.contains(c.id) { add(c, 0) }
+        return out
+    }
+
     private static func orch(_ args: [String], on host: ZurHost?) async throws -> String {
         var request: [String: JSONValue] = ["type": .string("ui.orch"), "args": .array(args.map { .string($0) })]
         if let host { request["session"] = .string(host.session) }
@@ -205,34 +237,34 @@ struct CaptainsScreen: View {
 
     var body: some View {
         NavigationStack {
-            ZursList { $0.id }
+            ZursList()
                 .navigationTitle("Zurs")
                 .navigationBarTitleDisplayMode(.inline)
-                .navigationDestination(for: String.self) { CaptainDetail(id: $0) }
+                .navigationDestination(for: String.self) { CaptainDetail(id: String($0.dropFirst(4))) }
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
         }
         .modifier(MacLook())
     }
 }
 
-/// Every Zur as a conversation: its face, name and latest word, a dot while it waits on you. `link` is the
-/// navigation value that opens one, for whichever stack the list is in.
+/// Every Zur as a conversation: its face, name and latest word, a dot while it waits on you; a team's members
+/// under their lead. A row pushes "zur:ID".
 struct ZursList: View {
-    let link: (Captain) -> String
     @ObservedObject private var captains = PhoneCaptains.shared
     @State private var query = ""
     @State private var creating = false
 
     var body: some View {
-        let shown = captains.list.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) || $0.message.localizedCaseInsensitiveContains(query) }
+        let shown = captains.tree.filter { e in query.isEmpty || e.captain.name.localizedCaseInsensitiveContains(query) || e.captain.message.localizedCaseInsensitiveContains(query) }
         List {
             if captains.list.isEmpty {
                 Text("A Zur is an agent on your Mac, or on one of its remote hosts, that leads a crew of agents, keeps its plan in files, and only asks you what needs you.")
                     .foregroundStyle(.secondary).listRowSeparator(.hidden)
             }
-            ForEach(shown) { c in
+            ForEach(shown, id: \.captain.id) { e in
                 // A chat list, not a settings list: the link without its chevron.
-                ZurRow(captain: c).background { NavigationLink(value: link(c)) { EmptyView() }.opacity(0) }
+                ZurRow(captain: e.captain).background { NavigationLink(value: "zur:\(e.captain.id)") { EmptyView() }.opacity(0) }
+                    .padding(.leading, CGFloat(e.depth) * 28)
                     .listRowSeparator(.hidden)
             }
         }
@@ -305,6 +337,7 @@ struct CaptainDetail: View {
                     .frame(maxHeight: 300).fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal).padding(.top, 8)
                 }
+                if !captains.members(of: c).isEmpty || !captains.unreadMembers(of: c).isEmpty { PhoneTeamStrip(captain: c).padding(.top, 8) }
                 if c.pane != nil { PhoneCrewStrip(captain: c).padding(.vertical, 8) }
                 Divider()
                 if let here = captains.localPane(c) {
@@ -387,13 +420,64 @@ private struct PhoneCrewStrip: View {
     }
 }
 
-/// What the Zur keeps besides its chat: its picture, digest and wake-ups.
+/// The Zurs this one leads, a card each, as the crew's: one in the list opens its screen; one on a host not read
+/// here shows what this Zur's machine last saw of it.
+private struct PhoneTeamStrip: View {
+    let captain: Captain
+    @ObservedObject private var captains = PhoneCaptains.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Team").font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(captains.members(of: captain)) { m in
+                        NavigationLink(value: "zur:\(m.id)") {
+                            card(photo: captains.photos[m.id], name: m.name, host: m.host?.name, status: m.status, message: m.message)
+                        }
+                        .tint(.primary)
+                    }
+                    ForEach(captains.unreadMembers(of: captain), id: \.self) { key in
+                        let seen = captain.remoteSeen?[key]
+                        let at = key.lastIndex(of: "@") ?? key.endIndex
+                        card(photo: nil, name: String(key[..<at]), host: at < key.endIndex ? String(key[key.index(after: at)...]) : nil,
+                             status: seen?.status ?? "closed", message: seen?.reachable == false ? "Out of reach" : seen?.message ?? "")
+                    }
+                }
+                .padding(.horizontal)
+            }
+        }
+    }
+
+    private func card(photo: UIImage?, name: String, host: String?, status: String, message: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            PhoneZurFace(photo: photo, name: name, size: 28, working: status == "working")
+                .overlay(alignment: .bottomTrailing) { Circle().fill(statusColor(status)).frame(width: 8, height: 8) }
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 4) {
+                    Text(name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    if let host { Text(host).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
+                }
+                let said = message.isEmpty ? (status == "closed" ? "Not running" : status.capitalized) : message
+                Text((try? AttributedString(markdown: said, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(said))
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(10).frame(width: 200, height: 64, alignment: .topLeading)
+        .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+}
+
+/// What the Zur keeps besides its chat: its picture, team lead, digest and wake-ups; for the Mac's Zurs, their places.
 private struct PhoneZurInfo: View {
     let captain: Captain
     @ObservedObject private var captains = PhoneCaptains.shared
     @Environment(\.dismiss) private var dismiss
     @State private var when = "weekdays 09:00"
     @State private var wakeText = ""
+    @State private var places: [String] = []
+    @State private var placeText = ""
 
     var body: some View {
         let c = captains.list.first { $0.id == captain.id } ?? captain
@@ -411,6 +495,18 @@ private struct PhoneZurInfo: View {
                     ZurPhotoPicker(title: c.avatar == nil ? "Choose Picture" : "Change Picture") { picture in
                         Task { await captains.run(["avatar", c.name, picture], on: c.host) }
                     }
+                }
+                Section {
+                    // The lead is set on the Mac, where its Zurs are; a remote Zur is named NAME@HOST there.
+                    Picker("Team lead", selection: Binding(get: { captains.lead(of: c).flatMap { $0.host == nil ? $0.name : nil } ?? "" }, set: { lead in
+                        let name = c.host.map { "\(c.name)@\($0.name)" } ?? c.name
+                        Task { await captains.run(["lead", name] + (lead.isEmpty ? ["--clear"] : [lead])) }
+                    })) {
+                        Text("None").tag("")
+                        ForEach(captains.list.filter { $0.host == nil && $0.id != c.id }) { Text($0.name).tag($0.name) }
+                    }
+                } footer: {
+                    if let problem = captains.problem { Text(problem).foregroundStyle(.red) }
                 }
                 Section("Digest") {
                     PhoneMarkdown(text: c.digest.isEmpty ? "Nothing yet." : c.digest).textSelection(.enabled)
@@ -431,12 +527,31 @@ private struct PhoneZurInfo: View {
                     }
                     .disabled(wakeText.trimmingCharacters(in: .whitespaces).isEmpty)
                 } header: { Text("Wake-ups") }
+                if c.host == nil {
+                    Section {
+                        ForEach(places, id: \.self) { place in
+                            Text(place).lineLimit(1).truncationMode(.head)
+                                .swipeActions { Button("Remove", role: .destructive) { Task { await captains.run(["places", "remove", place]); await loadPlaces() } } }
+                        }
+                        TextField("Folder on your Mac", text: $placeText).autocorrectionDisabled().textInputAutocapitalization(.never)
+                        Button("Add Place") {
+                            let path = placeText.trimmingCharacters(in: .whitespacesAndNewlines)
+                            Task { if await captains.run(["places", "add", path]) != nil { placeText = "" }; await loadPlaces() }
+                        }
+                        .disabled(placeText.trimmingCharacters(in: .whitespaces).isEmpty)
+                    } header: { Text("Places") } footer: { Text("Folders every Zur on this machine may send its crew to.") }
+                }
             }
+            .task { if captain.host == nil { await loadPlaces() } }
             .navigationTitle(c.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .modifier(MacLook())
+    }
+
+    private func loadPlaces() async {
+        if let out = await captains.run(["places", "--json"]), let read = try? JSONDecoder().decode([String].self, from: Data(out.utf8)) { places = read }
     }
 }
 
@@ -450,7 +565,8 @@ private struct PhoneNeedCard: View {
             HStack {
                 Text(need.kind.capitalized).font(.caption.weight(.semibold))
                 Spacer()
-                Text("from \(need.label?.isEmpty == false ? need.label! : need.pane ?? captain.name)").font(.caption).foregroundStyle(.secondary)
+                Text("from \(need.label?.isEmpty == false ? need.label! : need.pane ?? captain.name)" + (need.zur.flatMap { $0 == captain.name || (need.label ?? "").contains($0) ? nil : " · \($0)" } ?? ""))
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Text(need.text).textSelection(.enabled)
             TextField("Answer", text: $answer, axis: .vertical).textFieldStyle(.roundedBorder).lineLimit(1...5)
@@ -480,7 +596,8 @@ private struct PhoneNeedCard: View {
     }
 }
 
-/// A new Zur on the Mac or one of its remote hosts, working in a folder one of that machine's panes is in.
+/// A new Zur on the Mac or one of its remote hosts, in a folder one of that machine's panes is in or, without one,
+/// in any of that machine's places; optionally in a team led by one of the Mac's Zurs.
 private struct NewCaptainScreen: View {
     @ObservedObject private var mac = MacClient.shared
     @ObservedObject private var captains = PhoneCaptains.shared
@@ -490,6 +607,7 @@ private struct NewCaptainScreen: View {
     @State private var hostID = ""
     @State private var agent = "claude"
     @State private var folder = ""
+    @State private var lead = ""
     @State private var goal = ""
     @State private var picture: String?
     @State private var working = false
@@ -506,7 +624,6 @@ private struct NewCaptainScreen: View {
     private var missing: String? {
         if slug.isEmpty { return "Give the Zur a name." }
         if captains.list.contains(where: { $0.name == slug && $0.host?.id == host?.id }) { return "There is a Zur called \(slug) there already." }
-        if folder.isEmpty { return folders.isEmpty ? "Open a pane in the folder it should work in first." : "Choose the folder it works in." }
         return nil
     }
 
@@ -530,6 +647,10 @@ private struct NewCaptainScreen: View {
                             ForEach(captains.hosts, id: \.id) { Text($0.name).tag($0.id) }
                         }
                     }
+                    Picker("Team lead", selection: $lead) {
+                        Text("None").tag("")
+                        ForEach(captains.list.filter { $0.host == nil }) { Text($0.name).tag($0.name) }
+                    }
                 }
                 Section {
                     Picker("Agent", selection: $agent) {
@@ -538,10 +659,12 @@ private struct NewCaptainScreen: View {
                         Text("Pi").tag("pi")
                     }
                     Picker("Folder", selection: $folder) {
-                        Text("Choose…").tag("")
+                        Text("Any of your places").tag("")
                         ForEach(folders, id: \.self) { Text(($0 as NSString).lastPathComponent).tag($0) }
                     }
                     TextField("Goal", text: $goal, axis: .vertical).lineLimit(3...6)
+                } footer: {
+                    if folder.isEmpty { Text("Without a folder it starts in its own and sends its crew to any of your places.") }
                 }
                 if let text = problem ?? missing {
                     Text(text).foregroundStyle(problem == nil ? Color.secondary : Color.red)
@@ -563,7 +686,9 @@ private struct NewCaptainScreen: View {
         working = true
         problem = nil
         let name = slug, host = host
-        var args = ["new", name, "--agent", agent, "--cwd", folder]
+        var args = ["new", name, "--agent", agent] + (folder.isEmpty ? [] : ["--cwd", folder])
+        let lead = lead
+        if host == nil && !lead.isEmpty { args += ["--lead", lead] }
         let goal = goal.trimmingCharacters(in: .whitespacesAndNewlines)
         if !goal.isEmpty { args += ["--goal", goal] }
         Task {
@@ -571,6 +696,8 @@ private struct NewCaptainScreen: View {
             let captains = PhoneCaptains.shared
             guard await captains.run(args, on: host) != nil else { problem = captains.problem; return }
             if let picture { await captains.run(["avatar", name, picture], on: host) }
+            // A remote Zur joins a Mac Zur's team on the Mac.
+            if let host, !lead.isEmpty { await captains.run(["lead", "\(name)@\(host.name)", lead]) }
             await captains.refresh()
             await captains.start(name, on: host)
             dismiss()

@@ -118,3 +118,35 @@ test('the page sends the server only what its own screens build', () => {
   assert.equal(M.folder({ pwd: 'file://host//server/share' }), undefined);
   assert.equal(M.folder({ foreground: { cwd: 'C:\\code' } }), 'C:\\code');
 });
+
+test('Zur team commands the page may run', () => {
+  const { orchRefusal } = require('./guard');
+  for (const ok of [['captain', 'lead', 'api', 'boss'], ['captain', 'lead', 'api', '--clear'], ['captain', 'lead', 'api@mac-mini.local', 'boss'],
+    ['captain', 'places'], ['captain', 'places', '--json'], ['captain', 'places', 'add', 'C:\\code'], ['captain', 'places', 'remove', '/home/me/x y'],
+    ['captain', 'new', 'api', '--agent', 'claude', '--lead', 'boss'], ['captain', 'new', 'api', '--agent', 'pi']]) assert.equal(orchRefusal(ok), false, ok.join(' '));
+  for (const bad of [['captain', 'lead', 'api'], ['captain', 'lead', 'api', 'boss', 'x'], ['captain', 'lead', 'api@my host', 'boss'], ['captain', 'lead', 'api@', 'boss'],
+    ['captain', 'lead', '-x', 'boss'], ['captain', 'lead', 'api', 'boss@h'], ['captain', 'lead', 'api', '--force'], ['captain', 'places', 'add'], ['captain', 'places', 'add', '--x'],
+    ['captain', 'places', 'add', 'a', 'b'], ['captain', 'places', 'clear'], ['captain', 'places', '--json', 'x'], ['captain', 'new', 'api', '--lead', '../x'], ['captain', 'new', 'api', '--lead']])
+    assert.ok(orchRefusal(bad), bad.join(' '));
+});
+
+test('Zurs as a tree of leads and their teams', () => {
+  const mac = { id: 'h1', name: 'mac' }, pc = { id: 'h2', name: 'pc' };
+  const z = (name, lead, host = null, more = {}) => ({ name, lead, host, ...more });
+  const boss = z('boss', null, null, { remote_members: ['far@mac', 'gone@pc'], remote_seen: { 'gone@pc': { status: 'idle', reachable: false } } });
+  const api = z('api', 'boss'), ui = z('ui', 'api'), far = z('far', 'ignored', mac), sub = z('sub', 'far', mac), lone = z('lone', 'missing');
+  const a = z('a', 'b'), b = z('b', 'a'), c = z('c', 'a');
+  const list = [boss, api, ui, far, sub, lone, a, b, c];
+  assert.equal(M.zurLead(far, list), boss);
+  assert.equal(M.zurLead(sub, list), far);
+  assert.equal(M.zurLead(lone, list), null);
+  assert.equal(M.zurLead(z('x', 'boss', mac), list), null, 'a remote lead name means a Zur on its own host');
+  const tree = M.zurTree(list).map((t) => `${'-'.repeat(t.depth)}${t.c.name}`);
+  assert.deepEqual(tree, ['boss', '-api', '--ui', '-far', '--sub', 'lone', 'a', '-c', 'b']);
+  const deep = Array.from({ length: 12 }, (_, i) => z(`d${i}`, i ? `d${i - 1}` : null));
+  assert.equal(Math.max(...M.zurTree(deep).map((t) => t.depth)), 8);
+  const team = M.zurTeam(boss, list);
+  assert.deepEqual(team.members, [api, far]);
+  assert.deepEqual(team.unseen, [{ spec: 'gone@pc', status: 'idle', reachable: false }]);
+  assert.deepEqual(M.zurTeam(a, list).members, [c]);
+});

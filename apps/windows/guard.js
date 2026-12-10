@@ -5,6 +5,7 @@ const kinds = new Set(['input', 'attach', 'claim', 'resize', 'release', 'layout.
   'ui.hermes.state', 'ui.hermes.send', 'ui.hermes.new', 'ui.hermes.close', 'ui.hermes.config', 'ui.hermes.control']);
 const paneId = /^[A-Za-z0-9][\w:.-]{0,63}$/;
 const captainName = /^[a-z0-9][a-z0-9_-]{0,39}$/;
+const zurOrRemote = /^[a-z0-9][a-z0-9_-]{0,39}(@[A-Za-z0-9.-]{1,253})?$/;
 /** Why a `ui.orch` argument list isn't one this app's own screens build (the daemon allows a wider set, for the phone). */
 function orchRefusal(args) {
   if (!Array.isArray(args) || !args.every((a) => typeof a === 'string')) return 'zurafa-orch takes text arguments';
@@ -18,7 +19,19 @@ function orchRefusal(args) {
   }
   if (cmd === 'captain') {
     if (sub === 'list' || sub === 'release') return false;
+    if (sub === 'places') {
+      // A place is a folder path; one that starts with - would read as a flag.
+      const [, , what, place, ...more] = args;
+      const ok = more.length === 0 && (args.length === 2 || (args.length === 3 && what === '--json') || (['add', 'remove'].includes(what) && !!place && !place.startsWith('-')));
+      return !ok && 'not a places command this app runs';
+    }
+    if (sub === 'lead') {
+      // NAME here, or NAME@HOST for a Zur on a remote workspace's host; LEAD is a Zur here.
+      const ok = args.length === 4 && zurOrRemote.test(name || '') && (args[3] === '--clear' || captainName.test(args[3]));
+      return !ok && 'not a team lead this app sets';
+    }
     if (!['new', 'start', 'adopt', 'remove', 'wake', 'answer', 'send', 'avatar'].includes(sub)) return `not a Zur command this app runs: ${sub}`;
+    if (sub === 'new' && args.includes('--lead') && !captainName.test(args[args.indexOf('--lead') + 1] || '')) return 'A team lead is a Zur\'s name.';
     return !captainName.test(name || '') && 'A Zur\'s name is lowercase letters, digits, - and _ (at most 40).';
   }
   return `not a zurafa-orch command this app runs: ${cmd}`;

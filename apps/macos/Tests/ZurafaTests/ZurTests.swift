@@ -32,4 +32,24 @@ final class ZurTests: XCTestCase {
         here.host = ZurHost(id: "h1", name: "box", session: "ws2")
         XCTAssertEqual(here.id, "web@h1")
     }
+
+    @MainActor func testATeamIsATreeAcrossDevices() throws {
+        func zur(_ name: String, lead: String? = nil, remote: [String]? = nil, host: ZurHost? = nil) throws -> Captain {
+            var fields: [String: Any] = ["name": name, "agent": "claude", "cwd": "/", "dir": "/", "status": "idle", "message": "", "digest": "", "crew": [] as [Any]]
+            if let lead { fields["lead"] = lead }
+            if let remote { fields["remote_members"] = remote }
+            var c = try JSONDecoder().decode(Captain.self, from: JSONSerialization.data(withJSONObject: fields))
+            c.host = host
+            return c
+        }
+        let box = ZurHost(id: "h1", name: "stuart", session: "ws2")
+        let list = [try zur("api", lead: "boss"), try zur("boss", remote: ["web@stuart", "gone@stuart"]), try zur("solo"),
+                    try zur("web", host: box), try zur("ops", lead: "web", host: box), try zur("x", lead: "y"), try zur("y", lead: "x")]
+        let tree = Captains.tree(list).map { "\(String(repeating: ">", count: $0.depth))\($0.captain.name)" }
+        XCTAssertEqual(tree, ["boss", ">api", ">web", ">>ops", "solo", "x", ">y"])
+        let team = Captains.members(of: list[1], in: list)
+        XCTAssertEqual(team.listed.map(\.name), ["api", "web"])
+        XCTAssertEqual(team.unlisted, ["gone@stuart"])
+        XCTAssertNil(Captains.lead(of: list[2], in: list))
+    }
 }

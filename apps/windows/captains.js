@@ -158,10 +158,10 @@ async function pickZurPicture() {
 function drawCaptains() {
   if (!captains.open) return;
   const c = shownCaptain();
-  part(captains.top, [captains.list.map(zurId), c && zurId(c), captains.problem], () => {
+  part(captains.top, [captains.list.map((x) => [zurId(x), x.lead, x.remote_members]), c && zurId(c), captains.problem], () => {
     const pick = el('select');
     pick.setAttribute('aria-label', 'Zur');
-    for (const x of captains.list) { const o = el('option', '', x.host ? `${x.name} · ${x.host.name}` : x.name); o.value = zurId(x); pick.append(o); }
+    for (const { c: x, depth } of Model.zurTree(captains.list)) { const o = el('option', '', '\u2003'.repeat(depth) + (x.host ? `${x.name} · ${x.host.name}` : x.name)); o.value = zurId(x); pick.append(o); }
     if (c) pick.value = zurId(c);
     pick.onchange = () => { captains.shown = pick.value; captains.info = false; drawCaptains(); };
     const problem = captains.problem && add(el('div', 'problem'), icon('warn', 13), el('span', '', captains.problem));
@@ -169,11 +169,13 @@ function drawCaptains() {
       tool('plus', 'New Zur', newCaptain), tool('x', 'Close Zurs (Ctrl+Shift+U)', () => toggleCaptains())), problem];
   });
   // Above the chat: who the Zur is, what it needs from you, and its crew.
-  part(captains.head, [c, captains.info], () => {
+  const team = c && Model.zurTeam(c, captains.list);
+  part(captains.head, [c, captains.info, team && [team.members.map((m) => [zurId(m), m.status, m.message, m.avatar?.length]), team.unseen]], () => {
     if (!c) return [];
     const run = (args) => captain(args, c.host);
-    const status = [c.status === 'closed' ? 'Not running' : c.status, c.agent.split(/[\\/]/).pop(), c.host ? `${c.host.name}: ${c.cwd}` : c.cwd].join(' · ');
-    const info = tool('gear', captains.info ? 'Back to the chat' : 'Digest, wake-ups and settings', () => { captains.info = !captains.info; drawCaptains(); });
+    const where = !c.cwd || c.cwd === c.dir ? 'any of the places' : c.cwd; // without a folder it starts in its own
+    const status = [c.status === 'closed' ? 'Not running' : c.status, c.agent.split(/[\\/]/).pop(), c.host ? `${c.host.name}: ${where}` : where].join(' · ');
+    const info = tool('gear', captains.info ? 'Back to the chat' : 'Digest, wake-ups and settings', () => { captains.info = !captains.info; if (captains.info) loadPlaces(); drawCaptains(); });
     if (captains.info) info.classList.add('on');
     const who = add(el('div', 'row zur'), zurFace(c, 36), captainDot(c.status), add(el('div', 'grow'), el('b', '', c.name), el('div', 'soft small ell', status)), info);
     const needs = (c.needs || []).map((n) => needCard(c, n));
@@ -195,14 +197,40 @@ function drawCaptains() {
     }
     const crew = c.pane && add(el('div', 'crewsec'), el('h3', '', c.crew.length ? `Crew · ${c.crew.length}` : 'Crew'),
       add(el('div', 'strip'), ...(cards.length ? cards : [el('span', 'soft small', `No crew yet. ${c.name} starts agents as it works; ask it in the chat.`)]), join));
-    return [who, needs.length && add(el('div', 'needs'), ...needs), crew];
+    // Its team: Zurs it leads, here or on other devices. One whose host this app doesn't read shows as last seen.
+    const teamCard = (face, name, host, status, message, open) => {
+      const card = add(el('div', 'card'), add(el('div', 'row'), face, captainDot(status), el('b', 'ell', name), host && el('span', 'soft small ell', host)),
+        el('div', 'soft small clamp', (message || status).replace(/[*`]/g, '')));
+      card.title = message || name;
+      if (open) pressable(card, 'button', name, open); else card.classList.add('still');
+      return card;
+    };
+    const members = [...team.members.map((m) => teamCard(zurFace(m, 16), m.name, m.host?.name, m.status, m.message, () => { captains.shown = zurId(m); captains.info = false; drawCaptains(); draw(); })),
+      ...team.unseen.map((u) => teamCard(zurFace({ name: u.spec.split('@')[0] }, 16), u.spec.split('@')[0], u.spec.split('@').slice(1).join('@'), u.status || 'closed',
+        u.reachable === false ? 'out of reach' : u.message || (u.status ? '' : 'not seen yet'), null))];
+    const teamRow = members.length && add(el('div', 'crewsec'), el('h3', '', `Team · ${members.length}`), add(el('div', 'strip'), ...members));
+    return [who, needs.length && add(el('div', 'needs'), ...needs), teamRow, crew];
   });
   const room = captains.info && c;
   captains.room.hidden = !room;
   captains.chatRoom.hidden = !!room;
-  part(captains.room, [room && c], () => {
+  const lead = room && Model.zurLead(c, captains.list);
+  part(captains.room, [room && c, lead && zurId(lead), room && captains.list.filter((x) => !x.host).map((x) => x.name), room && !c.host && captains.places], () => {
     if (!room) return [];
     const run = (args) => captain(args, c.host);
+    // `captain lead` runs here: a remote Zur is NAME@HOST, its lead a Zur on this PC.
+    const leadPick = el('select');
+    leadPick.setAttribute('aria-label', 'Team lead');
+    add(leadPick, el('option', '', 'None'), ...captains.list.filter((x) => x !== c && (!x.host || x === lead)).map((x) => {
+      const o = el('option', '', x.host ? `${x.name} · ${x.host.name}` : x.name);
+      o.value = zurId(x);
+      o.disabled = !!x.host; // led on its own host: changed there
+      return o;
+    }));
+    leadPick.firstChild.value = '';
+    leadPick.value = lead ? zurId(lead) : '';
+    leadPick.onchange = async () => { if (await captain(['lead', c.host ? `${c.name}@${c.host.name}` : c.name, leadPick.value || '--clear']) === null) leadPick.value = lead ? zurId(lead) : ''; };
+    const places = !c.host && placesSection();
     const pane = zurPane(c);
     const show = pane && el('button', 'btn', 'Show Terminal');
     if (show) show.onclick = () => showPane(pane);
@@ -221,6 +249,8 @@ function drawCaptains() {
     addWake.onclick = async () => { if (what.value.trim() && await run(['wake', c.name, 'add', when.value, '--', what.value.trim()]) !== null) what.value = ''; };
     return [add(el('div', 'sec'), el('h3', '', 'Digest'), digest),
       add(el('div', 'sec'), el('h3', '', 'Wake-ups'), ...wakes, add(el('div', 'row'), when, what, addWake), el('p', 'soft small', `${c.name} is started, if it isn't running, and told this at these times.`)),
+      add(el('div', 'sec'), el('h3', '', 'Team'), add(el('label', 'row'), el('span', 'grow', 'Team lead'), leadPick), el('p', 'soft small', `${c.name} answers to its lead, which sees its requests.`)),
+      places,
       add(el('div', 'sec row wrap'), show, picture, folder, archive)];
   });
   if (!c && !captains.info) {
@@ -260,6 +290,21 @@ function drawZurChat() {
   if (c.pane && c.host && captains.attaching !== zurId(c)) { captains.attaching = zurId(c); startZur(c.name, c.host); }
 }
 
+/** This PC's places, read when a Zur's settings open and after each change. */
+async function loadPlaces() {
+  try { captains.places = JSON.parse(await orch(['captain', 'places', '--json'])); } catch (e) { captains.places = []; captains.problem = e.message; }
+  drawCaptains();
+}
+/** The folders every Zur on this PC may send its crew to: one row each, and Add for another. */
+function placesSection() {
+  const change = async (args) => { if (await captain(['places', ...args]) !== null) await loadPlaces(); };
+  const rows = (captains.places || []).map((p) => add(el('div', 'row'), Object.assign(el('code', 'grow ell', p), { title: p }), tool('x', `Remove ${p}`, () => change(['remove', p]), 10)));
+  const pick = el('button', 'btn', 'Add Folder…');
+  pick.onclick = async () => { const f = await zurafa.folder(); if (f) change(['add', f]); };
+  return add(el('div', 'sec'), el('h3', '', 'Places'), ...(rows.length ? rows : [el('p', 'soft small', 'No places yet.')]), add(el('div', 'row'), pick),
+    el('p', 'soft small', 'Folders every Zur on this machine may send its crew to.'));
+}
+
 /** A request to you: answer it (typed to the agent that asked) or dismiss it. */
 function needCard(c, n) {
   const answer = el('textarea'), send = el('button', 'btn primary', 'Send'), drop = tool('x', 'Dismiss without answering', () => captain(['answer', c.name, String(n.id), '--drop'], c.host), 11);
@@ -268,14 +313,14 @@ function needCard(c, n) {
   send.onclick = () => reply(answer.value.trim());
   const approve = n.kind === 'approval' && el('button', 'btn', 'Approve');
   if (approve) approve.onclick = () => reply('Approved.');
-  return add(el('div', 'need'), add(el('div', 'row'), el('b', '', n.kind), el('span', 'grow'), el('span', 'soft small', `from ${n.label || n.pane || c.name}`)),
+  return add(el('div', 'need'), add(el('div', 'row'), el('b', '', n.kind), el('span', 'grow'), el('span', 'soft small', `from ${n.label || n.pane || c.name}${n.zur && n.zur !== c.name && !(n.label || '').includes(n.zur) ? ` · ${n.zur}` : ''}`)),
     el('p', '', n.text), answer, add(el('div', 'row'), el('span', 'grow'), approve, send, drop));
 }
 
 /** The vertical sidebar's Zurs, above the workspaces, as the Mac's: a click opens that Zur's chat beside the panes. */
 function zurSidebar() {
   if (!captains.list.length) return [];
-  return [el('h2', '', 'Zurs'), ...captains.list.map((c) => {
+  return [el('h2', '', 'Zurs'), ...Model.zurTree(captains.list).map(({ c, depth }) => {
     const n = (c.needs || []).length, b = el('button', `arow zrow${captains.open && zurId(shownCaptain()) === zurId(c) ? ' on' : ''}`);
     b.dataset.k = `zur ${zurId(c)}`;
     const crew = c.crew.length && el('span', 'soft', String(c.crew.length));
@@ -284,11 +329,12 @@ function zurSidebar() {
     if (badge) badge.title = `${n} waiting on you`;
     add(b, zurFace(c, 18), captainDot(c.status), el('span', 't', c.host ? `${c.name} · ${c.host.name}` : c.name), crew, badge);
     b.onclick = () => toggleCaptains(zurId(c));
+    if (depth) b.style.paddingLeft = `${6 + depth * 14}px`;
     return b;
   })];
 }
 /** What the sidebar's Zurs show, so it redraws when one changes. */
-const zurSidebarKey = () => [captains.open, captains.shown, captains.list.map((c) => [zurId(c), c.status, c.crew.length, (c.needs || []).length, c.avatar?.length])];
+const zurSidebarKey = () => [captains.open, captains.shown, captains.list.map((c) => [zurId(c), c.lead, c.remote_members, c.status, c.crew.length, (c.needs || []).length, c.avatar?.length])];
 
 /** The bar's button for the Zurs, with the number of requests waiting on you; hidden until there is a Zur. */
 function captainsButton() {
@@ -300,10 +346,9 @@ function captainsButton() {
   return b;
 }
 
-/** A new Zur, here or on a remote workspace's host, working in the focused pane's folder unless you pick another. */
+/** A new Zur, here or on a remote workspace's host, in a folder you pick or else in any of your places. */
 function newCaptain() {
-  const here = ordered().find((s) => s.session_id === space && !s.remote) || ordered().find((s) => !s.remote);
-  const hosts = zurHosts();
+  const hosts = zurHosts(), leads = captains.list.filter((x) => !x.host);
   let picture = null;
   const choose = el('button', 'btn', 'Choose Folder…');
   choose.type = 'button';
@@ -318,12 +363,15 @@ function newCaptain() {
     { name: 'name', label: 'Name', required: true },
     ...(hosts.length ? [{ name: 'host', label: 'Runs on', options: [{ value: '', label: 'This PC' }, ...hosts.map((h) => ({ value: h.id, label: h.name }))] }] : []),
     { name: 'agent', label: 'Agent', options: [{ value: 'claude', label: 'Claude Code' }, { value: 'codex', label: 'Codex' }, { value: 'pi', label: 'Pi' }] },
-    { name: 'cwd', label: 'Folder (on the machine it runs on)', value: Model.folder(here?.blocks[focused()]) || Look.home, required: true },
+    { name: 'cwd', label: 'Folder (optional, on the machine it runs on)', placeholder: 'Any of your places' },
+    ...(leads.length ? [{ name: 'lead', label: 'Team lead', options: [{ value: '', label: 'None' }, ...leads.map((x) => ({ value: x.name, label: x.name }))] }] : []),
     { name: 'goal', label: 'Goal', rows: 3 },
   ], async (v) => {
     const name = zurSlug(v.name), host = hosts.find((h) => h.id === v.host);
     if (!name) throw new Error('Give the Zur a name with letters or digits.');
-    await orch(['captain', 'new', name, '--agent', v.agent, '--cwd', v.cwd, ...(v.goal ? ['--goal', v.goal] : [])], host);
+    await orch(['captain', 'new', name, '--agent', v.agent, ...(v.cwd ? ['--cwd', v.cwd] : []), ...(v.lead && !host ? ['--lead', v.lead] : []), ...(v.goal ? ['--goal', v.goal] : [])], host);
+    // A remote Zur's lead is a Zur here, so this PC keeps the team.
+    if (v.lead && host) await orch(['captain', 'lead', `${name}@${host.name}`, v.lead]);
     if (picture) await orch(['captain', 'avatar', name, picture], host);
     captains.tick = 0;
     await refreshCaptains();
@@ -331,7 +379,7 @@ function newCaptain() {
     await startZur(name, host);
   }, 'Create', [pic, choose]);
   $('dialog').classList.add('wide'); // its four buttons don't fit the narrow dialog
-  // The folder field holds a path on the chosen machine: a remote host's starts empty.
+  // The folder field holds a path on the chosen machine: this PC's picker can't choose a host's.
   const hostPick = form.querySelector('[name=host]');
-  if (hostPick) hostPick.onchange = () => { form.querySelector('[name=cwd]').value = hostPick.value ? '' : Model.folder(here?.blocks[focused()]) || Look.home; choose.hidden = !!hostPick.value; };
+  if (hostPick) hostPick.onchange = () => { form.querySelector('[name=cwd]').value = ''; choose.hidden = !!hostPick.value; };
 }

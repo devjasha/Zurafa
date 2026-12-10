@@ -175,6 +175,32 @@
     return !b || !(b[0] === 127 || (b[0] === 100 && (b[1] & 0xc0) === 64));
   }
 
+  // Zur teams. A Zur is `captain list --json`'s row plus `host` ({ id, name }, null on this machine).
+  const zurSpec = (c) => `${c.name}@${c.host.name}`;
+  /** Who leads Zur `x` in `list`: for a remote one, the Zur here that names it a member, else its host's own lead. */
+  function zurLead(x, list) {
+    if (!x.host) return list.find((c) => !c.host && x.lead && c.name === x.lead) || null;
+    return list.find((c) => !c.host && (c.remote_members || []).includes(zurSpec(x)))
+      || list.find((c) => c.host?.id === x.host.id && x.lead && c.name === x.lead) || null;
+  }
+  /** The list as a tree: [{ c, depth, lead }], each lead followed by its members. A Zur in a loop of leads is top level. */
+  function zurTree(list) {
+    const up = (x) => { const l = zurLead(x, list); return l === x ? null : l; };
+    const looped = (x) => { for (let l = up(x), i = 0; l && i < list.length; l = up(l), i++) if (l === x) return true; return false; };
+    const lead = new Map(list.map((x) => [x, looped(x) ? null : up(x)]));
+    const out = [];
+    const walk = (l, depth) => { for (const x of list) if (lead.get(x) === l) { out.push({ c: x, depth: Math.min(depth, 8), lead: l }); walk(x, depth + 1); } };
+    walk(null, 0);
+    return out;
+  }
+  /** A lead's team: its members in the list, and remote ones it names that the list lacks, as last seen from here. */
+  function zurTeam(l, list) {
+    const members = zurTree(list).filter((t) => t.lead === l).map((t) => t.c);
+    const shown = new Set(members.filter((x) => x.host).map(zurSpec));
+    const unseen = (l.host ? [] : l.remote_members || []).filter((s) => !shown.has(s)).map((spec) => ({ spec, ...(l.remote_seen?.[spec] || {}) }));
+    return { members, unseen };
+  }
+
   /** A Ghostty theme file's colors. Anything but #rrggbb is ignored, so a value can't carry CSS. */
   function theme(text) {
     const t = { palette: [] };
@@ -186,6 +212,6 @@
     return t;
   }
 
-  root.Model = { asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, theme, shells, base };
+  root.Model = { asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurLead, zurTree, zurTeam, theme, shells, base };
   if (typeof module !== 'undefined') module.exports = root.Model;
 })(globalThis);

@@ -142,6 +142,16 @@ struct CaptainNeed: Decodable, Hashable, Identifiable {
     let text: String
     let pane: String?
     let label: String?
+    /// The Zur whose agent asked (`NAME`, or `NAME@HOST` for a member on another device): a team's requests wait with its lead.
+    let zur: String?
+}
+
+/// What the lead's machine last saw of a member on another device.
+struct RemoteMemberSeen: Decodable, Hashable {
+    let status: String?
+    let message: String?
+    let reachable: Bool?
+    let error: String?
 }
 
 struct CaptainCrew: Decodable, Hashable, Identifiable {
@@ -197,9 +207,18 @@ struct Captain: Decodable, Hashable, Identifiable {
     let wake: [CaptainWake]?
     /// Its picture: a small image in base64.
     let avatar: String?
+    /// The Zur on its machine that leads it.
+    let lead: String?
+    /// Members on other devices it leads, `NAME@HOST`, and how they were when last looked at.
+    let remoteMembers: [String]?
+    let remoteSeen: [String: RemoteMemberSeen]?
     /// Set by the app: nil on this machine, else the remote host it was read from.
     var host: ZurHost?
     var id: String { host.map { "\(name)@\($0.id)" } ?? name }
+    enum CodingKeys: String, CodingKey {
+        case name, agent, cwd, dir, pane, session, status, message, digest, crew, needs, wake, avatar, lead
+        case remoteMembers = "remote_members", remoteSeen = "remote_seen"
+    }
     var openNeeds: [CaptainNeed] { needs ?? [] }
     var picture: Data? { avatar.flatMap { Data(base64Encoded: $0) } }
     /// The pixel avatar a Zur without a picture wears, picked from its name, so it is the same on every device.

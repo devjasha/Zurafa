@@ -188,3 +188,4 @@ dialog input:not([type=checkbox]):not([type=range]), dialog select, dialog form 
 .tool .badge { position: absolute; top: 0; right: 0; font: 700 9px/13px var(--ui); color: #fff; background: var(--red); border-radius: 7px; padding: 0 4px; pointer-events: none; } .tool:has(.badge) { position: relative; }
 .pixelface canvas { image-rendering: pixelated; }
 .zrow { font-size: 12px; } .zrow .soft { color: var(--soft); } .zrow .zbadge { font: 700 10px/14px var(--ui); font-style: normal; color: #fff; background: var(--red); border-radius: 7px; padding: 0 5px; }
+#captains .card.still { cursor: default; } #captains .card.still:hover { background: var(--i6); } #captains .card .face { flex: none; }
