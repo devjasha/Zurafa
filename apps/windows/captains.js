@@ -131,6 +131,15 @@ const PIXEL_ART = [
   '.....o..........omo.........ommo.......omymo.......ommmmo.....ommmmmmo..oddddddddddo..osksskso....owsssswo....owwwwwwo.....owwwwo.......owwo....',
 ];
 const PIXEL_COLORS = [0xE5484D, 0xF2853A, 0xF5C542, 0x46A758, 0x12A594, 0x3E7BFA, 0x8E4EC6, 0xE93D82];
+// Their ids, as `captain pixel` keeps them.
+const PIXEL_IDS = ['robot', 'cat', 'fox', 'ghost', 'owl', 'frog', 'alien', 'slime', 'knight', 'wizard'];
+const PIXEL_COLOR_IDS = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink'];
+/** A Zur's pixel avatar: the one picked for it, else one from its name. An unknown id is the first art, in blue, as on the Mac. */
+function pixelOf(c) {
+  if (!c.pixel) return zurPixel(c.name || '?');
+  const art = PIXEL_IDS.indexOf(c.pixel.avatar), color = PIXEL_COLOR_IDS.indexOf(c.pixel.color);
+  return { art: PIXEL_ART[Math.max(art, 0)], rgb: PIXEL_COLORS[color < 0 ? 5 : color] };
+}
 /** The pixel avatar a Zur without a picture wears, picked from its name as the Mac's Captain.pixel does. */
 function zurPixel(name) {
   let h = 0;
@@ -146,13 +155,22 @@ function pixelCanvas({ art, rgb }) {
   [...art].forEach((c, i) => { if (shade[c]) { g.fillStyle = shade[c]; g.fillRect(i % 12, Math.floor(i / 12), 1, 1); } });
   return canvas;
 }
-/** A Zur's picture, round, or its pixel avatar. */
-function zurFace(c, size) {
+/** A Zur's picture, round, with its pixel avatar small at the top corner (`badge`); or its pixel avatar alone. */
+function zurFace(c, size, badge = true) {
   const face = c.avatar ? el('img', 'face') : el('span', 'face pixelface');
-  if (c.avatar) { face.src = `data:image/jpeg;base64,${c.avatar}`; face.alt = ''; } else { const px = face.appendChild(pixelCanvas(zurPixel(c.name || '?'))); px.style.width = px.style.height = `${Math.round(size * 0.68)}px`; }
+  if (c.avatar) { face.src = `data:image/jpeg;base64,${c.avatar}`; face.alt = ''; } else { const px = face.appendChild(pixelCanvas(pixelOf(c))); px.style.width = px.style.height = `${Math.round(size * 0.68)}px`; }
   face.style.width = face.style.height = `${size}px`;
   face.style.fontSize = `${Math.round(size * 0.45)}px`;
-  return face;
+  if (!c.avatar || !badge || !c.name) return face;
+  const wrap = add(el('span', 'zurface'), face), px = wrap.appendChild(pixelCanvas(pixelOf(c)));
+  px.className = 'pixel corner';
+  px.style.width = px.style.height = `${Math.max(9, Math.round(size * 0.42))}px`;
+  return wrap;
+}
+/** The perch's face for a chat's composer: the Zur's pixel avatar, by name (`host`: its host id, null here). */
+function zurPerchFace(name, host) {
+  const c = captains.list.find((x) => x.name === name && (x.host?.id || null) === host);
+  return pixelCanvas(c ? pixelOf(c) : zurPixel(name));
 }
 
 /** A picture file shrunk as the Mac does it: the middle square at 128 px, JPEG, in base64. */
@@ -229,7 +247,7 @@ function drawCaptains() {
   captains.room.hidden = !room;
   captains.chatRoom.hidden = !!room;
   const lead = room && Model.zurLead(c, captains.list);
-  part(captains.room, [room && c, lead && zurId(lead), room && captains.list.filter((x) => !x.host).map((x) => x.name), room && !c.host && captains.places], () => {
+  part(captains.room, [room && c, room && c.pixel, lead && zurId(lead), room && captains.list.filter((x) => !x.host).map((x) => x.name), room && !c.host && captains.places], () => {
     if (!room) return [];
     const run = (args) => captain(args, c.host);
     // `captain lead` runs here: a remote Zur is NAME@HOST, its lead a Zur on this PC.
@@ -245,6 +263,21 @@ function drawCaptains() {
     leadPick.value = lead ? zurId(lead) : '';
     leadPick.onchange = async () => { if (await captain(['lead', c.host ? `${c.name}@${c.host.name}` : c.name, leadPick.value || '--clear']) === null) leadPick.value = lead ? zurId(lead) : ''; };
     const places = !c.host && placesSection();
+    // The pixel avatar: beside its picture, in place of a missing one, and on a prompt that tags it. Each pick is saved at once.
+    const mine = pixelOf(c), pickAvatar = add(el('div', 'pixelpick'), ...PIXEL_IDS.map((id, i) => {
+      const o = el('button', mine.art === PIXEL_ART[i] ? 'on' : '');
+      o.type = 'button'; o.title = id; o.setAttribute('aria-label', id);
+      o.append(pixelCanvas({ art: PIXEL_ART[i], rgb: mine.rgb }));
+      o.onclick = () => run(['pixel', c.name, id, PIXEL_COLOR_IDS[Math.max(PIXEL_COLORS.indexOf(mine.rgb), 0)]]);
+      return o;
+    }));
+    const pickColor = add(el('div', 'pixelcolors'), ...PIXEL_COLOR_IDS.map((id, i) => {
+      const o = el('button', mine.rgb === PIXEL_COLORS[i] ? 'on' : '');
+      o.type = 'button'; o.title = id; o.setAttribute('aria-label', id);
+      o.style.background = `#${PIXEL_COLORS[i].toString(16).padStart(6, '0')}`;
+      o.onclick = () => run(['pixel', c.name, PIXEL_IDS[Math.max(PIXEL_ART.indexOf(mine.art), 0)], id]);
+      return o;
+    }));
     const pane = zurPane(c);
     const show = pane && el('button', 'btn', 'Show Terminal');
     if (show) show.onclick = () => showPane(pane);
@@ -264,6 +297,7 @@ function drawCaptains() {
     return [add(el('div', 'sec'), el('h3', '', 'Digest'), digest),
       add(el('div', 'sec'), el('h3', '', 'Wake-ups'), ...wakes, add(el('div', 'row'), when, what, addWake), el('p', 'soft small', `${c.name} is started, if it isn't running, and told this at these times.`)),
       add(el('div', 'sec'), el('h3', '', 'Team'), add(el('label', 'row'), el('span', 'grow', 'Team lead'), leadPick), el('p', 'soft small', `${c.name} answers to its lead, which sees its requests.`)),
+      add(el('div', 'sec'), el('h3', '', 'Pixel Avatar'), pickAvatar, pickColor, el('p', 'soft small', `It sits beside ${c.name}'s picture, and hops onto a prompt that tags it.`)),
       places,
       add(el('div', 'sec row wrap'), show, picture, folder, archive)];
   });
@@ -351,9 +385,20 @@ function zurSidebar() {
 const zurSidebarKey = () => [captains.open, captains.shown, captains.list.map((c) => [zurId(c), c.lead, c.remote_members, c.status, c.crew.length, (c.needs || []).length, c.avatar?.length])];
 
 /** The bar's button for the Zurs, with the number of requests waiting on you; hidden until there is a Zur. */
+/** Who the top bar shows: the Zurs at work, else the leads (Zurs no one leads), as the Mac's barFaces. */
+function barFaces() {
+  const working = captains.list.filter((c) => c.status === 'working');
+  return working.length ? { zurs: working, working: true } : { zurs: captains.list.filter((c) => !Model.zurLead(c, captains.list)), working: false };
+}
+/** What the bar's button shows, so the bar redraws when it changes. */
+const captainsBarKey = () => { const f = barFaces(); return [f.working, f.zurs.map((c) => [zurId(c), c.avatar?.length, c.pixel])]; };
 function captainsButton() {
   if (!captains.list.length) return null;
-  const n = needCount(), b = tool('agents', n ? `Zurs: ${n} waiting on you (Ctrl+Shift+U)` : 'Zurs (Ctrl+Shift+U)', () => toggleCaptains(), 14);
+  const n = needCount(), { zurs, working } = barFaces(), who = zurs.map((c) => c.name).join(', ') + (working ? ' working' : '');
+  const b = tool('agents', `Zurs: ${who}${n ? `, ${n} waiting on you` : ''} (Ctrl+Shift+U)`, () => toggleCaptains(), 14);
+  // The Zurs at work, else the leads: overlapping faces, three at most.
+  b.replaceChildren(add(el('span', 'zurstack'), ...zurs.slice(0, 3).map((c) => zurFace(c, 18, false)), zurs.length > 3 && el('small', '', `+${zurs.length - 3}`)));
+  b.classList.add('zurs');
   b.dataset.k = 'captains';
   if (n) b.append(el('i', 'badge', String(n)));
   if (captains.open) b.classList.add('on');

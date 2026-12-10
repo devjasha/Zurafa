@@ -161,14 +161,17 @@ private func statusColor(_ status: String) -> Color {
     }
 }
 
-/// A Zur's picture, round, or else its pixel avatar (bobbing while it works); the initial for a name with no Zur yet.
+/// A Zur's picture, round, with its pixel avatar small at the top corner; else the pixel avatar alone
+/// (bobbing while it works); the initial for a name with no Zur yet.
 private struct PhoneZurFace: View {
     let photo: UIImage?
     let name: String
     var size: CGFloat = 36
     var working = false
-    private var pixel: (avatar: String, color: String) { Captain.pixel(name) }
+    /// Its pixel avatar (`Captain.pixel`): the one picked for it; by default the one its name gives.
+    var pixel: (avatar: String, color: String)?
     var body: some View {
+        let pixel = pixel ?? Captain.pixel(name)
         Group {
             if let photo {
                 Image(uiImage: photo).resizable().scaledToFill().clipShape(Circle())
@@ -180,6 +183,12 @@ private struct PhoneZurFace: View {
             }
         }
         .frame(width: size, height: size)
+        .overlay(alignment: .topTrailing) {
+            if photo != nil {
+                PixelAvatarView(avatar: pixel.avatar, color: pixel.color).frame(width: max(10, size * 0.42), height: max(10, size * 0.42))
+                    .offset(x: size * 0.14, y: -size * 0.1)
+            }
+        }
         .accessibilityHidden(true)
     }
 }
@@ -284,7 +293,7 @@ private struct ZurRow: View {
     var body: some View {
         let c = captain
         HStack(spacing: 14) {
-            PhoneZurFace(photo: captains.photos[c.id], name: c.name, size: 44, working: c.status == "working")
+            PhoneZurFace(photo: captains.photos[c.id], name: c.name, size: 44, working: c.status == "working", pixel: c.pixel)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(c.name).font(.headline).lineLimit(1)
@@ -345,7 +354,7 @@ struct CaptainDetail: View {
                         .id(here.pane)
                 } else {
                     VStack(spacing: 14) {
-                        PhoneZurFace(photo: captains.photos[c.id], name: c.name, size: 72)
+                        PhoneZurFace(photo: captains.photos[c.id], name: c.name, size: 72, pixel: c.pixel)
                         Text(c.pane == nil ? "\(c.name) is not running." : "Opening \(c.name)…").foregroundStyle(.secondary)
                         if c.pane == nil {
                             Button(starting ? "Starting…" : "Start \(c.name)") {
@@ -370,7 +379,7 @@ struct CaptainDetail: View {
             if let c {
                 ToolbarItem(placement: .principal) {
                     HStack(spacing: 8) {
-                        PhoneZurFace(photo: captains.photos[c.id], name: c.name, size: 26, working: c.status == "working")
+                        PhoneZurFace(photo: captains.photos[c.id], name: c.name, size: 26, working: c.status == "working", pixel: c.pixel)
                             .overlay(alignment: .bottomTrailing) { Circle().fill(statusColor(c.status)).frame(width: 8, height: 8) }
                         VStack(alignment: .leading, spacing: 0) {
                             Text(c.name).font(.headline)
@@ -485,7 +494,7 @@ private struct PhoneZurInfo: View {
             List {
                 Section {
                     HStack(spacing: 12) {
-                        PhoneZurFace(photo: captains.photos[c.id], name: c.name, size: 48)
+                        PhoneZurFace(photo: captains.photos[c.id], name: c.name, size: 48, pixel: c.pixel)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(c.status == "closed" ? "Not running" : c.status.capitalized)
                             Text(([(c.agent as NSString).lastPathComponent] + (c.host.map { [$0.name] } ?? []) + [c.cwd]).joined(separator: " · "))
@@ -496,6 +505,12 @@ private struct PhoneZurInfo: View {
                         Task { await captains.run(["avatar", c.name, picture], on: c.host) }
                     }
                 }
+                Section {
+                    // Each pick is saved at once; it shows beside the picture and hops onto a prompt that tags it.
+                    PixelAvatarPicker(avatar: Binding(get: { c.pixel.avatar }, set: { a in Task { await captains.run(["pixel", c.name, a, c.pixel.color], on: c.host) } }),
+                                      color: Binding(get: { c.pixel.color }, set: { k in Task { await captains.run(["pixel", c.name, c.pixel.avatar, k], on: c.host) } }))
+                        .padding(.vertical, 4)
+                } header: { Text("Pixel Avatar") }
                 Section {
                     // The lead is set on the Mac, where its Zurs are; a remote Zur is named NAME@HOST there.
                     Picker("Team lead", selection: Binding(get: { captains.lead(of: c).flatMap { $0.host == nil ? $0.name : nil } ?? "" }, set: { lead in

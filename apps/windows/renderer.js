@@ -218,6 +218,7 @@ const chatHost = (id) => ({
   change: (c) => request({ type: 'ui.orch', args: ['set', id, ...Object.entries(c).flatMap(([k, v]) => [`--${k}`, v])] }),
   zurs: () => zursFor(id),
   joinZur: (name) => joinZur(id, name),
+  zurFace: (name) => zurPerchFace(name, home(id)?.remote?.id || null),
 });
 
 /** Replaces a part of the window only when what it shows changed, so a press or hover in it isn't lost. */
@@ -294,7 +295,7 @@ function drawBar(s, w) {
   $('bar').hidden = vertical && !sideHidden;
   side.hidden = !vertical || sideHidden;
   const stats = Object.keys(s.blocks).map((id) => metaOf(id).statuses.map(([, r]) => r.state));
-  const common = [s.session_id, s.label, link.up, link.error, notice, stats, vertical, sideHidden, hermes.state, hermes.open, captains.open, needCount(), captains.list.length];
+  const common = [s.session_id, s.label, link.up, link.error, notice, stats, vertical, sideHidden, hermes.state, hermes.open, captains.open, needCount(), captains.list.length, captainsBarKey()];
   const info = (x) => x.windows.map((t) => tabInfo(x, t));
   if (!$('bar').hidden) {
     const shown = vertical ? [] : info(s).filter((t) => t.on || !Model.nested(s.windows, s.blocks, t.w));
@@ -749,7 +750,7 @@ function newChat() {
       await command({ op: 'focus', session: space, block: r.out.trim() });
       return true;
     } catch (e) { err.textContent = `Could not start ${agent}: ${e.message}`; return false; }
-  }, zurs);
+  }, zurs, (name) => zurPerchFace(name, null));
   const show = () => {
     input.setChips(ZurafaChat.controls(agent, picked, (c) => { picked = { ...picked, ...c }; show(); }, (a) => { agent = a; picked = {}; show(); }));
     const where = el('span'), pick = el('select'), choose = el('button', '', Model.short(folder(), Look.home));

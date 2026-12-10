@@ -52,4 +52,23 @@ final class ZurTests: XCTestCase {
         XCTAssertEqual(team.unlisted, ["gone@stuart"])
         XCTAssertNil(Captains.lead(of: list[2], in: list))
     }
+
+    @MainActor func testPixelAvatarAndTheBarsFaces() throws {
+        func zur(_ name: String, status: String = "idle", lead: String? = nil, pixel: [String: String]? = nil) throws -> Captain {
+            var fields: [String: Any] = ["name": name, "agent": "claude", "cwd": "/", "dir": "/", "status": status, "message": "", "digest": "", "crew": [] as [Any]]
+            if let lead { fields["lead"] = lead }
+            if let pixel { fields["pixel"] = pixel }
+            return try JSONDecoder().decode(Captain.self, from: JSONSerialization.data(withJSONObject: fields))
+        }
+        let picked = try zur("boss", pixel: ["avatar": "fox", "color": "teal"])
+        XCTAssertEqual(picked.pixel.avatar, "fox")
+        XCTAssertEqual(picked.pixel.color, "teal")
+        XCTAssertEqual(try zur("api").pixel.avatar, Captain.pixel("api").avatar, "none picked: the one its name gives")
+        let team = [picked, try zur("api", lead: "boss"), try zur("solo")]
+        XCTAssertEqual(Captains.barFaces(team).zurs.map(\.name), ["boss", "solo"], "nobody working: the leads")
+        XCTAssertFalse(Captains.barFaces(team).working)
+        let busy = [picked, try zur("api", status: "working", lead: "boss"), try zur("solo")]
+        XCTAssertEqual(Captains.barFaces(busy).zurs.map(\.name), ["api"])
+        XCTAssertTrue(Captains.barFaces(busy).working)
+    }
 }

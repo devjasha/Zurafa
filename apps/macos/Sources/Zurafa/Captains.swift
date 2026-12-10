@@ -199,6 +199,8 @@ struct ZurFace: View {
     var status: String?
     /// A Zur's pixel avatar, worn when it has no picture; crew members show their initial.
     var pixel: (avatar: String, color: String)?
+    /// Beside a picture, the pixel avatar sits small at its top corner.
+    var badge = true
     var body: some View {
         Group {
             if let photo {
@@ -211,6 +213,12 @@ struct ZurFace: View {
             }
         }
         .frame(width: size, height: size).clipShape(Circle())
+        .overlay(alignment: .topTrailing) {
+            if badge, photo != nil, let pixel {
+                PixelAvatarView(avatar: pixel.avatar, color: pixel.color).frame(width: max(9, size * 0.42), height: max(9, size * 0.42))
+                    .offset(x: size * 0.14, y: -size * 0.1)
+            }
+        }
         .overlay(alignment: .bottomTrailing) {
             if let status {
                 Circle().fill(Color.captainStatus(status)).frame(width: size * 0.36, height: size * 0.36)
@@ -222,8 +230,17 @@ struct ZurFace: View {
 }
 
 extension Captains {
-    func face(_ c: Captain, size: CGFloat = 20, status: Bool = false) -> ZurFace {
-        ZurFace(photo: photos[c.id], name: c.name, size: size, status: status ? c.status : nil, pixel: c.pixel)
+    func face(_ c: Captain, size: CGFloat = 20, status: Bool = false, badge: Bool = true) -> ZurFace {
+        ZurFace(photo: photos[c.id], name: c.name, size: size, status: status ? c.status : nil, pixel: c.pixel, badge: badge)
+    }
+
+    /// A Zur as a chat's composer may tag it, with the pixel avatar that perches there.
+    static func chatZur(_ c: Captain) -> ChatZur { ChatZur(name: c.name, avatar: c.pixel.avatar, color: c.pixel.color) }
+
+    /// Who the top bar shows: the Zurs at work, else the leads (Zurs no one leads).
+    static func barFaces(_ list: [Captain]) -> (zurs: [Captain], working: Bool) {
+        let working = list.filter { $0.status == "working" }
+        return working.isEmpty ? (list.filter { lead(of: $0, in: list) == nil }, false) : (working, true)
     }
 
     /// The Zur that leads `c`: on its machine by `lead`; a Zur on another device is led from this Mac
@@ -277,7 +294,7 @@ struct PaneChat: View {
         return ChatView(agent: ChatAgent(m), focused: focused, host: chatHost, feed: feed)
             .environment(\.chatPhoto, zur.flatMap { zurs.photos[$0.id] })
             // "@NAME" puts the chat in a Zur's crew on its machine; a Zur's own chat leads, so it tags none.
-            .environment(\.chatZurs, zur == nil ? zurs.list.filter { $0.host?.id == host }.map(\.name) : [])
+            .environment(\.chatZurs, zur == nil ? zurs.list.filter { $0.host?.id == host }.map(Captains.chatZur) : [])
     }
 }
 
@@ -288,8 +305,24 @@ struct CaptainsIndicator: View {
     var body: some View {
         if !captains.list.isEmpty {
             let count = captains.needCount
-            BarButton(symbol: count > 0 ? "person.3.sequence.fill" : "person.3.sequence",
-                      help: count > 0 ? "Zurs: \(count) waiting on you (⇧⌘U)" : "Zurs (⇧⌘U)") { ws.captainsOpen.toggle() }
+            let (shown, working) = Captains.barFaces(captains.list)
+            let who = shown.map(\.name).joined(separator: ", ") + (working ? " working" : "")
+            Button { ws.captainsOpen.toggle() } label: {
+                // The Zurs at work, else the leads: overlapping faces, three at most.
+                HStack(spacing: -6) {
+                    ForEach(shown.prefix(3)) { c in
+                        captains.face(c, size: 18, badge: false)
+                            .overlay(Circle().strokeBorder(Theme.background, lineWidth: 1.5))
+                    }
+                    if shown.count > 3 {
+                        Text("+\(shown.count - 3)").font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.inkSoft).padding(.leading, 8)
+                    }
+                }
+                .padding(.horizontal, 5).frame(height: 28).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Zurs: \(who)" + (count > 0 ? ", \(count) waiting on you" : "") + " (⇧⌘U)")
+            .accessibilityLabel("Zurs: \(who)")
                 .overlay(alignment: .topTrailing) {
                     if count > 0 {
                         Text("\(count)").font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
@@ -343,6 +376,7 @@ struct CaptainsPanel: View {
     @ObservedObject private var captains = Captains.shared
     @State private var infoOpen = false
     @State private var confirmArchive = false
+    @State private var pixelOpen = false
     @State private var starting = false
 
     private var shown: Captain? {
@@ -391,6 +425,7 @@ struct CaptainsPanel: View {
                 Divider().opacity(0.35)
                 chat(c)
                     .sheet(isPresented: $infoOpen) { ZurInfo(captain: c) }
+                    .sheet(isPresented: $pixelOpen) { ZurPixelSheet(captain: c) }
                     .confirmationDialog("Archive Zur \(c.name)?", isPresented: $confirmArchive) {
                         Button("Archive", role: .destructive) { Task { await captains.run(["remove", c.name], on: c.host) } }
                     } message: { Text("Its folder moves to captains/.archive. Its pane and crew keep running.") }
@@ -422,6 +457,7 @@ struct CaptainsPanel: View {
             Menu {
                 if let pane = captains.localPane(c, in: ws) { Button("Show Terminal") { ws.jump(to: pane) } }
                 Button("Change Picture…") { captains.choosePicture(for: c) }
+                Button("Pixel Avatar…") { pixelOpen = true }
                 let lead = Captains.lead(of: c, in: captains.list)
                 let leads = captains.list.filter { $0.host == nil && $0.id != c.id }
                 if !leads.isEmpty {
@@ -466,6 +502,42 @@ struct CaptainsPanel: View {
             // A remote Zur that runs needs a tab here to show its chat.
             .task(id: c.id) { if c.pane != nil && c.host != nil { await captains.start(c.name, on: c.host, in: ws) } }
         }
+    }
+}
+
+/// Picks the Zur's pixel avatar: beside its picture, in place of a missing one, and on a prompt that tags it.
+private struct ZurPixelSheet: View {
+    let captain: Captain
+    @Environment(\.dismiss) private var dismiss
+    @State private var avatar = ""
+    @State private var color = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                PixelAvatarView(avatar: avatar, color: color).frame(width: 40, height: 40)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(captain.name)'s Pixel Avatar").font(.headline)
+                    Text("It sits beside its picture, and hops onto a prompt that tags it.").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            PixelAvatarPicker(avatar: $avatar, color: $color)
+            HStack {
+                if captain.pixelPick != nil {
+                    Button("Use Default") { save(["--clear"]) }.help("The one its name gives")
+                }
+                Spacer()
+                Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Done") { save([avatar, color]) }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20).frame(width: 320)
+        .onAppear { (avatar, color) = captain.pixel }
+    }
+
+    private func save(_ args: [String]) {
+        Task { await Captains.shared.run(["pixel", captain.name] + args, on: captain.host) }
+        dismiss()
     }
 }
 

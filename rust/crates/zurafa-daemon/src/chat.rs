@@ -164,7 +164,7 @@ fn allowed(args: &[String]) -> bool {
             args.len() > 2 && args[2..].chunks(2).all(|p| p.len() == 2 && matches!(p[0].as_str(), "--model" | "--effort" | "--mode") && word(&p[1]))
         }
         Some("spawn" | "threads" | "models" | "commands" | "files") => true,
-        Some("captain") => matches!(at(1), Some("list" | "new" | "start" | "adopt" | "release" | "remove" | "wake" | "answer" | "send" | "avatar" | "lead" | "places")),
+        Some("captain") => matches!(at(1), Some("list" | "new" | "start" | "adopt" | "release" | "remove" | "wake" | "answer" | "send" | "avatar" | "pixel" | "lead" | "places")),
         _ => false,
     }
 }
@@ -176,7 +176,7 @@ fn only_app_commands_reach_orch() {
     assert!(!allowed(&v(&["set", "t1", "--model", "a b"])));
     assert!(!allowed(&v(&["set", "t1", "--yolo", "x"])));
     assert!(allowed(&v(&["captain", "answer", "x", "1", "--drop"])));
-    assert!(allowed(&v(&["captain", "avatar", "x", "aGk="])));
+    assert!(allowed(&v(&["captain", "avatar", "x", "aGk="])) && allowed(&v(&["captain", "pixel", "x", "fox", "teal"])));
     assert!(allowed(&v(&["captain", "lead", "api@stuart", "boss"])) && allowed(&v(&["captain", "places", "--json"])));
     assert!(!allowed(&v(&["captain", "rm-rf"])));
     assert!(!allowed(&v(&["captain"])));

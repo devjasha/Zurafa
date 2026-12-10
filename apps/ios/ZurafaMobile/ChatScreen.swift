@@ -210,14 +210,14 @@ struct PhoneChat: View {
     }
 
     /// The Zurs this chat may tag ("@NAME"): those on its machine. A Zur's own chat leads, so it tags none.
-    private var taggable: [String] { zur == nil ? zurs.list.filter { $0.host?.id == remote?.id }.map(\.name) : [] }
+    private var taggable: [ChatZur] { zur == nil ? zurs.list.filter { $0.host?.id == remote?.id }.map(\.chatZur) : [] }
 
     private func send(_ message: String) {
         var text = message.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         // "@NAME" of a Zur puts this chat in its crew; the rest goes to the agent.
         if let dir = block?.foreground?.cwd ?? block?.folder,
-           let tag = Completion.zurTag(text, zurs: taggable, files: CompletionCatalog.shared.files(in: dir)) {
+           let tag = Completion.zurTag(text, zurs: taggable.map(\.name), files: CompletionCatalog.shared.files(in: dir)) {
             join(tag.zur)
             text = tag.text
             if message == draft { draft = "" }
@@ -301,7 +301,7 @@ struct PhoneComposer<Menus: View>: View {
     var agent = ""
     var dir: String?
     /// The Zurs it may tag: listed first under "@"; the sender takes the tag out.
-    var zurs: [String] = []
+    var zurs: [ChatZur] = []
     /// The pane's ⌘: a tap sends a control key, a hold runs a quick action. Nil hides it (no pane yet).
     var keys: ((UInt8) -> Void)?
     var quick: ((QuickAction) -> Void)?
@@ -326,7 +326,13 @@ struct PhoneComposer<Menus: View>: View {
         guard let word = Completion.token(draft), let dir else { return [] }
         let files = word.first == "@" ? catalog.files(in: dir) : []
         let commands = word.first == "@" || agent.isEmpty ? [] : catalog.commands(agent, in: dir)
-        return Completion.suggestions(draft, commands: commands, files: files, zurs: word.first == "@" ? zurs : [])
+        return Completion.suggestions(draft, commands: commands, files: files, zurs: word.first == "@" ? zurs.map(\.name) : [])
+    }
+
+    /// The Zur the draft tags, which perches on the composer.
+    private var tagged: ChatZur? {
+        guard !zurs.isEmpty, let tag = Completion.zurTag(draft, zurs: zurs.map(\.name), files: dir.map { catalog.files(in: $0) } ?? []) else { return nil }
+        return zurs.first { $0.name == tag.zur }
     }
 
     var body: some View {
@@ -371,6 +377,9 @@ struct PhoneComposer<Menus: View>: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
         .glass(in: RoundedRectangle(cornerRadius: 20, style: .continuous), interactive: false)
+        .overlay(alignment: .topLeading) {
+            ZurPerch(zur: tagged, size: 24).padding(.leading, 20).alignmentGuide(.top) { $0[.bottom] - 1 }
+        }
         .animation(.snappy(duration: 0.16), value: attached)
         // The picks are already on the Mac: kept as the @-mentions they are sent as, so the saved draft holds them.
         .onDisappear {
@@ -1008,6 +1017,11 @@ private func markdown(_ text: String) -> AttributedString {
     (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
 }
 
+extension Captain {
+    /// The Zur as a composer may tag it, with the pixel avatar that perches there.
+    var chatZur: ChatZur { ChatZur(name: name, avatar: pixel.avatar, color: pixel.color) }
+}
+
 /// Starts Claude Code, Codex or Pi on the Mac in a new tab, with the picked model, effort and access.
 struct PhoneNewChat: View {
     let session: String
@@ -1028,7 +1042,7 @@ struct PhoneNewChat: View {
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 12) {
-                PhoneComposer(draft: $draft, focus: $composing, agent: agent, dir: folder, zurs: macZurs.map(\.name), send: start) { compact in
+                PhoneComposer(draft: $draft, focus: $composing, agent: agent, dir: folder, zurs: macZurs.map(\.chatZur), send: start) { compact in
                     AgentMenus(agent: agent, program: ["claude": Program.claude, "codex": .codex, "pi": .pi][agent] ?? .shell, settings: settings, change: { settings.merge($0) }, compact: compact,
                                pickAgent: { agent = $0; settings = AgentSettings() })
                 }

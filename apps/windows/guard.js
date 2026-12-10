@@ -30,7 +30,7 @@ function orchRefusal(args) {
       const ok = args.length === 4 && zurOrRemote.test(name || '') && (args[3] === '--clear' || captainName.test(args[3]));
       return !ok && 'not a team lead this app sets';
     }
-    if (!['new', 'start', 'adopt', 'remove', 'wake', 'answer', 'send', 'avatar'].includes(sub)) return `not a Zur command this app runs: ${sub}`;
+    if (!['new', 'start', 'adopt', 'remove', 'wake', 'answer', 'send', 'avatar', 'pixel'].includes(sub)) return `not a Zur command this app runs: ${sub}`;
     if (sub === 'new' && args.includes('--lead') && !captainName.test(args[args.indexOf('--lead') + 1] || '')) return 'A team lead is a Zur\'s name.';
     return !captainName.test(name || '') && 'A Zur\'s name is lowercase letters, digits, - and _ (at most 40).';
   }

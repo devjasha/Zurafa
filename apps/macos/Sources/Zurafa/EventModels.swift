@@ -207,6 +207,8 @@ struct Captain: Decodable, Hashable, Identifiable {
     let wake: [CaptainWake]?
     /// Its picture: a small image in base64.
     let avatar: String?
+    /// The pixel avatar picked for it (`captain pixel`); nil wears the one its name gives.
+    let pixelPick: PixelPick?
     /// The Zur on its machine that leads it.
     let lead: String?
     /// Members on other devices it leads, `NAME@HOST`, and how they were when last looked at.
@@ -217,12 +219,14 @@ struct Captain: Decodable, Hashable, Identifiable {
     var id: String { host.map { "\(name)@\($0.id)" } ?? name }
     enum CodingKeys: String, CodingKey {
         case name, agent, cwd, dir, pane, session, status, message, digest, crew, needs, wake, avatar, lead
-        case remoteMembers = "remote_members", remoteSeen = "remote_seen"
+        case remoteMembers = "remote_members", remoteSeen = "remote_seen", pixelPick = "pixel"
     }
+    struct PixelPick: Decodable, Hashable { let avatar: String, color: String }
     var openNeeds: [CaptainNeed] { needs ?? [] }
     var picture: Data? { avatar.flatMap { Data(base64Encoded: $0) } }
-    /// The pixel avatar a Zur without a picture wears, picked from its name, so it is the same on every device.
-    var pixel: (avatar: String, color: String) { Self.pixel(name) }
+    /// Its pixel avatar: the one picked for it, else one from its name, so it is the same on every device.
+    /// It sits at its picture's corner, stands in for a missing picture, and perches on a prompt that tags it.
+    var pixel: (avatar: String, color: String) { pixelPick.map { ($0.avatar, $0.color) } ?? Self.pixel(name) }
     static func pixel(_ name: String) -> (avatar: String, color: String) {
         let h = name.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFFFF }
         return (PixelAvatar.all[h % PixelAvatar.all.count].id, PixelAvatar.colors[(h / 7) % PixelAvatar.colors.count].id)

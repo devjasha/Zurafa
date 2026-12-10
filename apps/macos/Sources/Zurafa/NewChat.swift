@@ -66,7 +66,7 @@ struct NewChat: View {
                               pickAgent: { agent = $0; settings = AgentSettings() },
                               attach: { urls in draft += urls.map { "@" + $0.path }.joined(separator: " ") + " " })
             }
-            .environment(\.chatZurs, localZurs.map(\.name))
+            .environment(\.chatZurs, localZurs.map(Captains.chatZur))
             ComposerFooter(dir: dir, working: starting) {
                 Button { pickingSession.toggle() } label: {
                     HStack(spacing: 6) {
