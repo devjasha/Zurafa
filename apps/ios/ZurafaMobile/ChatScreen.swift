@@ -198,7 +198,7 @@ struct PhoneChat: View {
     }
 
     private var composer: some View {
-        PhoneComposer(draft: $draft, focus: $composing, agent: agent, dir: block?.foreground?.cwd ?? block?.folder,
+        PhoneComposer(draft: $draft, focus: $composing, agent: agent, dir: block?.foreground?.cwd ?? block?.folder, zurs: taggable,
                       keys: { MacClient.shared.send(Msg(type: "input", terminal: pane, data: Data([$0]))) },
                       quick: { action in
                           // One that runs is sent as a message; one that doesn't is left in the composer to finish.
@@ -209,9 +209,20 @@ struct PhoneChat: View {
         }
     }
 
+    /// The Zurs this chat may tag ("@NAME"): those on its machine. A Zur's own chat leads, so it tags none.
+    private var taggable: [String] { zur == nil ? zurs.list.filter { $0.host?.id == remote?.id }.map(\.name) : [] }
+
     private func send(_ message: String) {
-        let text = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        var text = message.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
+        // "@NAME" of a Zur puts this chat in its crew; the rest goes to the agent.
+        if let dir = block?.foreground?.cwd ?? block?.folder,
+           let tag = Completion.zurTag(text, zurs: taggable, files: CompletionCatalog.shared.files(in: dir)) {
+            join(tag.zur)
+            text = tag.text
+            if message == draft { draft = "" }
+            guard !text.isEmpty else { return }
+        }
         // A paste, bracketed as `zurafa send` does, so a multi-line message arrives whole; then Enter.
         MacClient.shared.send(Msg(type: "input", terminal: pane, data: Data("\u{1b}[200~\(text.replacingOccurrences(of: "\u{1b}", with: ""))\u{1b}[201~".utf8)))
         Task {
@@ -220,6 +231,19 @@ struct PhoneChat: View {
         }
         feed.log.sent(text)
         if message == draft { draft = "" } // a quick action leaves what is being typed alone
+    }
+
+    /// Puts this chat in Zur `name`'s crew: on the Mac by its pane, on a remote host by its chat, as
+    /// pane ids there are the host's own.
+    private func join(_ name: String) {
+        Task {
+            guard let remote else { await zurs.run(["adopt", name, pane]); return }
+            guard let host = zurs.hosts.first(where: { $0.id == remote.id }), let thread = block?.resume?.session else {
+                problem = "This chat can't join a Zur there: its session isn't known yet"
+                return
+            }
+            await zurs.run(["adopt", name, thread], on: host)
+        }
     }
 
     /// Keys for the agent's prompt, spaced as the Mac's Workspace.press spaces them so each step lands.
@@ -276,6 +300,8 @@ struct PhoneComposer<Menus: View>: View {
     /// The agent and Mac folder whose commands, skills and files the composer suggests.
     var agent = ""
     var dir: String?
+    /// The Zurs it may tag: listed first under "@"; the sender takes the tag out.
+    var zurs: [String] = []
     /// The pane's ⌘: a tap sends a control key, a hold runs a quick action. Nil hides it (no pane yet).
     var keys: ((UInt8) -> Void)?
     var quick: ((QuickAction) -> Void)?
@@ -300,7 +326,7 @@ struct PhoneComposer<Menus: View>: View {
         guard let word = Completion.token(draft), let dir else { return [] }
         let files = word.first == "@" ? catalog.files(in: dir) : []
         let commands = word.first == "@" || agent.isEmpty ? [] : catalog.commands(agent, in: dir)
-        return Completion.suggestions(draft, commands: commands, files: files)
+        return Completion.suggestions(draft, commands: commands, files: files, zurs: word.first == "@" ? zurs : [])
     }
 
     var body: some View {
@@ -987,7 +1013,10 @@ struct PhoneNewChat: View {
     let session: String
     let started: (String) -> Void
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var zurs = PhoneCaptains.shared
     @AppStorage("newChatDraft") private var draft = ""
+    /// The folder was picked from the menu, not just the one offered first.
+    @State private var chosen = false
     @State private var agent = "claude"
     @State private var settings = AgentSettings()
     @State private var folders: [String] = []
@@ -999,14 +1028,14 @@ struct PhoneNewChat: View {
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 12) {
-                PhoneComposer(draft: $draft, focus: $composing, agent: agent, dir: folder, send: start) { compact in
+                PhoneComposer(draft: $draft, focus: $composing, agent: agent, dir: folder, zurs: macZurs.map(\.name), send: start) { compact in
                     AgentMenus(agent: agent, program: ["claude": Program.claude, "codex": .codex, "pi": .pi][agent] ?? .shell, settings: settings, change: { settings.merge($0) }, compact: compact,
                                pickAgent: { agent = $0; settings = AgentSettings() })
                 }
                 Menu {
-                    ForEach(folders.prefix(12), id: \.self) { f in Button(f.replacing(/^\/Users\/[^\/]+/, with: "~")) { folder = f } }
+                    ForEach(folders.prefix(12), id: \.self) { f in Button(f.replacing(/^\/Users\/[^\/]+/, with: "~")) { folder = f; chosen = true } }
                 } label: {
-                    Label(folder.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Folder", systemImage: "folder").font(.subheadline)
+                    Label(dir.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Folder", systemImage: "folder").font(.subheadline)
                 }
                 if starting { ProgressView() }
                 if let problem { Text(problem).font(.footnote).foregroundStyle(.red) }
@@ -1018,6 +1047,7 @@ struct PhoneNewChat: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
         .onAppear { composing = true }
+        .task { if zurs.list.isEmpty { await zurs.refresh() } }
         .task {
             struct Row: Decodable { let cwd: String }
             let out = (try? await MacOrch.run(["threads", "--json", "--all", "-n", "60"])) ?? ""
@@ -1027,10 +1057,21 @@ struct PhoneNewChat: View {
         }
     }
 
+    /// The Mac's Zurs, which a new chat there may join ("@NAME").
+    private var macZurs: [Captain] { zurs.list.filter { $0.host == nil } }
+    private var tag: (zur: String, text: String)? {
+        Completion.zurTag(draft, zurs: macZurs.map(\.name), files: folder.map { CompletionCatalog.shared.files(in: $0) } ?? [])
+    }
+    /// A chat for a Zur works in its folder unless you picked one.
+    private var dir: String? {
+        chosen ? folder : tag.flatMap { t in macZurs.first { $0.name == t.zur }?.cwd } ?? folder
+    }
+
     private func start() {
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !starting, let dir = folder else {
-            if folder == nil { problem = "Pick a folder first" }
+        let zur = tag?.zur
+        let text = (tag?.text ?? draft).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !starting, let dir else {
+            if dir == nil { problem = "Pick a folder first" }
             return
         }
         starting = true
@@ -1038,7 +1079,8 @@ struct PhoneNewChat: View {
         let flags = settings.startFlags(agent)
         Task {
             do {
-                let pane = try await MacOrch.run(["spawn", agent, text, "--cwd", dir, "--no-parent", "-s", session, "-l", "\(agent): \(text.prefix(24))"] + (flags.isEmpty ? [] : ["--"] + flags))
+                let pane = try await MacOrch.run(["spawn", agent, text, "--cwd", dir, "--no-parent", "-s", session, "-l", "\(agent): \(text.prefix(24))"]
+                                                 + (zur.map { ["--zur", $0] } ?? []) + (flags.isEmpty ? [] : ["--"] + flags))
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                 starting = false
                 guard !pane.isEmpty else { problem = "Could not start \(agent)"; return }

@@ -216,6 +216,8 @@ const chatHost = (id) => ({
   answerPermission: (ok) => answerPermission(id, ok),
   showTerminal: () => toggleChat(id),
   change: (c) => request({ type: 'ui.orch', args: ['set', id, ...Object.entries(c).flatMap(([k, v]) => [`--${k}`, v])] }),
+  zurs: () => zursFor(id),
+  joinZur: (name) => joinZur(id, name),
 });
 
 /** Replaces a part of the window only when what it shows changed, so a press or hover in it isn't lost. */
@@ -730,18 +732,24 @@ function newChat() {
   if (d.open) return;
   let here = locals.find((s) => s.session_id === space) || locals[0], agent = 'claude', picked = {}, dir = null;
   const box = el('div'), err = el('p', 'err'), under = el('div', 'under');
-  const folder = () => dir || Model.folder(here.blocks[here.windows.find((w) => w.window_id === here.active_window)?.selected_block]) || Look.home;
-  const input = ZurafaChat.composer(async (t) => {
+  // "@NAME" of a Zur here: the chat joins its crew, in its folder unless you chose one.
+  const zurs = () => captains.list.filter((c) => !c.host).map((c) => c.name);
+  let tagged = null;
+  const folder = () => dir || (tagged && captains.list.find((c) => !c.host && c.name === tagged)?.cwd) || Model.folder(here.blocks[here.windows.find((w) => w.window_id === here.active_window)?.selected_block]) || Look.home;
+  const input = ZurafaChat.composer(async (typed) => {
     err.textContent = '';
     const flags = Model.startFlags(agent, picked);
+    const tag = ChatModel.zurTag(typed, zurs()), t = tag ? tag.text : typed;
+    if (!t) { err.textContent = 'Say what the chat should do.'; return false; }
+    tagged = tag?.zur || null;
     try {
-      const r = await request({ type: 'ui.orch', args: ['spawn', agent, t, '--session', here.session_id, '--cwd', folder(), '--no-parent', '-l', `${agent}: ${t.slice(0, 24)}`, ...(flags.length ? ['--', ...flags] : [])] });
+      const r = await request({ type: 'ui.orch', args: ['spawn', agent, t, '--session', here.session_id, '--cwd', folder(), '--no-parent', '-l', `${agent}: ${t.slice(0, 24)}`, ...(tag ? ['--zur', tag.zur] : []), ...(flags.length ? ['--', ...flags] : [])] });
       space = here.session_id;
       d.close();
       await command({ op: 'focus', session: space, block: r.out.trim() });
       return true;
     } catch (e) { err.textContent = `Could not start ${agent}: ${e.message}`; return false; }
-  });
+  }, zurs);
   const show = () => {
     input.setChips(ZurafaChat.controls(agent, picked, (c) => { picked = { ...picked, ...c }; show(); }, (a) => { agent = a; picked = {}; show(); }));
     const where = el('span'), pick = el('select'), choose = el('button', '', Model.short(folder(), Look.home));

@@ -37,6 +37,7 @@ struct OrchError: Error { let message: String }
 /// say what to do, and it opens in a new tab, where the pane shows it as a chat.
 struct NewChat: View {
     @EnvironmentObject var ws: Workspace
+    @ObservedObject private var captains = Captains.shared
     @Environment(\.dismiss) private var dismiss
     @State private var draft = ""
     @State private var agent = "claude"
@@ -49,8 +50,15 @@ struct NewChat: View {
     @State private var starting = false
     @FocusState private var composing: Bool
 
+    /// The Zur tagged in the draft ("@NAME"), which the chat joins.
+    private var tag: (zur: String, text: String)? {
+        Completion.zurTag(draft, zurs: localZurs.map(\.name), files: CompletionCatalog.shared.files(in: folder ?? sessionDirectory(selectedSession)))
+    }
+    private var localZurs: [Captain] { captains.list.filter { $0.host == nil } }
+
     var body: some View {
-        let dir = folder ?? sessionDirectory(selectedSession)
+        // A chat for a Zur works in its folder unless you chose one.
+        let dir = folder ?? tag.flatMap { t in localZurs.first { $0.name == t.zur }?.cwd } ?? sessionDirectory(selectedSession)
         VStack(alignment: .leading, spacing: 0) {
             Text("What should we work on?").font(.system(size: 19, weight: .semibold)).padding(.bottom, 14)
             Composer(draft: $draft, focus: $composing, agent: agent, dir: dir, send: { start(in: dir) }) {
@@ -58,6 +66,7 @@ struct NewChat: View {
                               pickAgent: { agent = $0; settings = AgentSettings() },
                               attach: { urls in draft += urls.map { "@" + $0.path }.joined(separator: " ") + " " })
             }
+            .environment(\.chatZurs, localZurs.map(\.name))
             ComposerFooter(dir: dir, working: starting) {
                 Button { pickingSession.toggle() } label: {
                     HStack(spacing: 6) {
@@ -149,7 +158,8 @@ struct NewChat: View {
     }
 
     private func start(in dir: String) {
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let zur = tag?.zur
+        let text = (tag?.text ?? draft).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !starting else { return }
         guard let session = selectedSession, session.remote == nil else {
             problem = "Choose a local Zurafa session to start a chat."
@@ -159,7 +169,8 @@ struct NewChat: View {
         problem = nil
         let flags = settings.startFlags(agent)
         Task {
-            let out = await runOrch(["spawn", agent, text, "--session", session.sessionID, "--cwd", dir, "--no-parent", "-l", "\(agent): \(text.prefix(24))"] + (flags.isEmpty ? [] : ["--"] + flags))
+            let out = await runOrch(["spawn", agent, text, "--session", session.sessionID, "--cwd", dir, "--no-parent", "-l", "\(agent): \(text.prefix(24))"]
+                                    + (zur.map { ["--zur", $0] } ?? []) + (flags.isEmpty ? [] : ["--"] + flags))
             starting = false
             guard let pane = out.flatMap({ String(data: $0, encoding: .utf8) })?.trimmingCharacters(in: .whitespacesAndNewlines), !pane.isEmpty else {
                 problem = "Could not start \(agent). Is it installed and on your PATH?"

@@ -78,6 +78,20 @@ function zurPane(c) {
 /** The chat session a pane's agent reported. */
 const s_resume = (id) => ordered().map((s) => s.blocks[id]).find(Boolean)?.resume?.session;
 
+/** The Zurs a pane's chat may tag ("@NAME"): those on its machine. A Zur's own chat leads, so it tags none. */
+function zursFor(pane) {
+  if (captains.list.some((c) => zurPane(c) === pane)) return [];
+  const host = home(pane)?.remote?.id || null;
+  return captains.list.filter((c) => (c.host?.id || null) === host).map((c) => c.name);
+}
+/** Puts a pane's chat in Zur `name`'s crew: here by its pane, on a remote host by its chat, as pane ids
+ * there are the host's own. Answers what went wrong, or nothing. */
+async function joinZur(pane, name) {
+  const remote = home(pane)?.remote, host = remote && zurHosts().find((h) => h.id === remote.id);
+  if (remote && !(host && s_resume(pane))) return 'This chat can\'t join a Zur there: its session isn\'t known yet';
+  return await captain(['adopt', name, remote ? s_resume(pane) : pane], host) === null ? captains.problem || `Could not add it to ${name}'s crew` : null;
+}
+
 /** Starts the Zur if closed, in a tab behind the one in view, so its chat shows in the panel; a remote
  * one also gets a tab of its host's workspace here, attached to it. */
 async function startZur(name, host) {

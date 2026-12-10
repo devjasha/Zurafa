@@ -157,6 +157,17 @@ import UniformTypeIdentifiers
         } catch { problem = error.localizedDescription }
     }
 
+    /// Puts a pane's chat in Zur `name`'s crew: here by its pane, on a remote host by its chat
+    /// (`host`: the pane's remote host id), as the pane ids there are the host's own.
+    func adopt(pane: String, thread: String?, host: String?, into name: String) async {
+        guard let host else { await run(["adopt", name, pane]); return }
+        guard let zurHost = hosts.first(where: { $0.id == host }), let thread else {
+            problem = "This chat can't join a Zur there: its session isn't known yet"
+            return
+        }
+        await run(["adopt", name, thread], on: zurHost)
+    }
+
     /// Asks for a picture and gives it to the Zur.
     func choosePicture(for c: Captain) {
         guard let picture = pickPicture() else { return }
@@ -265,6 +276,8 @@ struct PaneChat: View {
         if let zur { m.customName = zur.name }
         return ChatView(agent: ChatAgent(m), focused: focused, host: chatHost, feed: feed)
             .environment(\.chatPhoto, zur.flatMap { zurs.photos[$0.id] })
+            // "@NAME" puts the chat in a Zur's crew on its machine; a Zur's own chat leads, so it tags none.
+            .environment(\.chatZurs, zur == nil ? zurs.list.filter { $0.host?.id == host }.map(\.name) : [])
     }
 }
 

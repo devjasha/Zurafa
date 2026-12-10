@@ -445,6 +445,9 @@ enum EditorKind: String, Identifiable {
                 args += [flag, value]
             }
             return await runOrch(args) != nil
+        } joinZur: { name in
+            let remote = self.snapshot?.sessions.values.first { $0.blocks[pane] != nil }?.remote?.id
+            Task { await Captains.shared.adopt(pane: pane, thread: self.meta(pane).thread?.session, host: remote, into: name) }
         }
     }
     /// Types `text` into the pane's agent the way `zurafa send` does: a paste (bracketed when the
