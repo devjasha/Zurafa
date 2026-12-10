@@ -2,6 +2,18 @@
 
 What changed in each Zurafa release. On the Mac, Zurafa installs updates itself through Sparkle, so you get these without downloading again. Downloads for every version are on [GitHub releases](https://github.com/devjasha/Zurafa/releases).
 
+## 0.1.60
+
+**December 10, 2026**
+
+- **Teams of Zurs.** Give a Zur a team lead (New Zur, or Team Lead in its menu) and it joins that lead's team. The lead hands its members work, hears when one finishes a turn, and sees their requests to you first: it can answer them itself or leave them for you. The sidebar shows each team as a tree, and a lead's panel has a Team row with every member's status and latest word.
+- **Zurs work anywhere.** A Zur no longer belongs to one project: leave its folder empty and it picks, for each task, which of your places the work belongs in. Add places in a Zur's info sheet (or `zurafa-orch captain places add PATH`); Claude Code trusts them, so crew agents start without a trust prompt.
+- **Members on your other devices.** A lead on this computer can lead a Zur on a Linux host you have a workspace on (`zurafa-orch captain lead NAME@HOST LEAD`): it sends the member work, is told within a minute when it finishes or needs you, and its requests wait in the lead's list. This needs Zurafa's background service from this version: it updates when it next restarts.
+- **Tag a Zur in a prompt.** Type `@` and a Zur's name in a new chat or an open chat's message, and the chat joins that Zur's crew: the Zur is told and follows it like the rest of its crew (and is started if it was closed). A new chat works in the folder you picked, else in the Zur's. A file or folder with that exact name still counts as a file mention.
+- **Pixel avatars for Zurs.** Pick each Zur's pixel avatar (10 characters, 8 colors) in its menu or settings; it sits small at the corner of the Zur's picture. When a prompt tags a Zur, its avatar slides onto the top edge of the prompt box, hops, and sits there until the tag goes.
+- **Zur faces in the bar.** The Zurs button shows the pictures of the Zurs at work, or, when none is working, of the team leads (three at most, then +N).
+- **Agent messages stream in.** A new answer in a chat appears from the top and fades into place instead of popping in; history you scroll back to stays still.
+
 ## 0.1.58
 
 **December 10, 2026**

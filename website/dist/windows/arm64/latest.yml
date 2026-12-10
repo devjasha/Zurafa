@@ -1,9 +1,9 @@
-version: 0.1.59
+version: 0.1.60
 files:
-  - url: https://github.com/devjasha/Zurafa/releases/download/v0.1.59-windows-preview.12/Zurafa-0.1.59-windows-arm64-setup.exe
-    sha512: qd7Bfh8k5fn4w9asw47lEMDRNqMhgx95hTGjXQ6jC5+J8G3nFzq5CS+9vR0P1mZJLwrSidOowCtA47D2vXDMYA==
-    size: 119677401
-path: https://github.com/devjasha/Zurafa/releases/download/v0.1.59-windows-preview.12/Zurafa-0.1.59-windows-arm64-setup.exe
-sha512: qd7Bfh8k5fn4w9asw47lEMDRNqMhgx95hTGjXQ6jC5+J8G3nFzq5CS+9vR0P1mZJLwrSidOowCtA47D2vXDMYA==
-releaseDate: '2026-12-10T08:17:59.000Z'
-signature: vFRteN6XweZqCAX8nWNrSda2GW9auw9BxmDLSGLf2QzuX9gG0mVyjgaRynldJ7PJ0Pf+YB83TebKo7WW92o4DQ==
+  - url: https://github.com/devjasha/Zurafa/releases/download/v0.1.60-windows-preview.13/Zurafa-0.1.60-windows-arm64-setup.exe
+    sha512: TQ2y6d1U4vKKTp5BmRSGXgYsoBI+CxC2auVWSlJstfZOLxMKchqzgDRhFYoqNsw9e9AUXKqT61641D9dOsHpOg==
+    size: 119682369
+path: https://github.com/devjasha/Zurafa/releases/download/v0.1.60-windows-preview.13/Zurafa-0.1.60-windows-arm64-setup.exe
+sha512: TQ2y6d1U4vKKTp5BmRSGXgYsoBI+CxC2auVWSlJstfZOLxMKchqzgDRhFYoqNsw9e9AUXKqT61641D9dOsHpOg==
+releaseDate: '2026-12-10T20:57:27.000Z'
+signature: YUqXpmWEGpjemQVWNCklucIWx/zmoGKDosjVVEriQBQbkAm3FR9MLBNTTg5bE6oZAZtan6k78H+SMLYvvbyrDg==
