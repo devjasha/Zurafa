@@ -171,3 +171,22 @@ test('a lead\'s dashboard counts its whole team', () => {
   assert.ok(M.typing({ tagName: 'TEXTAREA' }) && M.typing({ tagName: 'INPUT' }) && M.typing({ tagName: 'DIV', isContentEditable: true }), 'Esc in an answer box stays there');
   assert.ok(!M.typing({ tagName: 'DIV' }) && !M.typing({ tagName: 'BUTTON' }) && !M.typing(null));
 });
+
+test('a team\'s history becomes lanes by state and turns per hour', () => {
+  const now = new Date(2026, 11, 11, 12, 30).getTime(), at = (h, m) => new Date(2026, 11, 11, h, m).getTime();
+  const boss = (h, m, state, turn) => ({ t: at(h, m), pane: 't1', parent: null, state, turn, title: 'Claude Code', zur: 'boss', is_zur: true, host: '' });
+  const crew = (h, m, state) => ({ t: at(h, m), pane: 't3', parent: 't1', state, turn: null, title: 'claude', zur: 'boss', is_zur: false, host: '' });
+  const lines = [crew(11, 20, 'blocked'), boss(10, 0, 'working', 0), boss(10, 30, 'done', 1), boss(11, 0, 'working', 1), boss(11, 15, 'idle', 2), boss(11, 30, 'idle', 2),
+    crew(11, 0, 'working'), crew(12, 0, 'closed'), { t: at(12, 10), pane: 't3', state: 'working', turn: 5, zur: 'web', is_zur: true, host: 'pc' },
+    { t: at(11, 5), zur: 'boss', need: 1, kind: 'decision', event: 'opened', host: '' }];
+  const h = M.zurHistory(lines, now, (l) => (l.pane === 't3' && l.host === '' ? 'api fix' : ''));
+  assert.equal(h.start, now - 24 * 3600000);
+  assert.deepEqual(h.lanes.map((l) => [l.key, l.label, l.isZur]), [['|t1', 'boss', true], ['pc|t3', 'web', true], ['|t3', 'api fix', false]]);
+  assert.deepEqual(h.lanes[0].segs.map((s) => s.state), ['working', 'done', 'working', 'idle'], 'two idle lines make one segment');
+  assert.deepEqual(h.lanes[0].segs[3], { from: at(11, 15), to: now, state: 'idle' });
+  assert.deepEqual(h.lanes[2].segs, [{ from: at(11, 0), to: at(11, 20), state: 'working' }, { from: at(11, 20), to: at(12, 0), state: 'blocked' }], 'a closed pane ends its lane');
+  assert.equal(h.hours.length, 24);
+  assert.equal(h.hours[23].t, at(12, 0));
+  assert.deepEqual(h.hours.slice(21).map((x) => x.n), [1, 2, 0], 'turn going up, or leaving working when there is no turn');
+  assert.deepEqual(M.zurHistory([], now).lanes, []);
+});
