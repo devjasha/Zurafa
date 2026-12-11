@@ -679,11 +679,17 @@ async fn request(
                     None => return Some(error(id, format!("no workspace {s:?}"))),
                 },
             };
-            match tokio::task::spawn_blocking(move || crate::chat::run_on(&args, remote)).await {
-                Ok(Ok(out)) => json!({"id":id,"type":"ui.orch","out":out}),
-                Ok(Err(e)) => error(id, e),
-                Err(e) => error(id, e),
-            }
+            // A host that can't be reached takes up to a minute: reply later instead of holding up this client's output.
+            let late = late.clone();
+            tokio::spawn(async move {
+                let reply = match tokio::task::spawn_blocking(move || crate::chat::run_on(&args, remote)).await {
+                    Ok(Ok(out)) => json!({"id":id,"type":"ui.orch","out":out}),
+                    Ok(Err(e)) => error(id, e),
+                    Err(e) => error(id, e),
+                };
+                let _ = late.send(reply).await;
+            });
+            return None;
         }
         Request::UiPasteImage { id, data, name } => match B64.decode(data).map_err(|e| e.to_string()).and_then(|b| save_image(&b, name.as_deref()).map_err(|e| e.to_string())) {
             Ok(path) => json!({"id":id,"type":"ui.paste_image","path":path}),
@@ -1189,6 +1195,17 @@ mod tests {
     }
     fn register(actions: Value) -> Value {
         json!({"id":1,"type":"ui.actions.register","label":"Zurafa","actions":actions})
+    }
+    #[tokio::test]
+    async fn a_zurafa_orch_run_never_holds_up_its_client() {
+        // The Mac asks each remote host for its Zurs; one that can't be reached took 45 s, and the
+        // app's tabs, output and query answers waited behind it on the same connection.
+        let terms = Terminals::new();
+        let mut app = Conn::new(&terms);
+        // A command the apps never run fails at once, without starting zurafa-orch, but still answers later.
+        let asked = json!({"id":7,"type":"ui.orch","args":["not-allowed"]});
+        assert!(app.send(asked).await.is_none(), "ui.orch answers later, not inline");
+        assert_eq!(app.next().await["id"], 7);
     }
     #[tokio::test]
     async fn action_goes_to_the_app_and_its_answer_comes_back() {
