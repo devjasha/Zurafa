@@ -176,7 +176,7 @@ private func statusColor(_ status: String) -> Color {
 
 /// A Zur's picture, round, with its pixel avatar small at the top corner; else the pixel avatar alone
 /// (bobbing while it works); the initial for a name with no Zur yet.
-private struct PhoneZurFace: View {
+struct PhoneZurFace: View {
     let photo: UIImage?
     let name: String
     var size: CGFloat = 36
