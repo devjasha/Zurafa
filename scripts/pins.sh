@@ -14,6 +14,8 @@
 #
 # Siblings are looked up as ../zurafa-chat and ../zurafa-orch, or ZURAFA_CHAT_SRC / ZURAFA_ORCH_SRC.
 set -euo pipefail
+# A hook in a worktree exports this repo's GIT_DIR/GIT_INDEX_FILE, which would turn `git -C <sibling>` back onto this repo.
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 
