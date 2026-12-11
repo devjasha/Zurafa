@@ -7,16 +7,21 @@ use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 use std::{env, fs, thread};
 
+/// A daemon in its own folder, which is also its HOME: the daemon keeps `layout.json` beside its
+/// socket and restores it on start, so daemons sharing a folder would reopen each other's panes,
+/// and it reads its other files (Hermes, push devices, Tailscale) from HOME, not the user's.
 struct Daemon(Child, std::path::PathBuf);
 
 impl Daemon {
     fn start(name: &str) -> Self {
-        static SCRATCH: std::sync::Once = std::sync::Once::new();
-        SCRATCH.call_once(|| env::set_current_dir(env::temp_dir()).unwrap());
-        let path = std::path::PathBuf::from(format!("zurafa-{name}-{}.sock", std::process::id()));
+        // Short: macOS caps Unix socket paths at 104 bytes and TMPDIR alone is ~50.
+        let dir = env::temp_dir().join(format!("zd-{}-{name}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("daemon.sock");
         let child = Command::new(env!("CARGO_BIN_EXE_zurafa-daemon"))
             .env("ZURAFA_SOCKET", &path)
-            .env("ZURAFA_HOSTS_FILE", path.with_extension("hosts.json"))
+            .env("ZURAFA_HOSTS_FILE", dir.join("hosts.json"))
+            .env("HOME", &dir)
             .spawn()
             .unwrap();
         Daemon(child, path)
@@ -41,8 +46,7 @@ impl Drop for Daemon {
     fn drop(&mut self) {
         let _ = self.0.kill();
         let _ = self.0.wait();
-        let _ = fs::remove_file(&self.1);
-        let _ = fs::remove_file(self.1.with_extension("hosts.json"));
+        let _ = fs::remove_dir_all(self.1.parent().unwrap());
     }
 }
 
@@ -469,11 +473,12 @@ fn real_pty_slow_subscriber_reports_gap_without_stalling_output() {
 
 #[test]
 fn bridge_starts_detached_daemon_and_attach_replays_raw_output() {
-    static SCRATCH: std::sync::Once = std::sync::Once::new();
-    SCRATCH.call_once(|| env::set_current_dir(env::temp_dir()).unwrap());
-    let path = format!("zurafa-bridge-{}.sock", std::process::id());
+    let dir = env::temp_dir().join(format!("zd-{}-bridge", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("daemon.sock");
     let mut bridge = Command::new(env!("CARGO_BIN_EXE_zurafa-daemon"))
-        .args(["bridge", "--socket", &path])
+        .args(["bridge".as_ref(), "--socket".as_ref(), path.as_os_str()])
+        .env("HOME", &dir)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .spawn()
@@ -533,6 +538,7 @@ fn bridge_starts_detached_daemon_and_attach_replays_raw_output() {
         thread::sleep(Duration::from_millis(20));
     }
     assert!(UnixStream::connect(&path).is_err(), "daemon should have stopped");
+    let _ = fs::remove_dir_all(&dir);
 }
 
 /// End to end without a network: a fake `ssh` runs the remote command locally under a fake HOME.
