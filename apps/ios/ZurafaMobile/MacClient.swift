@@ -246,6 +246,8 @@ import UserNotifications
         } else if m.type == "hermes" {
             hermesChanged(m)
         } else if m.type == "events.event" {
+            // Every short `zurafa`/`zurafa-orch` run joins and leaves; that changes nothing the phone shows.
+            guard !["client_joined", "client_left", "client_changed"].contains(m.event?.type ?? "") else { return }
             refresh()
         } else if m.type == "events.gap" {
             refresh(resync: true)

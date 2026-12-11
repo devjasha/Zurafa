@@ -1,4 +1,5 @@
 import AgentChat
+import Combine
 import PhotosUI
 import SwiftUI
 
@@ -28,14 +29,26 @@ import SwiftUI
         return found.values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
+    private var reconnected: AnyCancellable?
+
+    private init() {
+        // A read that failed while the phone was away shouldn't wait for the next 5 s tick.
+        reconnected = MacClient.shared.$generation.dropFirst().sink { _ in Task { @MainActor in await PhoneCaptains.shared.refresh() } }
+    }
+
+    /// Reads every host at once and shows each one's Zurs as soon as they arrive, so a slow host holds back nobody.
     func refresh() async {
         let hosts = hosts
+        byHost = byHost.filter { entry in entry.key.isEmpty || hosts.contains { $0.id == entry.key } }
         await withTaskGroup(of: (String, [Captain]?).self) { group in
             group.addTask { ("", await Self.read(nil)) }
             for host in hosts { group.addTask { (host.id, await Self.read(host)) } }
-            for await (id, fresh) in group { if let fresh { byHost[id] = fresh } }
+            for await (id, fresh) in group { if let fresh { byHost[id] = fresh; publish() } }
         }
-        byHost = byHost.filter { entry in entry.key.isEmpty || hosts.contains { $0.id == entry.key } }
+        publish()
+    }
+
+    private func publish() {
         let fresh = (byHost[""] ?? []) + byHost.filter { !$0.key.isEmpty }.sorted { $0.key < $1.key }.flatMap(\.value)
         guard fresh != list else { return }
         photos = Dictionary(fresh.compactMap { c in c.picture.flatMap(UIImage.init(data:)).map { (c.id, $0) } }) { a, _ in a }
