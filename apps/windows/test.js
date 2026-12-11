@@ -156,6 +156,13 @@ test('Zurs as a tree of leads and their teams', () => {
   assert.deepEqual(team.members, [api, far]);
   assert.deepEqual(team.unseen, [{ spec: 'gone@pc', status: 'idle', reachable: false }]);
   assert.deepEqual(M.zurTeam(a, list).members, [c]);
+  const rail = M.zurRail(ui, list);
+  assert.deepEqual(rail.zurs, [boss, api, ui, far, sub], 'the top lead, then everyone under it in tree order');
+  assert.deepEqual(rail.unseen.map((u) => u.spec), ['gone@pc']);
+  assert.deepEqual(rail.tops, [boss, lone, a, b], 'the lead switch lists the leads and the Zurs in no team');
+  assert.deepEqual(M.zurRail(c, list).zurs, [a, c], 'a lead in a loop is a top lead');
+  assert.deepEqual(M.zurRail(lone, list).zurs, [lone]);
+  assert.deepEqual(M.zurRail(lone, [lone]).tops, [lone], 'one team: no switch');
 });
 
 test('a lead\'s dashboard counts its whole team', () => {

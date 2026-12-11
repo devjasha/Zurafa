@@ -210,6 +210,15 @@
     return { members, unseen };
   }
 
+  /** The Zurs panel's team rail for Zur `c`: its top lead's team (the lead, then every Zur under it in tree order, then
+   *  remote members the list lacks) and the top-level Zurs, which a switch lists when there are two or more. As the Mac's. */
+  function zurRail(c, list) {
+    const tree = zurTree(list), up = new Map(tree.map((t) => [t.c, t.lead]));
+    let top = c;
+    while (up.get(top)) top = up.get(top); // the tree's leads have no loops
+    return { zurs: zurDashboard(top, list).zurs, unseen: zurTeam(top, list).unseen, tops: tree.filter((t) => !t.lead).map((t) => t.c) };
+  }
+
   /** True when a key goes to a field being typed in (an answer box), not to the view around it. */
   const typing = (t) => ['INPUT', 'TEXTAREA', 'SELECT'].includes(t?.tagName) || !!t?.isContentEditable;
 
@@ -311,6 +320,6 @@
     return true;
   }
 
-  root.Model = { chatPages, pagesQuery, pagesEarlier, pagesTake, pagesPrepend, asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurId, zurNews, zurLead, zurTree, zurTeam, zurDashboard, dashboardLead, zurAge, zurHistory, typing, theme, shells, base, staleChats };
+  root.Model = { chatPages, pagesQuery, pagesEarlier, pagesTake, pagesPrepend, asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurId, zurNews, zurLead, zurTree, zurTeam, zurRail, zurDashboard, dashboardLead, zurAge, zurHistory, typing, theme, shells, base, staleChats };
   if (typeof module !== 'undefined') module.exports = root.Model;
 })(globalThis);

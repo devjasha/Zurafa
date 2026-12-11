@@ -18,7 +18,7 @@ function openDashboard(id) {
 /** Ctrl+Shift+S: closes the dashboard, or opens the shown Zur's team's. Nothing without Zurs. */
 function toggleDashboard() {
   if (captains.dashboard) return closeDashboard();
-  const lead = Model.dashboardLead(captains.shown, captains.list);
+  const c = shownCaptain(), lead = c && Model.dashboardLead(zurId(c), captains.list); // the panel shows the first Zur until one is picked
   if (lead) openDashboard(zurId(lead));
 }
 function closeDashboard() { clearInterval(historyTimer); if (!captains.dashboard) return; captains.dashboard = null; draw(); focus(); }
@@ -88,7 +88,7 @@ function dashRow(r, lead, v) {
   const leadTag = !m && c === lead && el('span', 'leadtag', 'lead');
   const who = add(el('div', `row who${m ? ' crewrow' : ''}`), m && el('span', 'soft', '↳'), face, el(m ? 'span' : 'b', `ell${m ? ' soft' : ''}`, name), leadTag, !m && c.host && el('span', 'soft ell', `· ${c.host.name}`));
   const age = Model.zurAge(v, r.key);
-  const state = add(el('div', 'row'), dot(status), el('span', '', status === 'closed' ? 'Not running' : status[0].toUpperCase() + status.slice(1)), age && el('span', 'faint', age));
+  const state = add(el('div', 'row'), dot(status), el('span', '', zurStatus(status)), age && el('span', 'faint', age));
   const latest = el('div', 'soft ell', message);
   latest.title = (m || c).message || '';
   const row = add(el('div', 'drow'), who, state, latest, strip(v, v?.lanes.find((l) => l.key === r.key)));
