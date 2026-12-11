@@ -47,9 +47,13 @@ import SwiftUI
     var onOpenLink: (String, String) -> Bool = { _, _ in false }
     private var views: [String: GhosttyPaneView] = [:]
     /// The daemon's buffered output for a terminal; replaced in tests.
-    var requestAttach: (String) async throws -> Msg = { try await DaemonClient.shared.request(Msg(type: "attach", terminal: $0)) }
+    var requestAttach: (String, UInt64?) async throws -> Msg = { id, since in
+        var m = Msg(type: "attach", terminal: id)
+        m.since = since
+        return try await DaemonClient.shared.request(m)
+    }
     private var pendingOutput: [String: Data] = [:]
-    /// Output end offset already shown from a replay; live chunks up to it are duplicates.
+    /// Output end offset already shown; live chunks up to it are duplicates, and a reconnect asks for what follows.
     private var replayed: [String: UInt64] = [:]
     /// Live output held back while a pane's replay is in flight, so it lands after it.
     private var attaching: [String: [(Data, UInt64?)]] = [:]
@@ -78,6 +82,7 @@ import SwiftUI
     override init() {
         super.init()
         daemon.onOutput = { [weak self] id, data, end in self?.receive(id, data, end) }
+        daemon.onConnect = { [weak self] in self?.reattach() }
         daemon.onSize = { [weak self] id, cols, rows, mine in
             self?.grids[id] = mine ? nil : (cols, rows)
             self?.place(id)
@@ -162,7 +167,11 @@ import SwiftUI
     private func receive(_ id: String, _ data: Data, _ end: UInt64?) {
         if let end, let shown = replayed[id], end <= shown { return }
         if attaching[id] != nil { attaching[id]?.append((data, end)); return }
-        if let view = views[id] { view.feed(byteArray: ArraySlice(data)); return }
+        if let view = views[id] {
+            view.feed(byteArray: ArraySlice(data))
+            if let end { replayed[id] = end }
+            return
+        }
         var buffered = pendingOutput[id] ?? Data()
         buffered.append(data)
         if buffered.count > 1_048_576 { buffered.removeFirst(buffered.count - 1_048_576) }
@@ -209,23 +218,34 @@ import SwiftUI
         return view
     }
 
+    /// After a reconnect, also to the same daemon, open panes attach again for the output they missed.
+    private func reattach() {
+        for (id, view) in views where runningBlocks.contains(id) && attaching[id] == nil {
+            replay(id, into: view, since: replayed[id])
+        }
+    }
+
     /// A pane reopened after a restart or update starts empty, so it is filled from the daemon's output buffer.
-    private func replay(_ id: String, into view: GhosttyPaneView) {
+    private func replay(_ id: String, into view: GhosttyPaneView, since: UInt64? = nil) {
         attaching[id] = []
         let buffered = pendingOutput.removeValue(forKey: id)
         let request = requestAttach
         Task { [weak self] in
-            let reply = try? await request(id)
+            let reply = try? await request(id, since)
             // A newer view (the pane was closed and reopened) owns the queue now.
             guard let self, views[id] === view else { return }
             let queued = attaching.removeValue(forKey: id) ?? []
             if let reply, let data = reply.data, let end = reply.end {
+                if since != nil && reply.gap == true { view.feed(text: "\u{1b}c") } // missed more than the buffer holds: redraw from it
                 view.feed(byteArray: ArraySlice(data))
                 replayed[id] = end
             } else if let buffered {
                 view.feed(byteArray: ArraySlice(buffered))
             }
-            for (data, end) in queued where end == nil || end! > replayed[id] ?? 0 { view.feed(byteArray: ArraySlice(data)) }
+            for (data, end) in queued where end == nil || end! > replayed[id] ?? 0 {
+                view.feed(byteArray: ArraySlice(data))
+                if let end { replayed[id] = end }
+            }
         }
     }
 

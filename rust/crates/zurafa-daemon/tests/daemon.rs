@@ -156,7 +156,45 @@ impl Client {
             .find(|v| v["id"] == id)
             .unwrap()
     }
+    /// Protocol 2 gets a terminal's output only once attached; returns what it printed so far.
+    fn attach(&mut self, terminal: &str) -> String {
+        let r = self.request(json!({"id":900,"type":"attach","terminal":terminal}));
+        String::from_utf8_lossy(&B64.decode(r["data"].as_str().unwrap()).unwrap()).into_owned()
+    }
 }
+#[test]
+fn protocol_2_client_gets_output_only_for_attached_terminals() {
+    let d = Daemon::start("attached-output");
+    let mut c = d.connect();
+    c.hello();
+    let mut cat = |id: u64| {
+        c.request(json!({"id":id,"type":"spawn","cols":80,"rows":24,"command":["/bin/cat"]}))["terminal"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let (one, two) = (cat(2), cat(3));
+    let echo = |c: &mut Client, t: &str, text: &str| c.send(json!({"type":"input","terminal":t,"data":B64.encode(text)}));
+    // Whatever arrives before the read times out.
+    let drain = |c: &mut Client| {
+        c.0.set_read_timeout(Some(Duration::from_millis(500))).unwrap();
+        let msgs: Vec<Value> = std::iter::from_fn(|| c.recv()).collect();
+        c.0.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        msgs
+    };
+
+    echo(&mut c, &one, "before\n");
+    echo(&mut c, &two, "before\n");
+    assert_eq!(of_type(&drain(&mut c), "output").count(), 0, "unattached terminals send no output");
+
+    assert_eq!(c.request(json!({"id":4,"type":"attach","terminal":one}))["type"], "attached");
+    echo(&mut c, &two, "other\n");
+    echo(&mut c, &one, "after\n");
+    let mut msgs = c.collect(|m| String::from_utf8_lossy(&output(m)).contains("after"));
+    msgs.extend(drain(&mut c));
+    assert!(of_type(&msgs, "output").all(|m| m["terminal"] == one.as_str()), "{msgs:?}");
+}
+
 fn event_name(v: &Value, name: &str) -> bool {
     v["type"] == "events.event" && v["event"]["name"] == name
 }
@@ -189,6 +227,9 @@ fn saved_ssh_host_opens_remote_session_and_tabs_use_ssh() {
     let d = Daemon::start("ssh-host");
     let mut c = d.connect();
     c.hello();
+    let mut v1 = d.connect();
+    v1.send(json!({"id":1,"type":"hello","protocol":1}));
+    v1.recv().unwrap();
     c.request(json!({"id":2,"type":"events.subscribe_all","subscription":"all"}));
     let host = json!({"id":"h1","label":"Test host","hostname":"127.0.0.1","user":null,"port":1});
     let added = c.request(json!({"id":3,"type":"hosts.add","host":host}));
@@ -205,7 +246,7 @@ fn saved_ssh_host_opens_remote_session_and_tabs_use_ssh() {
     c.send(json!({"id":7,"type":"layout.tab","session":"remote-test","cols":80,"rows":24}));
     let msgs = c.collect(|m| m.iter().any(|v| event_name(v, "child_exited")));
     assert_eq!(of_type(&msgs, "spawned").count(), 1);
-    assert!(String::from_utf8_lossy(&output(&msgs)).contains("127.0.0.1"));
+    v1.collect(|m| String::from_utf8_lossy(&output(m)).contains("127.0.0.1"));
     let updated =
         json!({"id":"h1","label":"Updated host","hostname":"localhost","user":null,"port":2});
     let missing =
@@ -229,7 +270,7 @@ fn saved_ssh_host_opens_remote_session_and_tabs_use_ssh() {
     c.send(json!({"id":83,"type":"layout.tab","session":"remote-test","cols":80,"rows":24}));
     let msgs = c.collect(|m| m.iter().any(|v| event_name(v, "child_exited")));
     assert_eq!(of_type(&msgs, "spawned").count(), 1);
-    assert!(String::from_utf8_lossy(&output(&msgs)).contains("localhost port 2"));
+    v1.collect(|m| String::from_utf8_lossy(&output(m)).contains("localhost port 2"));
     assert_eq!(
         c.request(json!({"id":8,"type":"hosts.remove","host_id":"h1"}))["type"],
         "ok"
@@ -390,7 +431,7 @@ dd bs=1 count=1 >/dev/null 2>&1
     let block = of_type(&messages, "spawned").next().unwrap()["terminal"]
         .as_str()
         .unwrap();
-    assert!(String::from_utf8_lossy(&output(&messages)).contains("detected"));
+    assert!(c.attach(block).contains("detected"));
     let s = c.request(json!({"id":4,"type":"events.snapshot"}));
     let records = &s["snapshot"]["sessions"]["default"]["blocks"][block]["statuses"]["records"];
     assert_eq!(records.as_object().unwrap().len(), 2);
@@ -444,7 +485,8 @@ fn real_pty_slow_subscriber_reports_gap_without_stalling_output() {
     slow.hello();
     slow.request(json!({"id":2,"type":"events.subscribe_all","subscription":"slow"}));
     let mut producer = d.connect();
-    producer.hello();
+    producer.send(json!({"id":1,"type":"hello","protocol":1}));
+    producer.recv().unwrap();
     producer.send(json!({"id":2,"type":"spawn","cols":80,"rows":24,"command":["/bin/sh","-c",r"i=0; while [ $i -lt 3001 ]; do printf '\033]7501;state=working:id=job\007\033]7501;state=blocked:id=job\007'; i=$((i+1)); done; printf finished"]}));
     // Deliberately do not drain `slow` while the child runs and emits reports.
     let messages = producer.collect(|m| {
@@ -644,10 +686,11 @@ fn only_the_size_owner_answers_terminal_queries() {
     let (mut mac, mut phone) = (d.connect(), d.connect());
     mac.hello();
     phone.hello();
-    mac.send(json!({"id":2,"type":"spawn","cols":80,"rows":24,
-        "command":["/bin/sh","-c","stty -echo; echo ready; cat -v"]}));
-    let msgs = mac.collect(|m| String::from_utf8_lossy(&output(m)).contains("ready"));
-    let t = of_type(&msgs, "spawned").next().unwrap()["terminal"].as_str().unwrap().to_owned();
+    let t = mac.request(json!({"id":2,"type":"spawn","cols":80,"rows":24,
+        "command":["/bin/sh","-c","stty -echo; echo ready; cat -v"]}))["terminal"].as_str().unwrap().to_owned();
+    if !mac.attach(&t).contains("ready") {
+        mac.collect(|m| String::from_utf8_lossy(&output(m)).contains("ready"));
+    }
     let input = |c: &mut Client, data: &str| c.send(json!({"type":"input","terminal":t,"data":B64.encode(data)}));
     mac.send(json!({"type":"resize","terminal":t,"cols":80,"rows":24}));
     mac.request(json!({"id":3,"type":"ping"}));
