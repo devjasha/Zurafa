@@ -416,7 +416,7 @@ struct CaptainsPanel: View {
             HStack(spacing: 6) {
                 if let c = shown { rail(c) }
                 Spacer(minLength: 0)
-                if shown != nil {
+                if let c = shown, hasTeam(c) {
                     IconButton(symbol: "rectangle.3.group", help: "Team Dashboard (⇧⌘S)") { ws.toggleDashboard() }
                 }
                 IconButton(symbol: "plus", help: "New Zur (⌥⇧⌘U)") { ws.newCaptainOpen = true }
@@ -493,10 +493,16 @@ struct CaptainsPanel: View {
                                     seen?.message ?? ""] + [seen?.error ?? ""]).filter { !$0.isEmpty }.joined(separator: " · "))
                     }
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, 4).padding(.horizontal, 2) // room for the ring the scroll view would clip
             }
             .scrollBounceBehavior(.basedOnSize)
         }
+    }
+
+    /// A team worth a dashboard: more than its lead, or anyone with a crew.
+    private func hasTeam(_ c: Captain) -> Bool {
+        let team = Captains.team(of: Captains.top(of: c, in: captains.list), in: captains.list).zurs
+        return team.count > 1 || team.contains { !$0.crew.isEmpty || $0.remoteMembers?.isEmpty == false }
     }
 
     private func railFace(_ m: Captain, shown: Bool) -> some View {
