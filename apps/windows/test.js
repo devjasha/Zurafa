@@ -156,6 +156,13 @@ test('Zurs as a tree of leads and their teams', () => {
   assert.deepEqual(team.members, [api, far]);
   assert.deepEqual(team.unseen, [{ spec: 'gone@pc', status: 'idle', reachable: false }]);
   assert.deepEqual(M.zurTeam(a, list).members, [c]);
+  const rail = M.zurRail(ui, list);
+  assert.deepEqual(rail.zurs, [boss, api, ui, far, sub], 'the top lead, then everyone under it in tree order');
+  assert.deepEqual(rail.unseen.map((u) => u.spec), ['gone@pc']);
+  assert.deepEqual(rail.tops, [boss, lone, a, b], 'the lead switch lists the leads and the Zurs in no team');
+  assert.deepEqual(M.zurRail(c, list).zurs, [a, c], 'a lead in a loop is a top lead');
+  assert.deepEqual(M.zurRail(lone, list).zurs, [lone]);
+  assert.deepEqual(M.zurRail(lone, [lone]).tops, [lone], 'one team: no switch');
 });
 
 test('a lead\'s dashboard counts its whole team', () => {
@@ -163,11 +170,16 @@ test('a lead\'s dashboard counts its whole team', () => {
   const boss = z('boss', null, 'idle', { pane: 't1', needs: [{ id: 1 }] });
   const api = z('api', 'boss', 'working', { pane: 't2', crew: [{ pane: 't3', status: 'error' }, { pane: 't4', status: 'working' }] });
   const ui = z('ui', 'api', 'blocked', { needs: [{ id: 2 }, { id: 3 }] }), other = z('other', null, 'working', { pane: 't9' });
-  const d = M.zurDashboard(boss, [other, ui, api, boss], (pane) => ({ t1: 2, t2: 3, t4: 1, t9: 50 })[pane]);
+  const d = M.zurDashboard(boss, [other, ui, api, boss]);
   assert.deepEqual(d.zurs.map((c) => c.name), ['boss', 'api', 'ui']);
-  assert.deepEqual([d.working, d.blocked, d.needs.length, d.turns], [2, 2, 3, 6]);
+  assert.deepEqual(d.rows.map((r) => [r.m ? `${r.c.name}/${r.m.pane}` : r.c.name, r.key]), [['boss', '|t1'], ['api', '|t2'], ['api/t3', '|t3'], ['api/t4', '|t4'], ['ui', undefined]],
+    'each Zur in tree order, its crew right under it');
+  assert.deepEqual([d.working, d.needs.length], [2, 3]);
   assert.deepEqual(d.needs.map(({ c, n }) => `${c.name}:${n.id}`), ['boss:1', 'ui:2', 'ui:3']);
-  assert.deepEqual(M.zurDashboard(other, [other, boss], () => 0).zurs, [other]);
+  assert.deepEqual(M.zurDashboard(other, [other, boss]).zurs, [other]);
+  const far = z('far', 'boss', 'idle', { pane: 't1', host: { id: 'pc', name: 'PC' } });
+  const lead = { ...boss, remote_members: ['far@PC'] };
+  assert.equal(M.zurDashboard(lead, [lead, far]).rows[1].key, 'pc|t1', 'a remote pane keys by its host');
   assert.ok(M.typing({ tagName: 'TEXTAREA' }) && M.typing({ tagName: 'INPUT' }) && M.typing({ tagName: 'DIV', isContentEditable: true }), 'Esc in an answer box stays there');
   assert.ok(!M.typing({ tagName: 'DIV' }) && !M.typing({ tagName: 'BUTTON' }) && !M.typing(null));
 });
@@ -222,6 +234,27 @@ test('a team\'s history becomes lanes by state and turns per hour', () => {
   assert.equal(h.hours[23].t, at(12, 0));
   assert.deepEqual(h.hours.slice(21).map((x) => x.n), [1, 2, 0], 'turn going up, or leaving working when there is no turn');
   assert.deepEqual(M.zurHistory([], now).lanes, []);
+  assert.equal(M.zurAge(h, '|t1'), '1h', 'the latest line, whatever order they came in');
+  assert.equal(M.zurAge(h, '|t3'), '30m', 'a closed pane still has a last line');
+  assert.equal(M.zurAge(h, 'pc|t3'), '20m', 'the same pane id on another host is another pane');
+  assert.equal(M.zurAge({ ...h, now: at(12, 10) + 30000 }, 'pc|t3'), 'now');
+  assert.equal(M.zurAge(h, '|t9'), null, 'no history, no age');
+  assert.equal(M.zurAge(null, '|t1'), null);
+  assert.equal(Object.keys(h.last).length, 3, 'a request\'s line has no pane');
+});
+
+test('Ctrl+Shift+S opens the shown Zur\'s top lead, else the first Zur no one leads', () => {
+  const z = (name, lead) => ({ name, lead, host: null });
+  const boss = z('boss', null), api = z('api', 'boss'), ui = z('ui', 'api'), lone = z('lone', null);
+  const list = [api, ui, boss, lone];
+  assert.equal(M.dashboardLead('ui', list), boss);
+  assert.equal(M.dashboardLead('lone', list), lone);
+  assert.equal(M.dashboardLead(null, list), boss);
+  assert.equal(M.dashboardLead('gone', [api]), api, 'a lead not in the list leads no one');
+  assert.equal(M.dashboardLead(null, []), null);
+  const a = z('a', 'b'), b = z('b', 'a');
+  assert.equal(M.dashboardLead(null, [a, b]), null, 'no Zur no one leads');
+  assert.ok([a, b].includes(M.dashboardLead('a', [a, b])), 'leads in a loop stop');
 });
 
 test('chat pages: the last lines first, then new ones and older pages', () => {

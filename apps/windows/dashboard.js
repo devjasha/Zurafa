@@ -1,6 +1,7 @@
 // A lead Zur's Team dashboard, as the Mac's TeamDashboard: its whole team over the stage while the panes keep
-// running behind it, and the Zurs panel left open beside it. Esc (outside an answer box) or × closes it. Under the cards,
-// the team's last 24 h from `captain history`: a lane per agent coloured by state, and the turns finished each hour.
+// running behind it, and the Zurs panel left open beside it. One line of counts, what the team needs from you, then
+// one table: each Zur in tree order with its crew under it, their status and its age, their latest word, and their
+// last 24 h from `captain history`. Ctrl+Shift+S, Esc (outside an answer box) or × closes it.
 const dashboard = el('div', 'scroll');
 dashboard.id = 'dashboard';
 dashboard.tabIndex = -1;
@@ -14,6 +15,12 @@ function openDashboard(id) {
   clearInterval(historyTimer); historyTimer = setInterval(loadHistory, 30000); loadHistory();
   draw(); dashboard.focus();
 }
+/** Ctrl+Shift+S: closes the dashboard, or opens the shown Zur's team's. Nothing without Zurs. */
+function toggleDashboard() {
+  if (captains.dashboard) return closeDashboard();
+  const c = shownCaptain(), lead = c && Model.dashboardLead(zurId(c), captains.list); // the panel shows the first Zur until one is picked
+  if (lead) openDashboard(zurId(lead));
+}
 function closeDashboard() { clearInterval(historyTimer); if (!captains.dashboard) return; captains.dashboard = null; draw(); focus(); }
 
 /** Reads the open dashboard's history: the lead's team from its host, and any of its Zurs on another host from theirs. */
@@ -21,7 +28,7 @@ async function loadHistory() {
   const id = captains.dashboard, lead = captains.list.find((c) => zurId(c) === id);
   if (!lead) { clearInterval(historyTimer); return; }
   const hostOf = (c) => c.host?.id || '';
-  const zurs = Model.zurDashboard(lead, captains.list, () => 0).zurs.filter((c) => c === lead || hostOf(c) !== hostOf(lead));
+  const zurs = Model.zurDashboard(lead, captains.list).zurs.filter((c) => c === lead || hostOf(c) !== hostOf(lead));
   const got = await Promise.allSettled(zurs.filter((c) => !c.host || !link.stale).map(async (c) =>
     JSON.parse(await orch(['captain', 'history', c.name, '--since', '24h', '--json'], c.host)).map((l) => ({ ...l, host: hostOf(c) }))));
   if (captains.dashboard !== id) return;
@@ -33,36 +40,63 @@ async function loadHistory() {
   draw();
 }
 
-/** The swimlanes and the turns per hour, or a quiet note. */
-function historyGraphs() {
-  const h = captains.history, v = h?.view;
-  const note = h?.note && el('p', 'soft small', h.note);
-  if (!v) return add(el('section', 'dgraphs'), el('h3', '', 'Last 24 hours'), note || el('p', 'soft small', h ? '' : 'Reading the history…'));
-  const span = v.now - v.start, pct = (t) => `${((t - v.start) / span) * 100}%`;
-  const clock = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  const lanes = v.lanes.length ? v.lanes.map((l) => add(el('div', 'lane'), el('span', `ell small${l.isZur ? '' : ' soft'}`, l.label),
-    add(el('div', 'track'), ...l.segs.map((s) => {
-      const seg = el('i', `seg ${s.state}`);
-      seg.style.left = pct(s.from); seg.style.width = `max(1px, ${((s.to - s.from) / span) * 100}%)`;
-      seg.title = `${l.label}: ${s.state}, ${clock(s.from)}–${clock(s.to)}`;
-      return seg;
-    })))) : [el('p', 'soft small', 'Nothing happened in the last 24 hours.')];
-  const ticks = add(el('div', 'lane'), el('span'), add(el('div', 'track ticks'), ...[0, 6, 12, 18, 24].map((n) => {
-    const t = el('span', 'soft small', n === 24 ? 'now' : clock(v.start + n * 3600000));
-    t.style.left = `${(n / 24) * 100}%`;
-    return t;
-  })));
-  const most = Math.max(1, ...v.hours.map((x) => x.n));
-  const bars = add(el('div', 'bars'), ...v.hours.map((x) => {
-    const bar = el('i');
-    bar.style.height = `${(x.n / most) * 100}%`;
-    bar.title = `${clock(x.t)}: ${x.n} turn${x.n === 1 ? '' : 's'} finished`;
-    return bar;
+/** A pane's lane over the 24 h as a thin track; an empty track without one. */
+function strip(v, lane) {
+  const track = el('div', 'track');
+  if (!v || !lane) return track;
+  const span = v.now - v.start, clock = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return add(track, ...lane.segs.map((s) => {
+    const seg = el('i', `seg ${s.state}`);
+    seg.style.left = `${((s.from - v.start) / span) * 100}%`; seg.style.width = `max(1px, ${((s.to - s.from) / span) * 100}%)`;
+    seg.title = `${lane.label}: ${s.state}, ${clock(s.from)}–${clock(s.to)}`;
+    return seg;
   }));
-  return add(el('section', 'dgraphs'),
-    add(el('div', 'timeline'), el('h3', '', 'Last 24 hours'), ...lanes, ticks, note),
-    add(el('div', 'turnchart'), el('h3', '', `Turns per hour (${v.hours.reduce((n, x) => n + x.n, 0)})`), bars,
-      add(el('div', 'row soft small'), el('span', 'grow', clock(v.hours[0].t)), el('span', '', clock(v.hours[23].t)))));
+}
+/** The strip's hours: every sixth clock hour, then "now"; or why there is no history yet. */
+function ticks(h) {
+  const v = h?.view, note = h?.note && el('div', 'ell', h.note);
+  if (!v) return add(el('div'), note || el('div', 'ell', 'Reading the history…'));
+  const H = 3600000, at = (t, text) => { const x = el('span', '', text); x.style.left = `${((t - v.start) / (v.now - v.start)) * 100}%`; return x; };
+  const out = [];
+  let t = new Date(v.start).setMinutes(0, 0, 0) + H;
+  while (new Date(t).getHours() % 6) t += H;
+  for (; t < v.now - 2 * H; t += 6 * H) out.push(at(t, String(new Date(t).getHours()).padStart(2, '0'))); // clear of "now"
+  return add(el('div'), add(el('div', 'track ticks'), ...out, at(v.now, 'now')), note);
+}
+
+/** A row's right-click menu, as the Mac's: Show Terminal, Release from Crew, Add Open Agent to Crew. */
+function rowMenu(e, row, { c, m }) {
+  e.preventDefault();
+  const show = (pane) => () => { closeDashboard(); showPane(pane); };
+  const pane = m ? !c.host && m.pane : zurPane(c), join = !m && !c.host && crewCandidates(c);
+  const box = add(el('div', 'col'), pane && popRow({ name: 'terminal', title: 'Show Terminal', click: show(pane) }),
+    m && popRow({ name: 'x', title: 'Release from Crew', click: () => captain(['release', m.pane], c.host) }),
+    join && el('div', 'group', 'Add Open Agent to Crew'),
+    ...(join || []).map((id) => popRow({ name: 'plus', title: metaOf(id).title, click: () => captain(['adopt', c.name, id]) })),
+    join && !join.length && popRow({ title: 'No open agent to add', disabled: true, click: () => {} }));
+  if (!box.childElementCount) return;
+  const p = pop(row, box, { width: 240 });
+  if (p) { p.style.left = `${Math.min(e.clientX, innerWidth - p.offsetWidth - 8)}px`; p.style.top = `${Math.min(e.clientY, innerHeight - p.offsetHeight - 8)}px`; }
+}
+
+/** A row of the table: who, status and its age, latest word, and its last 24 h. A click shows the Zur in the panel,
+ * or a crew member's pane in place of the dashboard. */
+function dashRow(r, lead, v) {
+  const { c, m } = r, status = (m || c).status, message = ((m || c).message || '').replace(/[*`]/g, '');
+  const name = m ? m.label || m.pane : c.name, dot = (s) => captainDot(s);
+  const face = m ? add(el('span', 'dface'), el('span', 'initial', name[0].toUpperCase()), dot(status)) : add(el('span', 'dface'), zurFace(c, 26), dot(status));
+  const leadTag = !m && c === lead && el('span', 'leadtag', 'lead');
+  const who = add(el('div', `row who${m ? ' crewrow' : ''}`), m && el('span', 'soft', '↳'), face, el(m ? 'span' : 'b', `ell${m ? ' soft' : ''}`, name), leadTag, !m && c.host && el('span', 'soft ell', `· ${c.host.name}`));
+  const age = Model.zurAge(v, r.key);
+  const state = add(el('div', 'row'), dot(status), el('span', '', zurStatus(status)), age && el('span', 'faint', age));
+  const latest = el('div', 'soft ell', message);
+  latest.title = (m || c).message || '';
+  const row = add(el('div', 'drow'), who, state, latest, strip(v, v?.lanes.find((l) => l.key === r.key)));
+  if (!m) pressable(row, 'button', `Show ${c.name} in the Zurs panel`, () => toggleCaptains(zurId(c)));
+  else if (!c.host) pressable(row, 'button', `Show ${name}`, () => { closeDashboard(); showPane(m.pane); }); // a remote crew's panes are the host's
+  else row.classList.add('still');
+  row.oncontextmenu = (e) => rowMenu(e, row, r);
+  return row;
 }
 
 /** Run by draw() after the stage: the dashboard over the panes, or gone. */
@@ -72,20 +106,19 @@ function drawDashboard() {
   $('stage').classList.toggle('dashing', !!lead);
   if (!lead) { dashboard.remove(); return; }
   if (!dashboard.isConnected) $('stage').append(dashboard);
-  // A remote Zur's pane ids are its host's: this app has no turn count for them.
-  const d = Model.zurDashboard(lead, captains.list, (pane, host) => !host && home(pane)?.blocks[pane]?.statuses?.turn);
-  part(dashboard, [d.zurs, d.turns, captains.history?.at, captains.history?.note], () => {
-    const stat = (n, label, warn) => add(el('div', `stat${warn && n ? ' warn' : ''}`), el('b', '', String(n)), el('span', 'soft small', label));
-    const head = add(el('div', 'row dhead'), zurFace(lead, 28), el('h2', 'grow', `${lead.name}'s team`), tool('x', 'Close (Esc)', closeDashboard));
-    const stats = add(el('div', 'stats'), stat(d.working, 'working'), stat(d.blocked, 'blocked or error', true), stat(d.needs.length, 'need you', true), stat(d.turns, 'turns'));
-    const needs = add(el('section', 'dneeds'), el('h3', '', 'Needs you'), ...(d.needs.length ? d.needs.map(({ c, n }) => needCard(c, n)) : [el('p', 'soft small', 'Nothing waiting on you.')]));
-    const zurs = add(el('section', 'dzurs'), ...d.zurs.map((c) => {
-      const card = add(el('div', 'card zcard'), add(el('div', 'row'), zurFace(c, 24), captainDot(c.status), el('b', 'ell', c.host ? `${c.name} · ${c.host.name}` : c.name)),
-        el('div', 'soft small clamp', (c.message || (c.status === 'closed' ? 'Not running' : c.status)).replace(/[*`]/g, '')));
-      card.title = c.message || c.name;
-      pressable(card, 'button', c.name, () => toggleCaptains(zurId(c)));
-      return add(el('div', 'crewsec'), card, c.crew.length && add(el('div', 'strip'), ...c.crew.map((m) => crewCard(c, m))));
-    }));
-    return [head, stats, add(el('div', 'dbody'), needs, zurs), historyGraphs()];
+  const d = Model.zurDashboard(lead, captains.list), h = captains.history, v = h?.view;
+  part(dashboard, [d.zurs, h?.at, h?.note], () => {
+    // "2 working · 1 needs you · 14 turns in 24 h": a count only above 0, else "All quiet"; the turns once read.
+    const parts = [d.working && el('span', '', `${d.working} working`), d.needs.length && el('span', 'warn', `${d.needs.length} needs you`)].filter(Boolean);
+    if (!parts.length) parts.push(el('span', '', 'All quiet'));
+    if (v) parts.push(el('span', '', `${v.hours.reduce((n, x) => n + x.n, 0)} turns in 24 h`));
+    const summary = add(el('span', 'soft summary'), ...parts.flatMap((p, i) => (i ? [' · ', p] : [p])));
+    const head = add(el('div', 'row dhead'), zurFace(lead, 28), el('h2', '', `${lead.name}'s team`), summary, el('span', 'grow'), el('kbd', '', 'Ctrl+Shift+S'), tool('x', 'Close Team Dashboard (Esc)', closeDashboard));
+    const needs = d.needs.length && add(el('section', 'dneeds'), ...d.needs.map(({ c, n }) => needCard(c, n)));
+    const colors = [['working', 'Working'], ['blocked', 'Blocked or error'], ['done', 'Done'], ['idle', 'Idle']];
+    const table = add(el('div', 'dtable'), add(el('div', 'drow dcols'), ...['Agent', 'Status', 'Latest', 'Last 24 h'].map((t) => el('span', '', t))),
+      ...d.rows.map((r) => dashRow(r, lead, v)),
+      add(el('div', 'drow dfoot'), add(el('div', 'row legend'), ...colors.map(([s, t]) => add(el('span', 'row'), el('i', `seg ${s}`), el('span', '', t)))), ticks(h)));
+    return [head, needs, table];
   });
 }

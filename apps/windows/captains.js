@@ -200,58 +200,48 @@ async function pickZurPicture() {
 function drawCaptains() {
   if (!captains.open) return;
   const c = shownCaptain();
-  part(captains.top, [captains.list.map((x) => [zurId(x), x.lead, x.remote_members]), c && zurId(c), captains.problem], () => {
-    const pick = el('select');
-    pick.setAttribute('aria-label', 'Zur');
-    for (const { c: x, depth } of Model.zurTree(captains.list)) { const o = el('option', '', '\u2003'.repeat(depth) + (x.host ? `${x.name} · ${x.host.name}` : x.name)); o.value = zurId(x); pick.append(o); }
-    if (c) pick.value = zurId(c);
-    pick.onchange = () => { captains.shown = pick.value; captains.info = false; drawCaptains(); };
+  // The top bar: the shown Zur's team as a rail of faces, the lead first; a switch to the other teams when there are.
+  const rail = c && Model.zurRail(c, captains.list);
+  const railKey = rail && [...rail.zurs.map((x) => [x.status, x.message, (x.needs || []).length, x.avatar?.length, x.pixel, x.crew.length]), rail.unseen, rail.tops.map(zurId)];
+  part(captains.top, [captains.list.map((x) => [zurId(x), x.lead, x.remote_members]), c && zurId(c), railKey, captains.problem], () => {
+    const show = (x) => { captains.shown = zurId(x); captains.info = false; drawCaptains(); draw(); };
+    // tip: "name · status · latest word"; open: null for a remote member this app doesn't read
+    const face = (x, tip, open, n = 0) => {
+      const on = x === c, f = add(el('span', `rface${on ? ' on' : ''}${open ? '' : ' still'}`),
+        add(el('span', 'dface'), zurFace(x, on ? 22 : 26), captainDot(x.status || 'closed'), n && el('i', 'zbadge', String(n))), on && el('b', 'ell', x.name));
+      f.title = tip.filter(Boolean).join(' · ');
+      if (open && !on) pressable(f, 'button', x.name, open);
+      return f;
+    };
+    const faces = rail && [...rail.zurs.map((x) => face(x, [x.host ? `${x.name} · ${x.host.name}` : x.name, zurStatus(x.status), (x.message || '').replace(/[*`]/g, '')], () => show(x), (x.needs || []).length)),
+      ...rail.unseen.map((u) => { const [name, ...host] = u.spec.split('@'); return face({ name, status: u.status }, [`${name} · ${host.join('@')}`, u.reachable === false ? 'out of reach' : u.status ? `last seen ${zurStatus(u.status)}` : 'not seen yet', u.message], null); })];
+    if (faces?.length > 1) faces.splice(1, 0, el('span', 'sep'));
+    const teams = rail?.tops.length > 1 && tool('chevdown', 'Switch team', (e) => pop(e.currentTarget, add(el('div', 'col'),
+      ...rail.tops.map((x) => popRow({ title: x.host ? `${x.name} · ${x.host.name}` : x.name, on: x === rail.zurs[0], check: true, click: () => show(x) }))), { width: 220 }));
+    const dash = rail && (rail.zurs.length > 1 || rail.unseen.length || rail.zurs.some((x) => x.crew.length)) && tool('window', 'Team Dashboard (Ctrl+Shift+S)', toggleDashboard);
     const problem = captains.problem && add(el('div', 'problem'), icon('warn', 13), el('span', '', captains.problem));
-    return [add(el('div', 'head'), icon('agents', 14), captains.list.length ? pick : el('b', '', 'Zurs'), el('span', 'grow'),
-      tool('plus', 'New Zur', newCaptain), tool('x', 'Close Zurs (Ctrl+Shift+U)', () => toggleCaptains())), problem];
+    return [add(el('div', 'head'), ...(faces ? [teams, add(el('div', 'rail'), ...faces)] : [icon('agents', 14), el('b', '', 'Zurs')]), el('span', 'grow'),
+      dash, tool('plus', 'New Zur', newCaptain), tool('x', 'Close Zurs (Ctrl+Shift+U)', () => toggleCaptains())), problem];
   });
-  // Above the chat: who the Zur is, what it needs from you, and its crew.
-  const team = c && Model.zurTeam(c, captains.list);
-  part(captains.head, [c, captains.info, team && [team.members.map((m) => [zurId(m), m.status, m.message, m.avatar?.length]), team.unseen]], () => {
+  // Above the chat: who the Zur is in one line, what it needs from you, and its crew when it has one.
+  part(captains.head, [c, captains.info], () => {
     if (!c) return [];
-    const run = (args) => captain(args, c.host);
     const where = !c.cwd || c.cwd === c.dir ? 'any of the places' : c.cwd; // without a folder it starts in its own
-    const status = [c.status === 'closed' ? 'Not running' : c.status, c.agent.split(/[\\/]/).pop(), c.host ? `${c.host.name}: ${where}` : where].join(' · ');
+    const status = [zurStatus(c.status), c.agent.split(/[\\/]/).pop(), c.host ? `${c.host.name}: ${where}` : where].join(' · ');
     const info = tool('gear', captains.info ? 'Back to the chat' : 'Digest, wake-ups and settings', () => { captains.info = !captains.info; if (captains.info) loadPlaces(); drawCaptains(); });
     if (captains.info) info.classList.add('on');
-    const dash = (c.crew.length || team.members.length || team.unseen.length) && tool('window', 'Team dashboard', () => openDashboard(zurId(c)));
-    const who = add(el('div', 'row zur'), zurFace(c, 36), captainDot(c.status), add(el('div', 'grow'), el('b', '', c.name), el('div', 'soft small ell', status)), dash, info);
+    const who = add(el('div', 'row zur'), el('b', 'ell', c.name), el('span', 'soft small ell grow', status), info);
     const needs = (c.needs || []).map((n) => needCard(c, n));
-    const cards = c.crew.map((m) => crewCard(c, m));
-    const candidates = c.host ? [] : ordered().filter((x) => !x.remote).flatMap((x) => Object.keys(x.blocks)).filter((id) => metaOf(id).hasChat && id !== c.pane && !c.crew.some((m) => m.pane === id));
-    const join = candidates.length && el('select', 'join');
-    if (join) {
-      join.setAttribute('aria-label', 'Add to Crew');
-      add(join, el('option', '', '+'), ...candidates.map((id) => { const o = el('option', '', metaOf(id).title); o.value = id; return o; }));
-      join.title = 'Add an agent that is already open to the crew';
-      join.onchange = () => join.value && run(['adopt', c.name, join.value]);
-    }
-    const crew = c.pane && add(el('div', 'crewsec'), el('h3', '', c.crew.length ? `Crew · ${c.crew.length}` : 'Crew'),
-      add(el('div', 'strip'), ...(cards.length ? cards : [el('span', 'soft small', `No crew yet. ${c.name} starts agents as it works; ask it in the chat.`)]), join));
-    // Its team: Zurs it leads, here or on other devices. One whose host this app doesn't read shows as last seen.
-    const teamCard = (face, name, host, status, message, open) => {
-      const card = add(el('div', 'card'), add(el('div', 'row'), face, captainDot(status), el('b', 'ell', name), host && el('span', 'soft small ell', host)),
-        el('div', 'soft small clamp', (message || status).replace(/[*`]/g, '')));
-      card.title = message || name;
-      if (open) pressable(card, 'button', name, open); else card.classList.add('still');
-      return card;
-    };
-    const members = [...team.members.map((m) => teamCard(zurFace(m, 16), m.name, m.host?.name, m.status, m.message, () => { captains.shown = zurId(m); captains.info = false; drawCaptains(); draw(); })),
-      ...team.unseen.map((u) => teamCard(zurFace({ name: u.spec.split('@')[0] }, 16), u.spec.split('@')[0], u.spec.split('@').slice(1).join('@'), u.status || 'closed',
-        u.reachable === false ? 'out of reach' : u.message || (u.status ? '' : 'not seen yet'), null))];
-    const teamRow = members.length && add(el('div', 'crewsec'), el('h3', '', `Team · ${members.length}`), add(el('div', 'strip'), ...members));
-    return [who, needs.length && add(el('div', 'needs'), ...needs), teamRow, crew];
+    const crew = c.crew.length && add(el('div', 'crewline'), el('span', 'lbl', 'Crew'), ...c.crew.map((m) => crewChip(c, m)));
+    if (crew) crew.firstChild.title = `Agents ${c.name} started for its current tasks. They come and go.`;
+    return [who, needs.length && add(el('div', 'needs'), ...needs), crew];
   });
+  foldCrew(captains.head.querySelector('.crewline'));
   const room = captains.info && c;
   captains.room.hidden = !room;
   captains.chatRoom.hidden = !!room;
   const lead = room && Model.zurLead(c, captains.list);
-  part(captains.room, [room && c, room && c.pixel, lead && zurId(lead), room && captains.list.filter((x) => !x.host).map((x) => x.name), room && !c.host && captains.places], () => {
+  part(captains.room, [room && c, room && c.pixel, lead && zurId(lead), room && captains.list.filter((x) => !x.host).map((x) => x.name), room && !c.host && captains.places, room && crewCandidates(c)], () => {
     if (!room) return [];
     const run = (args) => captain(args, c.host);
     // `captain lead` runs here: a remote Zur is NAME@HOST, its lead a Zur on this PC.
@@ -266,6 +256,15 @@ function drawCaptains() {
     leadPick.firstChild.value = '';
     leadPick.value = lead ? zurId(lead) : '';
     leadPick.onchange = async () => { if (await captain(['lead', c.host ? `${c.name}@${c.host.name}` : c.name, leadPick.value || '--clear']) === null) leadPick.value = lead ? zurId(lead) : ''; };
+    const candidates = !c.host && crewCandidates(c), join = candidates && el('select');
+    if (join) {
+      join.setAttribute('aria-label', 'Add open agent to crew');
+      join.title = `An agent already open joins ${c.name}'s crew`;
+      add(join, el('option', '', candidates.length ? 'Choose…' : 'None open'), ...candidates.map((id) => { const o = el('option', '', metaOf(id).title); o.value = id; return o; }));
+      join.firstChild.value = '';
+      join.disabled = !candidates.length;
+      join.onchange = () => join.value && run(['adopt', c.name, join.value]);
+    }
     const places = !c.host && placesSection();
     // The pixel avatar: beside its picture, in place of a missing one, and on a prompt that tags it. Each pick is saved at once.
     const mine = pixelOf(c), pickAvatar = add(el('div', 'pixelpick'), ...PIXEL_IDS.map((id, i) => {
@@ -300,7 +299,8 @@ function drawCaptains() {
     addWake.onclick = async () => { if (what.value.trim() && await run(['wake', c.name, 'add', when.value, '--', what.value.trim()]) !== null) what.value = ''; };
     return [add(el('div', 'sec'), el('h3', '', 'Digest'), digest),
       add(el('div', 'sec'), el('h3', '', 'Wake-ups'), ...wakes, add(el('div', 'row'), when, what, addWake), el('p', 'soft small', `${c.name} is started, if it isn't running, and told this at these times.`)),
-      add(el('div', 'sec'), el('h3', '', 'Team'), add(el('label', 'row'), el('span', 'grow', 'Team lead'), leadPick), el('p', 'soft small', `${c.name} answers to its lead, which sees its requests.`)),
+      add(el('div', 'sec'), el('h3', '', 'Team'), add(el('label', 'row'), el('span', 'grow', 'Team lead'), leadPick), el('p', 'soft small', `${c.name} answers to its lead, which sees its requests.`),
+        join && add(el('label', 'row'), el('span', 'grow', 'Add open agent to crew'), join)),
       add(el('div', 'sec'), el('h3', '', 'Pixel Avatar'), pickAvatar, pickColor, el('p', 'soft small', `It sits beside ${c.name}'s picture, and hops onto a prompt that tags it.`)),
       places,
       add(el('div', 'sec row wrap'), show, picture, folder, archive)];
@@ -353,15 +353,34 @@ function placesSection() {
     el('p', 'soft small', 'Folders every Zur on this machine may send its crew to.'));
 }
 
-/** A crew member's card: status and latest word. A click shows its pane, over the dashboard too; × lets it go. */
-function crewCard(c, m) {
-  const card = add(el('div', 'card'), add(el('div', 'row'), captainDot(m.status), el('b', 'ell', m.label || m.pane)), el('div', 'soft small clamp', (m.message || m.status).replace(/[*`]/g, '')),
-    tool('x', 'Release from Crew', () => captain(['release', m.pane], c.host), 10));
-  card.title = m.message || m.label || m.pane;
+/** Agent panes that could join Zur `c`'s crew: not in it and not the Zur. Only for a Zur on this PC. */
+const crewCandidates = (c) => (c.host ? [] : ordered().filter((x) => !x.remote).flatMap((x) => Object.keys(x.blocks)).filter((id) => metaOf(id).hasChat && id !== c.pane && !c.crew.some((m) => m.pane === id)));
+
+/** A crew member's chip: its status and label, its latest word on hover. A click shows its pane, over the dashboard
+ * too; a right-click offers Show Terminal and Release from Crew, as the dashboard's rows. */
+function crewChip(c, m) {
+  const chip = add(el('span', 'chip'), captainDot(m.status), el('span', 'ell', m.label || m.pane));
+  chip.title = m.message || m.label || m.pane;
   // A remote crew's panes are the host's, not this app's.
-  if (!c.host) pressable(card, 'button', m.label || m.pane, () => { closeDashboard(); showPane(m.pane); });
-  return card;
+  if (!c.host) pressable(chip, 'button', m.label || m.pane, () => { closeDashboard(); showPane(m.pane); });
+  chip.oncontextmenu = (e) => rowMenu(e, chip, { c, m });
+  return chip;
 }
+/** Folds the crew chips past two lines into a "+N" chip that lists them. Measured, so it runs once the row is shown. */
+function foldCrew(row) {
+  if (!row || row.folded || !row.offsetParent) return;
+  row.folded = true;
+  const chips = [...row.querySelectorAll('.chip')], lines = [...new Set(chips.map((x) => x.offsetTop))];
+  if (lines.length <= 2) return;
+  const more = row.appendChild(el('button', 'chip more')), hidden = chips.filter((x) => x.offsetTop > lines[1]);
+  const fold = () => { hidden.forEach((x) => { x.hidden = true; }); more.textContent = `+${hidden.length}`; };
+  fold();
+  while (more.offsetTop > lines[1] && hidden.length < chips.length) { hidden.unshift(chips[chips.length - hidden.length - 1]); fold(); }
+  more.title = `${hidden.length} more in the crew`;
+  more.onclick = () => pop(more, add(el('div', 'col'), ...hidden.map((x) => popRow({ title: x.textContent, detail: x.title, click: () => x.click() }))), { width: 260 });
+}
+/** A Zur's status as the panel and dashboard say it. */
+const zurStatus = (s) => (s === 'closed' ? 'Not running' : s[0].toUpperCase() + s.slice(1));
 
 /** A request to you: answer it (typed to the agent that asked) or dismiss it. */
 function needCard(c, n) {

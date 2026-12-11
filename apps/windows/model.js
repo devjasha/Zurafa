@@ -210,31 +210,57 @@
     return { members, unseen };
   }
 
+  /** The Zurs panel's team rail for Zur `c`: its top lead's team (the lead, then every Zur under it in tree order, then
+   *  remote members the list lacks) and the top-level Zurs, which a switch lists when there are two or more. As the Mac's. */
+  function zurRail(c, list) {
+    const tree = zurTree(list), up = new Map(tree.map((t) => [t.c, t.lead]));
+    let top = c;
+    while (up.get(top)) top = up.get(top); // the tree's leads have no loops
+    return { zurs: zurDashboard(top, list).zurs, unseen: zurTeam(top, list).unseen, tops: tree.filter((t) => !t.lead).map((t) => t.c) };
+  }
+
   /** True when a key goes to a field being typed in (an answer box), not to the view around it. */
   const typing = (t) => ['INPUT', 'TEXTAREA', 'SELECT'].includes(t?.tagName) || !!t?.isContentEditable;
 
-  /** A lead's dashboard: the lead and every Zur under it, their requests, and counts over the Zurs and their crews.
-   *  `turnOf(pane, host)` gives a pane's statuses.turn, or nothing when this app can't see it. */
-  function zurDashboard(l, list, turnOf) {
+  /** A lead's dashboard: the lead and every Zur under it in tree order, their requests, the table's rows (each Zur,
+   *  then its crew: `{ c, m, key }`, `key` its history lane's "host|pane") and who works over the Zurs and their crews. */
+  function zurDashboard(l, list) {
     const under = new Set([l]);
     for (const t of zurTree(list)) if (under.has(t.lead)) under.add(t.c); // the tree lists a lead before its members
     const zurs = [...under];
-    const agents = zurs.flatMap((c) => [{ status: c.status, pane: c.pane, host: c.host }, ...(c.crew || []).map((m) => ({ status: m.status, pane: m.pane, host: c.host }))]);
+    const key = (c, pane) => pane && `${c.host?.id || ''}|${pane}`;
+    const rows = zurs.flatMap((c) => [{ c, m: null, key: key(c, c.pane) }, ...(c.crew || []).map((m) => ({ c, m, key: key(c, m.pane) }))]);
     const needs = zurs.flatMap((c) => (c.needs || []).map((n) => ({ c, n })));
-    return { zurs, needs, working: agents.filter((a) => a.status === 'working').length, blocked: agents.filter((a) => a.status === 'blocked' || a.status === 'error').length,
-      turns: agents.reduce((n, a) => n + ((a.pane && turnOf(a.pane, a.host)) || 0), 0) };
+    return { zurs, rows, needs, working: rows.filter((r) => (r.m || r.c).status === 'working').length };
+  }
+  /** Which lead's dashboard Ctrl+Shift+S opens: the top of the shown Zur's team (`shown`: its zurId), else the
+   *  first Zur no one leads. As the Mac's Captains.dashboardLead. */
+  function dashboardLead(shown, list) {
+    let c = list.find((x) => zurId(x) === shown);
+    if (!c) return list.find((x) => !zurLead(x, list)) || null;
+    for (let i = 0, l; i < 8 && (l = zurLead(c, list)); i++) c = l; // leads in a loop stop somewhere
+    return c;
+  }
+  /** How long before `h.now` lane `key`'s last history line came: "now", "4m", "3h", "2d"; null without one. */
+  function zurAge(h, key) {
+    const t = h?.last[key];
+    if (t === undefined) return null;
+    const m = Math.floor((h.now - t) / 60000);
+    return m < 1 ? 'now' : m < 60 ? `${m}m` : m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`;
   }
 
   /** A Team dashboard's graphs from `captain history` lines, each given `host` (its host's id, '' here): a lane per
    * agent over the 24 h to `now` in segments by state, Zurs first, and the turns finished in each of the last 24
-   * clock hours (a pane's `turn` going up; without one, a line that leaves working). `labelOf(line)`: a crew label. */
+   * clock hours (a pane's `turn` going up; without one, a line that leaves working), and when each pane's last line
+   * came (`last`, by lane key, for zurAge). `labelOf(line)`: a crew label. */
   function zurHistory(lines, now, labelOf = () => '') {
     const H = 3600000, start = now - 24 * H, first = new Date(now).setMinutes(0, 0, 0) - 23 * H;
     const hours = Array.from({ length: 24 }, (_, i) => ({ t: first + i * H, n: 0 }));
-    const by = new Map();
+    const by = new Map(), lastAt = {};
     for (const l of lines) if (l.pane) { const k = `${l.host || ''}|${l.pane}`; if (!by.has(k)) by.set(k, []); by.get(k).push(l); }
     const lanes = [...by].map(([key, ls]) => {
       ls.sort((a, b) => a.t - b.t);
+      lastAt[key] = ls[ls.length - 1].t;
       const segs = [];
       ls.forEach((l, i) => {
         const p = ls[i - 1];
@@ -249,7 +275,7 @@
       return { key, zur: last.zur, isZur: !!last.is_zur, label: (last.is_zur && last.zur) || labelOf(last) || last.title || last.pane, segs };
     }).filter((l) => l.segs.length);
     lanes.sort((a, b) => b.isZur - a.isZur || a.segs[0].from - b.segs[0].from);
-    return { start, now, lanes, hours };
+    return { start, now, lanes, hours, last: lastAt };
   }
 
   /** A Ghostty theme file's colors. Anything but #rrggbb is ignored, so a value can't carry CSS. */
@@ -294,6 +320,6 @@
     return true;
   }
 
-  root.Model = { chatPages, pagesQuery, pagesEarlier, pagesTake, pagesPrepend, asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurId, zurNews, zurLead, zurTree, zurTeam, zurDashboard, zurHistory, typing, theme, shells, base, staleChats };
+  root.Model = { chatPages, pagesQuery, pagesEarlier, pagesTake, pagesPrepend, asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurId, zurNews, zurLead, zurTree, zurTeam, zurRail, zurDashboard, dashboardLead, zurAge, zurHistory, typing, theme, shells, base, staleChats };
   if (typeof module !== 'undefined') module.exports = root.Model;
 })(globalThis);
