@@ -270,6 +270,26 @@ extension Captains {
         return (listed, (c.remoteMembers ?? []).filter { !shown.contains($0) })
     }
 
+    /// What a lead's Team dashboard counts: the lead and every Zur under it, and over them and their crews
+    /// who works, who is blocked or failed, the requests waiting on you, and the turns finished (`turn`: a
+    /// pane's count, nil where this Mac can't see it).
+    struct Team { var zurs: [Captain], working = 0, blocked = 0, needs = 0, turns = 0 }
+    static func team(of top: Captain, in list: [Captain], turn: (String, ZurHost?) -> Int?) -> Team {
+        var ids: Set<String> = [top.id]
+        let order = tree(list).map(\.captain) // a lead before its members
+        for c in order where lead(of: c, in: list).map({ ids.contains($0.id) }) == true { ids.insert(c.id) }
+        var t = Team(zurs: order.filter { ids.contains($0.id) })
+        for c in t.zurs {
+            t.needs += c.openNeeds.count
+            for (status, pane) in [(c.status, c.pane)] + c.crew.map({ ($0.status, Optional($0.pane)) }) {
+                if status == "working" { t.working += 1 }
+                if status == "blocked" || status == "error" { t.blocked += 1 }
+                t.turns += pane.flatMap { turn($0, c.host) } ?? 0
+            }
+        }
+        return t
+    }
+
     /// Puts `c` in `lead`'s team (a Zur on this Mac), or takes it out with nil.
     func setLead(_ c: Captain, to lead: String?) async {
         let name = c.host.map { "\(c.name)@\($0.name)" } ?? c.name
@@ -453,6 +473,12 @@ struct CaptainsPanel: View {
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             }
             Spacer(minLength: 0)
+            let team = Captains.members(of: c, in: captains.list)
+            if !c.crew.isEmpty || !team.listed.isEmpty || !team.unlisted.isEmpty {
+                IconButton(symbol: "rectangle.3.group", help: ws.dashboard == c.id ? "Close Team Dashboard" : "Team Dashboard") {
+                    ws.dashboard = ws.dashboard == c.id ? nil : c.id
+                }
+            }
             IconButton(symbol: "info.circle", help: "Digest, Wake-ups and Rules") { infoOpen = true }
             Menu {
                 if let pane = captains.localPane(c, in: ws) { Button("Show Terminal") { ws.jump(to: pane) } }
@@ -542,7 +568,7 @@ private struct ZurPixelSheet: View {
 }
 
 /// A request to you: answer it (typed to the agent that asked) or dismiss it.
-private struct NeedCard: View {
+struct NeedCard: View {
     let captain: Captain, need: CaptainNeed
     @State private var answer = ""
     @State private var sending = false
@@ -637,7 +663,7 @@ private struct TeamStrip: View {
 }
 
 /// The Zur's crew under it, a card each: status and latest word. A card opens the agent beside the panel.
-private struct CrewStrip: View {
+struct CrewStrip: View {
     @EnvironmentObject var ws: Workspace
     let captain: Captain
 
@@ -702,6 +728,7 @@ private struct CrewStrip: View {
 
     /// Beside the panel when the pane is in this workspace, else in its own tab.
     private func show(_ pane: String) {
+        ws.dashboard = nil
         if ws.tabs.contains(where: { $0.panes.contains(pane) }) && !ws.tab.panes.contains(pane) { ws.openPeek(pane) } else { ws.jump(to: pane) }
     }
 }

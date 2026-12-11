@@ -29,6 +29,8 @@ struct PaneMeta: Equatable {
     var subagents: [String: ProgramStatus] = [:]
     /// The id of the record that stands for the pane, as the daemon picks it.
     var shown: String?
+    /// The turns its agent has finished, as the daemon counts them.
+    var turn = 0
     var record: ProgramStatus? { shown.flatMap { statuses[$0] } }
     mutating func setStatus(_ key: String, _ record: ProgramStatus?) {
         if key.hasPrefix("agent/") { subagents[key] = record } else { statuses[key] = record }

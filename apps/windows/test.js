@@ -150,3 +150,15 @@ test('Zurs as a tree of leads and their teams', () => {
   assert.deepEqual(team.unseen, [{ spec: 'gone@pc', status: 'idle', reachable: false }]);
   assert.deepEqual(M.zurTeam(a, list).members, [c]);
 });
+
+test('a lead\'s dashboard counts its whole team', () => {
+  const z = (name, lead, status, more = {}) => ({ name, lead, host: null, status, crew: [], ...more });
+  const boss = z('boss', null, 'idle', { pane: 't1', needs: [{ id: 1 }] });
+  const api = z('api', 'boss', 'working', { pane: 't2', crew: [{ pane: 't3', status: 'error' }, { pane: 't4', status: 'working' }] });
+  const ui = z('ui', 'api', 'blocked', { needs: [{ id: 2 }, { id: 3 }] }), other = z('other', null, 'working', { pane: 't9' });
+  const d = M.zurDashboard(boss, [other, ui, api, boss], (pane) => ({ t1: 2, t2: 3, t4: 1, t9: 50 })[pane]);
+  assert.deepEqual(d.zurs.map((c) => c.name), ['boss', 'api', 'ui']);
+  assert.deepEqual([d.working, d.blocked, d.needs.length, d.turns], [2, 2, 3, 6]);
+  assert.deepEqual(d.needs.map(({ c, n }) => `${c.name}:${n.id}`), ['boss:1', 'ui:2', 'ui:3']);
+  assert.deepEqual(M.zurDashboard(other, [other, boss], () => 0).zurs, [other]);
+});

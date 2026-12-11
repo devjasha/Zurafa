@@ -261,6 +261,7 @@ enum EditorKind: String, Identifiable {
         m.subagents = [:]
         for (key, record) in block.statuses.records { m.setStatus(key, record) }
         m.shown = block.statuses.shown
+        m.turn = block.statuses.turn ?? 0
         m.parent = block.parent
         m.started = block.started.map { Date(timeIntervalSince1970: $0 / 1000) }
         m.program = Program.detect(block.foreground?.name, executable: block.foreground?.executable,
@@ -311,7 +312,8 @@ enum EditorKind: String, Identifiable {
                let record = try? JSONDecoder().decode(ProgramStatus.self, from: data) {
                 let before = metas[id]?.status
                 let shown = event.payload.object?["shown"]?.string
-                edit(id) { $0.setStatus(key, record); $0.shown = shown }
+                let turn = event.payload.object?["turn"]?.int
+                edit(id) { $0.setStatus(key, record); $0.shown = shown; if let turn { $0.turn = turn } }
                 let after = metas[id]?.status
                 if let after, after != before, after == "blocked" || after == "completed" { notify(id) }
                 // A pane that went back to work, or was answered in place, no longer needs its banner.
@@ -321,6 +323,7 @@ enum EditorKind: String, Identifiable {
             if let id = event.blockID, case .array(let keys)? = event.payload.object?["ids"] {
                 for key in keys.compactMap(\.string) { metas[id]?.setStatus(key, nil) }
                 metas[id]?.shown = event.payload.object?["shown"]?.string
+                if let turn = event.payload.object?["turn"]?.int { metas[id]?.turn = turn }
             }
         case "terminal.clipboard_written":
             if let text = event.payload.object?["text"]?.string {
@@ -424,6 +427,8 @@ enum EditorKind: String, Identifiable {
     @Published var captainsOpen = false
     @Published var captainShown: String?
     @Published var newCaptainOpen = false
+    /// The lead Zur (its id) whose Team dashboard stands in for the panes; nil shows the panes.
+    @Published var dashboard: String?
     /// Agent panes show what the agent-chat setting says; these were switched (⌥⌘C) to the other view.
     @Published var switchedPanes: Set<String> = []
     func toggleChat(_ id: String) {
@@ -494,6 +499,7 @@ enum EditorKind: String, Identifiable {
     /// Shows a pane in whichever workspace holds it; a hidden one comes back floating.
     func jump(to pane: String) {
         dismissToast(pane)
+        dashboard = nil // the pane, not the Team dashboard over it
         guard let owner = snapshot?.sessions.first(where: { $0.value.blocks[pane] != nil })?.key else { return }
         if owner != sessionID { selectSession(owner) }
         if hidden(in: snapshot?.sessions[owner]).contains(pane) { float(pane, in: owner) } else { focus(pane) }

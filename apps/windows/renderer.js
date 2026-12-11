@@ -245,6 +245,7 @@ function draw() {
   if (w) for (const id of Model.panes(w)) { dismiss(id); if (states.get(id) === 'done') seen.add(id); }
   drawBar(s, w);
   stage(s, w);
+  drawDashboard();
   drawToasts();
   if (activity) drawActivity();
   if (w && fresh !== w.selected_block) { fresh = w.selected_block; focus(); }

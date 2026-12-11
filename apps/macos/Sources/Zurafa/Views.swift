@@ -334,6 +334,8 @@ struct RootView: View {
             Group {
                 if ws.tabs.isEmpty {
                     Text("Starting terminal…").foregroundStyle(Theme.inkSoft).frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if let lead = ws.dashboard {
+                    TeamDashboard(zur: lead)
                 } else {
                     LayoutView(layout: ws.tab.layout, window: ws.tab.id, zoomed: ws.tab.zoomed ? ws.tab.focus : nil)
                         .overlay { if !ws.tab.zoomed { FloatingPanes(tab: ws.tab) } }

@@ -201,6 +201,18 @@
     return { members, unseen };
   }
 
+  /** A lead's dashboard: the lead and every Zur under it, their requests, and counts over the Zurs and their crews.
+   *  `turnOf(pane, host)` gives a pane's statuses.turn, or nothing when this app can't see it. */
+  function zurDashboard(l, list, turnOf) {
+    const under = new Set([l]);
+    for (const t of zurTree(list)) if (under.has(t.lead)) under.add(t.c); // the tree lists a lead before its members
+    const zurs = [...under];
+    const agents = zurs.flatMap((c) => [{ status: c.status, pane: c.pane, host: c.host }, ...(c.crew || []).map((m) => ({ status: m.status, pane: m.pane, host: c.host }))]);
+    const needs = zurs.flatMap((c) => (c.needs || []).map((n) => ({ c, n })));
+    return { zurs, needs, working: agents.filter((a) => a.status === 'working').length, blocked: agents.filter((a) => a.status === 'blocked' || a.status === 'error').length,
+      turns: agents.reduce((n, a) => n + ((a.pane && turnOf(a.pane, a.host)) || 0), 0) };
+  }
+
   /** A Ghostty theme file's colors. Anything but #rrggbb is ignored, so a value can't carry CSS. */
   function theme(text) {
     const t = { palette: [] };
@@ -212,6 +224,6 @@
     return t;
   }
 
-  root.Model = { asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurLead, zurTree, zurTeam, theme, shells, base };
+  root.Model = { asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurLead, zurTree, zurTeam, zurDashboard, theme, shells, base };
   if (typeof module !== 'undefined') module.exports = root.Model;
 })(globalThis);

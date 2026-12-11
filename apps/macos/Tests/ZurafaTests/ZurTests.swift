@@ -71,4 +71,26 @@ final class ZurTests: XCTestCase {
         XCTAssertEqual(Captains.barFaces(busy).zurs.map(\.name), ["api"])
         XCTAssertTrue(Captains.barFaces(busy).working)
     }
+
+    @MainActor func testATeamDashboardCountsTheWholeTeam() throws {
+        func zur(_ name: String, lead: String? = nil, status: String, pane: String? = nil, crew: [[String: String]] = [], needs: Int = 0, host: ZurHost? = nil) throws -> Captain {
+            var fields: [String: Any] = ["name": name, "agent": "claude", "cwd": "/", "dir": "/", "status": status, "message": "", "digest": "",
+                                         "crew": crew.map { $0.merging(["label": "", "message": ""]) { a, _ in a } },
+                                         "needs": (0..<needs).map { ["id": $0, "kind": "question", "text": "?"] }]
+            if let lead { fields["lead"] = lead }
+            if let pane { fields["pane"] = pane }
+            var c = try JSONDecoder().decode(Captain.self, from: JSONSerialization.data(withJSONObject: fields))
+            c.host = host
+            return c
+        }
+        let box = ZurHost(id: "h1", name: "stuart", session: "ws2")
+        let boss = try zur("boss", status: "idle", pane: "t1", needs: 1)
+        let list = [try zur("other", status: "working", pane: "t9"), try zur("ui", lead: "api", status: "blocked", needs: 2), boss,
+                    try zur("api", lead: "boss", status: "working", pane: "t2", crew: [["pane": "t3", "status": "error"], ["pane": "t4", "status": "working"]]),
+                    try zur("far", lead: "boss", status: "idle", pane: "t2", host: box)]
+        let turns = ["t1": 2, "t2": 3, "t4": 1, "t9": 50]
+        let team = Captains.team(of: boss, in: list) { pane, host in host == nil ? turns[pane] : 99 }
+        XCTAssertEqual(team.zurs.map(\.name), ["boss", "api", "ui"], "far's lead is a Zur on its own host")
+        XCTAssertEqual([team.working, team.blocked, team.needs, team.turns], [2, 2, 3, 6])
+    }
 }

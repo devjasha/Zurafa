@@ -16,6 +16,8 @@ struct StatusRecords: Codable {
     var records: [String: ProgramStatus]
     /// The id of the record that stands for the pane, as the daemon picks it.
     var shown: String?
+    /// Goes up each time the pane's agent finishes a turn (its root record leaves working).
+    var turn: Int?
     var shownRecord: ProgramStatus? { shown.flatMap { records[$0] } }
 }
 struct RemoteHost: Codable, Identifiable, Equatable {
