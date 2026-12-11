@@ -458,9 +458,9 @@ pub fn orch(dest: &[String], args: &[String]) -> Result<String, String> {
 
 /// A remote pane's agent chat, which only the host can read: reaches the remote daemon the way the
 /// pane does (direct, else SSH), finds the terminal whose foreground is process `pid` there, and
-/// hands its `ui.chat.read` lines from index `next` on to `push`, until the connection drops or
-/// `push` returns false (nobody follows this agent any more).
-pub fn follow_chat(dest: &[String], pid: u32, next: &mut u64, push: &dyn Fn(Vec<String>) -> bool) -> Result<(), String> {
+/// hands `copy` a way to ask that daemon and the terminal's id (see chat.rs), until `copy` returns
+/// or the connection drops.
+pub fn follow_chat(dest: &[String], pid: u32, copy: &mut dyn FnMut(&mut crate::chat::Ask<'_>, &str) -> Result<(), String>) -> Result<(), String> {
     let Conn { child, mut to, mut from } = reach(dest)?;
     let mut id = 10u64;
     let mut ask = |req: Value| {
@@ -478,19 +478,7 @@ pub fn follow_chat(dest: &[String], pid: u32, next: &mut u64, push: &dyn Fn(Vec<
             .find(|(_, b)| b["foreground"]["pid"] == pid)
             .map(|(id, _)| id.clone())
             .ok_or("The host has no pane running this agent")?;
-        loop {
-            let reply = ask(json!({"type":"ui.chat.read","block":terminal,"from":*next}))?;
-            let lines: Vec<String> = reply["lines"].as_array().into_iter().flatten().filter_map(|l| l.as_str().map(String::from)).collect();
-            *next = reply["next"].as_u64().unwrap_or(*next);
-            let idle = lines.is_empty();
-            if !push(lines) {
-                return Ok(());
-            }
-            if idle {
-                // shortcut: polls the host each second like the phone does; push lines as events if it lags.
-                thread::sleep(Duration::from_secs(1));
-            }
-        }
+        copy(&mut ask, &terminal)
     })();
     if let Some(mut child) = child {
         let _ = child.kill();
