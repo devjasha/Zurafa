@@ -30,6 +30,10 @@ struct TeamDashboard: View {
                     Text("\(lead.name)'s team").font(.title3.weight(.semibold))
                     summary(team).font(.callout).foregroundStyle(.secondary)
                     Spacer(minLength: 0)
+                    Text("⇧⌘S").font(.caption.monospaced()).foregroundStyle(.secondary)
+                        .padding(.horizontal, 5).padding(.vertical, 2)
+                        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 5))
+                        .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(.separator))
                     IconButton(symbol: "xmark", help: "Close Team Dashboard (Esc)") { ws.dashboard = nil }
                 }
                 ScrollView {
@@ -125,7 +129,7 @@ struct TeamDashboard: View {
             GridRow {
                 HStack(spacing: 14) {
                     ForEach([("working", "Working"), ("blocked", "Blocked or error"), ("done", "Done"), ("idle", "Idle")], id: \.0) { state, label in
-                        HStack(spacing: 5) { RoundedRectangle(cornerRadius: 2).fill(Color.captainStatus(state)).frame(width: 8, height: 8); Text(label) }
+                        HStack(spacing: 5) { RoundedRectangle(cornerRadius: 2).fill(stripColor(state)).frame(width: 8, height: 8); Text(label) }
                     }
                 }
                 .gridCellColumns(3)
@@ -198,12 +202,17 @@ struct TeamDashboard: View {
             let span = h.now.timeIntervalSince(h.start)
             for s in lane.segments {
                 let x0 = size.width * s.from.timeIntervalSince(h.start) / span, x1 = size.width * s.to.timeIntervalSince(h.start) / span
-                ctx.fill(Path(CGRect(x: x0, y: 0, width: max(1, x1 - x0), height: size.height)), with: .color(Color.captainStatus(s.state)))
+                ctx.fill(Path(CGRect(x: x0, y: 0, width: max(1, x1 - x0), height: size.height)), with: .color(stripColor(s.state)))
             }
         }
         .frame(height: 8)
         .background(.quaternary.opacity(0.5))
         .clipShape(Capsule())
+    }
+
+    /// Done and Idle muted, so Working and Blocked stand out and hours sitting Done don't read as a bright bar.
+    private func stripColor(_ state: String) -> Color {
+        Color.captainStatus(state).opacity(state == "done" || state == "idle" ? 0.35 : 1)
     }
 
     /// The strip's hours: every sixth clock hour, then "now"; or why there is no history yet.
