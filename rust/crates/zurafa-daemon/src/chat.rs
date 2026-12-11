@@ -164,6 +164,24 @@ fn allowed(args: &[String]) -> bool {
             args.len() > 2 && args[2..].chunks(2).all(|p| p.len() == 2 && matches!(p[0].as_str(), "--model" | "--effort" | "--mode") && word(&p[1]))
         }
         Some("spawn" | "threads" | "models" | "commands" | "files") => true,
+        // [NAME] [--since DURATION] [--json]: a Zur's name, a duration as zurafa-orch reads it (30s, 10m, 24h).
+        Some("captain") if at(1) == Some("history") => {
+            let name = |v: &str| (1..=40).contains(&v.len()) && !v.starts_with(['-', '_']) && v.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "_-".contains(c));
+            let duration = |v: &str| {
+                let n = v.strip_suffix(['s', 'm', 'h']).unwrap_or(v);
+                (1..=6).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit())
+            };
+            let (mut rest, mut named) = (&args[2..], false);
+            while let Some(a) = rest.first() {
+                rest = match a.as_str() {
+                    "--json" => &rest[1..],
+                    "--since" if rest.get(1).is_some_and(|d| duration(d)) => &rest[2..],
+                    n if !named && name(n) => { named = true; &rest[1..] }
+                    _ => return false,
+                };
+            }
+            true
+        }
         Some("captain") => matches!(at(1), Some("list" | "new" | "start" | "adopt" | "release" | "remove" | "wake" | "answer" | "send" | "avatar" | "pixel" | "lead" | "places")),
         _ => false,
     }
@@ -178,6 +196,11 @@ fn only_app_commands_reach_orch() {
     assert!(allowed(&v(&["captain", "answer", "x", "1", "--drop"])));
     assert!(allowed(&v(&["captain", "avatar", "x", "aGk="])) && allowed(&v(&["captain", "pixel", "x", "fox", "teal"])));
     assert!(allowed(&v(&["captain", "lead", "api@stuart", "boss"])) && allowed(&v(&["captain", "places", "--json"])));
+    assert!(allowed(&v(&["captain", "history"])) && allowed(&v(&["captain", "history", "ops", "--since", "30m", "--json"])));
+    assert!(allowed(&v(&["captain", "history", "--json", "--since", "24h"])));
+    assert!(!allowed(&v(&["captain", "history", "../x"])) && !allowed(&v(&["captain", "history", "a", "b"])));
+    assert!(!allowed(&v(&["captain", "history", "--since", "1y"])) && !allowed(&v(&["captain", "history", "--since"])));
+    assert!(!allowed(&v(&["captain", "history", "--since", "10mh"])) && !allowed(&v(&["captain", "history", "--socket", "/x"])));
     assert!(!allowed(&v(&["captain", "rm-rf"])));
     assert!(!allowed(&v(&["captain"])));
     assert!(!allowed(&v(&["notes", "write"])));

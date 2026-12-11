@@ -25,6 +25,17 @@ function orchRefusal(args) {
       const ok = more.length === 0 && (args.length === 2 || (args.length === 3 && what === '--json') || (['add', 'remove'].includes(what) && !!place && !place.startsWith('-')));
       return !ok && 'not a places command this app runs';
     }
+    if (sub === 'history') {
+      // [NAME] [--since DURATION] [--json]; a duration as zurafa-orch reads it (30s, 10m, 24h).
+      let named = false;
+      for (let i = 2; i < args.length; i++) {
+        if (args[i] === '--json') continue;
+        if (args[i] === '--since' && /^\d{1,6}[smh]?$/.test(args[i + 1] || '')) { i++; continue; }
+        if (!named && captainName.test(args[i])) { named = true; continue; }
+        return 'not a history this app shows';
+      }
+      return false;
+    }
     if (sub === 'lead') {
       // NAME here, or NAME@HOST for a Zur on a remote workspace's host; LEAD is a Zur here.
       const ok = args.length === 4 && zurOrRemote.test(name || '') && (args[3] === '--clear' || captainName.test(args[3]));
