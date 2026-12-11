@@ -56,6 +56,7 @@ extension BlockSnapshot {
     func start(_ pane: String) {
         guard task == nil else { return }
         task = Task { [weak self] in
+            var wait = 150 // ms; while the chat is still empty, read again soon, backing off to the 1 s poll
             while !Task.isCancelled {
                 guard let self else { return }
                 let request: [String: JSONValue] = ["type": .string("ui.chat.read"), "block": .string(pane), "from": .number(Double(next))]
@@ -70,7 +71,9 @@ extension BlockSnapshot {
                     next = reply.next ?? next
                 }
                 // shortcut: polls each second while the chat shows; have the daemon push lines as events if this lags.
-                try? await Task.sleep(for: .seconds(1))
+                let empty = self.log.items.isEmpty
+                try? await Task.sleep(for: .milliseconds(empty ? wait : 1000))
+                if empty { wait = min(wait * 2, 1000) }
             }
         }
     }
