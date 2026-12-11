@@ -27,7 +27,7 @@ struct Term {
 }
 
 /// Recent output kept so a client that reconnects can catch up on what it missed.
-const REPLAY_BYTES: usize = 256 * 1024;
+pub(crate) const REPLAY_BYTES: usize = 256 * 1024;
 /// Each terminal holds about four threads and a PTY, and macOS has 511 PTYs in all.
 const MAX_TERMINALS: usize = 256;
 
@@ -317,6 +317,11 @@ impl Terminals {
     /// The pane's kitty keyboard protocol flags; 0 when the program uses legacy keys.
     pub fn keyboard(&self, id: &str) -> u8 {
         self.get(id).map_or(0, |t| t.keyboard.lock().unwrap().flags())
+    }
+
+    /// Whether the pane's program enabled bracketed paste (mode 2004).
+    pub fn bracketed(&self, id: &str) -> bool {
+        self.get(id).is_some_and(|t| t.keyboard.lock().unwrap().bracketed())
     }
 
     fn action(&self, terminal: &str, action: Action) {

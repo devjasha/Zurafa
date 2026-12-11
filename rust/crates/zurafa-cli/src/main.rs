@@ -641,7 +641,6 @@ fn screen(
 }
 
 /// The pane's output replayed into a terminal, for its screen and modes, and where the replay ends.
-// shortcut: a replay trimmed by the daemon (`gap`) may miss when a mode was set; track modes in the daemon if that bites.
 /// Also returns the pane's kitty keyboard flags, which the daemon tracks across the whole output.
 fn attach_parser(client: &mut Client, pane: &str) -> Result<(vt100::Parser, u64, u64), (i32, String)> {
     let reply = client
@@ -656,6 +655,10 @@ fn attach_parser(client: &mut Client, pane: &str) -> Result<(vt100::Parser, u64,
     );
     let mut parser = vt100::Parser::new(rows, cols, 10_000);
     parser.process(&data);
+    // The daemon's bracketed-paste mode wins: a trimmed replay may have lost where it was set.
+    if let Some(on) = reply["bracketed"].as_bool() {
+        parser.process(if on { b"\x1b[?2004h" } else { b"\x1b[?2004l" });
+    }
     Ok((parser, reply["end"].as_u64().unwrap_or(0), reply["keyboard"].as_u64().unwrap_or(0)))
 }
 
