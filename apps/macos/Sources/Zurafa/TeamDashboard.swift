@@ -48,7 +48,7 @@ struct TeamDashboard: View {
             .background(Theme.background.opacity(0.12))
             .focusable().focusEffectDisabled().focused($focused)
             .onAppear { focused = true }
-            .onExitCommand { ws.dashboard = nil }
+            .onExitCommand { if focused { ws.dashboard = nil } } // not from a need card's answer field, which has the focus then
         } else {
             Color.clear.onAppear { ws.dashboard = nil } // its Zur was archived
         }

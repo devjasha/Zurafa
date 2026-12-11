@@ -201,6 +201,9 @@
     return { members, unseen };
   }
 
+  /** True when a key goes to a field being typed in (an answer box), not to the view around it. */
+  const typing = (t) => ['INPUT', 'TEXTAREA', 'SELECT'].includes(t?.tagName) || !!t?.isContentEditable;
+
   /** A lead's dashboard: the lead and every Zur under it, their requests, and counts over the Zurs and their crews.
    *  `turnOf(pane, host)` gives a pane's statuses.turn, or nothing when this app can't see it. */
   function zurDashboard(l, list, turnOf) {
@@ -224,6 +227,6 @@
     return t;
   }
 
-  root.Model = { asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurLead, zurTree, zurTeam, zurDashboard, theme, shells, base };
+  root.Model = { asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurLead, zurTree, zurTeam, zurDashboard, typing, theme, shells, base };
   if (typeof module !== 'undefined') module.exports = root.Model;
 })(globalThis);

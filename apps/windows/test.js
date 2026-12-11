@@ -161,4 +161,6 @@ test('a lead\'s dashboard counts its whole team', () => {
   assert.deepEqual([d.working, d.blocked, d.needs.length, d.turns], [2, 2, 3, 6]);
   assert.deepEqual(d.needs.map(({ c, n }) => `${c.name}:${n.id}`), ['boss:1', 'ui:2', 'ui:3']);
   assert.deepEqual(M.zurDashboard(other, [other, boss], () => 0).zurs, [other]);
+  assert.ok(M.typing({ tagName: 'TEXTAREA' }) && M.typing({ tagName: 'INPUT' }) && M.typing({ tagName: 'DIV', isContentEditable: true }), 'Esc in an answer box stays there');
+  assert.ok(!M.typing({ tagName: 'DIV' }) && !M.typing({ tagName: 'BUTTON' }) && !M.typing(null));
 });

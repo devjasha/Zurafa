@@ -1,9 +1,9 @@
 // A lead Zur's Team dashboard, as the Mac's TeamDashboard: its whole team over the stage while the panes keep
-// running behind it, and the Zurs panel left open beside it. Esc or × closes it. v1: no graphs, no history.
+// running behind it, and the Zurs panel left open beside it. Esc (outside an answer box) or × closes it. v1: no graphs, no history.
 const dashboard = el('div', 'scroll');
 dashboard.id = 'dashboard';
 dashboard.tabIndex = -1;
-dashboard.onkeydown = (e) => { if (e.key === 'Escape') { e.preventDefault(); closeDashboard(); } };
+dashboard.onkeydown = (e) => { if (e.key === 'Escape' && !Model.typing(e.target)) { e.preventDefault(); closeDashboard(); } };
 captains.dashboard = null; // the lead's zurId while the dashboard is open
 
 function openDashboard(id) { captains.dashboard = id; draw(); dashboard.focus(); }
