@@ -171,3 +171,11 @@ test('a lead\'s dashboard counts its whole team', () => {
   assert.ok(M.typing({ tagName: 'TEXTAREA' }) && M.typing({ tagName: 'INPUT' }) && M.typing({ tagName: 'DIV', isContentEditable: true }), 'Esc in an answer box stays there');
   assert.ok(!M.typing({ tagName: 'DIV' }) && !M.typing({ tagName: 'BUTTON' }) && !M.typing(null));
 });
+
+test('kept chats drop when their pane is gone or past the cap, never while shown', () => {
+  const c = (key, pane, held, at) => ({ key, pane, held, at });
+  const kept = [c('a', 't1', false, 1), c('b', 't2', false, 3), c('c', 't3', false, 2), c('d', 'gone', false, 9), c('e', 'gone', true, 0), c('f', 't4', true, 0)];
+  assert.deepEqual(M.staleChats(kept, (p) => p !== 'gone', 2), ['d', 'a']);
+  assert.deepEqual(M.staleChats(kept, () => true, 8), []);
+  assert.deepEqual(M.staleChats(kept, () => true, 0).sort(), ['a', 'b', 'c', 'd']);
+});

@@ -116,6 +116,7 @@ function toggleCaptains(id) {
   captains.open = id ? true : !captains.open;
   captainsPanel.hidden = !captains.open;
   drawCaptains();
+  if (!captains.open) drawZurChat(); // puts the Zur's chat away, so it stops reading
   draw();
 }
 
@@ -313,13 +314,9 @@ function drawCaptains() {
 function drawZurChat() {
   const c = captains.open && !captains.info && shownCaptain();
   const pane = c && zurPane(c), m = pane && metaOf(pane);
-  const key = pane && `${pane} ${m.thread?.session || m.program}`;
-  if (captains.chat && captains.chat.k !== key) { captains.chat.close(); captains.chat = null; }
-  if (key && !captains.chat) {
-    captains.chat = new ZurafaChat.Chat({ ...chatHost(pane), showTerminal: () => showPane(pane) }, m.thread?.session || m.program);
-    captains.chat.k = key;
-    captains.chatRoom.append(captains.chat.box);
-  }
+  const agent = pane && (m.thread?.session || m.program), key = pane && `zur ${pane} ${agent}`;
+  if (captains.chat && captains.chat.kept.key !== key) { hideChat(captains.chat); captains.chat = null; }
+  if (key && !captains.chat) captains.chat = showChat(key, pane, { ...chatHost(pane), showTerminal: () => showPane(pane) }, agent, captains.chatRoom);
   captains.idle.hidden = !!captains.chat;
   captains.chat?.update();
   if (!c || captains.chat) return;

@@ -227,6 +227,12 @@
     return t;
   }
 
-  root.Model = { asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurLead, zurTree, zurTeam, zurDashboard, typing, theme, shells, base };
+  /** Which kept chats to drop (their keys): hidden ones whose pane is gone, then hidden ones past the `cap` most recently shown. A chat on show stays. */
+  function staleChats(kept, alive, cap) {
+    const hidden = kept.filter((c) => !c.held), live = hidden.filter((c) => alive(c.pane)).sort((a, b) => b.at - a.at);
+    return [...hidden.filter((c) => !alive(c.pane)), ...live.slice(cap)].map((c) => c.key);
+  }
+
+  root.Model = { asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurLead, zurTree, zurTeam, zurDashboard, typing, theme, shells, base, staleChats };
   if (typeof module !== 'undefined') module.exports = root.Model;
 })(globalThis);
