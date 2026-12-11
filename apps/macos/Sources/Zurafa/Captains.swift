@@ -270,22 +270,30 @@ extension Captains {
         return (listed, (c.remoteMembers ?? []).filter { !shown.contains($0) })
     }
 
-    /// What a lead's Team dashboard counts: the lead and every Zur under it, and over them and their crews
-    /// who works, who is blocked or failed, the requests waiting on you, and the turns finished (`turn`: a
-    /// pane's count, nil where this Mac can't see it).
-    struct Team { var zurs: [Captain], working = 0, blocked = 0, needs = 0, turns = 0 }
-    static func team(of top: Captain, in list: [Captain], turn: (String, ZurHost?) -> Int?) -> Team {
+    /// The Zur at the top of `c`'s team: its lead's lead, and so on (`c` when no one leads it).
+    static func top(of c: Captain, in list: [Captain]) -> Captain {
+        var c = c
+        for _ in 0..<8 { guard let l = lead(of: c, in: list) else { break }; c = l } // leads in a loop stop somewhere
+        return c
+    }
+
+    /// Whose Team dashboard ⇧⌘S opens: the top of the shown Zur's team, else the first Zur no one leads.
+    static func dashboardLead(shown: String?, in list: [Captain]) -> Captain? {
+        if let c = list.first(where: { $0.id == shown }) { return top(of: c, in: list) }
+        return list.first { lead(of: $0, in: list) == nil }
+    }
+
+    /// What a lead's Team dashboard counts: the lead and every Zur under it in tree order, and over them and
+    /// their crews who works and the requests waiting on you. As the Windows app's Model.zurDashboard.
+    struct Team { var zurs: [Captain], working = 0, needs = 0 }
+    static func team(of top: Captain, in list: [Captain]) -> Team {
         var ids: Set<String> = [top.id]
         let order = tree(list).map(\.captain) // a lead before its members
         for c in order where lead(of: c, in: list).map({ ids.contains($0.id) }) == true { ids.insert(c.id) }
         var t = Team(zurs: order.filter { ids.contains($0.id) })
         for c in t.zurs {
             t.needs += c.openNeeds.count
-            for (status, pane) in [(c.status, c.pane)] + c.crew.map({ ($0.status, Optional($0.pane)) }) {
-                if status == "working" { t.working += 1 }
-                if status == "blocked" || status == "error" { t.blocked += 1 }
-                t.turns += pane.flatMap { turn($0, c.host) } ?? 0
-            }
+            t.working += ([c.status] + c.crew.map(\.status)).filter { $0 == "working" }.count
         }
         return t
     }
@@ -406,19 +414,11 @@ struct CaptainsPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
-                Picker("Zur", selection: Binding(get: { shown?.id ?? "" }, set: { ws.captainShown = $0 })) {
-                    let here = captains.list.filter { $0.host == nil }
-                    if !here.isEmpty {
-                        Section("This Mac") { ForEach(here) { Text($0.name).tag($0.id) } }
-                    }
-                    ForEach(captains.hosts, id: \.id) { host in
-                        let there = captains.list.filter { $0.host?.id == host.id }
-                        if !there.isEmpty { Section(host.name) { ForEach(there) { Text($0.name).tag($0.id) } } }
-                    }
-                }
-                .labelsHidden().fixedSize()
-                .disabled(captains.list.isEmpty)
+                if let c = shown { rail(c) }
                 Spacer(minLength: 0)
+                if let c = shown, hasTeam(c) {
+                    IconButton(symbol: "rectangle.3.group", help: "Team Dashboard (⇧⌘S)") { ws.toggleDashboard() }
+                }
                 IconButton(symbol: "plus", help: "New Zur (⌥⇧⌘U)") { ws.newCaptainOpen = true }
                 IconButton(symbol: "xmark", help: "Close Zurs (⇧⌘U)") { ws.captainsOpen = false }
             }
@@ -439,9 +439,7 @@ struct CaptainsPanel: View {
                     .frame(maxHeight: 260).fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 12).padding(.bottom, 10)
                 }
-                let team = Captains.members(of: c, in: captains.list)
-                if !team.listed.isEmpty || !team.unlisted.isEmpty { TeamStrip(captain: c, listed: team.listed, unlisted: team.unlisted).padding(.bottom, 10) }
-                if c.pane != nil { CrewStrip(captain: c).padding(.bottom, 10) }
+                CrewStrip(captain: c)
                 Divider().opacity(0.35)
                 chat(c)
                     .sheet(isPresented: $infoOpen) { ZurInfo(captain: c) }
@@ -462,28 +460,92 @@ struct CaptainsPanel: View {
         .task { await captains.refresh() }
     }
 
-    private func header(_ c: Captain) -> some View {
-        HStack(spacing: 10) {
-            Button { captains.choosePicture(for: c) } label: { captains.face(c, size: 40, status: true) }
-                .buttonStyle(.plain).help("Change Picture…")
-            VStack(alignment: .leading, spacing: 2) {
-                Text(c.name).font(.headline).lineLimit(1)
-                Text([c.status == "closed" ? "Not running" : c.status.capitalized, (c.agent as NSString).lastPathComponent,
-                      c.host.map { "\($0.name): \(c.cwd)" } ?? (c.cwd as NSString).abbreviatingWithTildeInPath].joined(separator: " · "))
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+    /// The shown Zur's team as faces: its top lead, then the Zurs under it in tree order, then members on devices
+    /// this Mac doesn't read (greyed). With two or more Zurs no one leads, a menu before it switches team.
+    private func rail(_ c: Captain) -> some View {
+        let list = captains.list
+        let roots = list.filter { Captains.lead(of: $0, in: list) == nil }
+        let team = Captains.team(of: Captains.top(of: c, in: list), in: list).zurs
+        return HStack(spacing: 8) {
+            if roots.count > 1 {
+                Menu {
+                    let leads = roots.filter { !Captains.members(of: $0, in: list).listed.isEmpty || $0.remoteMembers?.isEmpty == false }
+                    ForEach(leads) { l in Button("\(l.name)'s Team") { ws.captainShown = l.id } }
+                    let solo = roots.filter { l in !leads.contains { $0.id == l.id } }
+                    if !leads.isEmpty && !solo.isEmpty { Divider() }
+                    ForEach(solo) { z in Button(z.host.map { "\(z.name) · \($0.name)" } ?? z.name) { ws.captainShown = z.id } }
+                } label: { Image(systemName: "chevron.down") }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Other Teams")
             }
-            Spacer(minLength: 0)
-            let team = Captains.members(of: c, in: captains.list)
-            if !c.crew.isEmpty || !team.listed.isEmpty || !team.unlisted.isEmpty {
-                IconButton(symbol: "rectangle.3.group", help: ws.dashboard == c.id ? "Close Team Dashboard" : "Team Dashboard") {
-                    ws.dashboard = ws.dashboard == c.id ? nil : c.id
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(Array(team.enumerated()), id: \.element.id) { i, m in
+                        Button { ws.captainShown = m.id } label: { railFace(m, shown: m.id == c.id) }
+                            .buttonStyle(.plain)
+                            .help(([m.host.map { "\(m.name) · \($0.name)" } ?? m.name, Self.status(m.status), m.message].filter { !$0.isEmpty }).joined(separator: " · "))
+                        if i == 0 && team.count > 1 { Divider().frame(height: 20) }
+                    }
+                    // On a device this Mac doesn't read: as its lead's machine last saw it.
+                    ForEach(team.flatMap { l in Captains.members(of: l, in: list).unlisted.map { (l, $0) } }, id: \.1) { l, spec in
+                        let seen = l.remoteSeen?[spec]
+                        ZurFace(photo: nil, name: spec, size: 26, status: seen?.reachable == false ? "closed" : seen?.status).opacity(0.5)
+                            .help(([spec, seen?.reachable == false ? "Out of reach" : seen?.status.map(Self.status) ?? "Not looked at yet",
+                                    seen?.message ?? ""] + [seen?.error ?? ""]).filter { !$0.isEmpty }.joined(separator: " · "))
+                    }
                 }
+                .padding(.vertical, 4).padding(.horizontal, 2) // room for the ring the scroll view would clip
             }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+    }
+
+    /// A team worth a dashboard: more than its lead, or anyone with a crew.
+    private func hasTeam(_ c: Captain) -> Bool {
+        let team = Captains.team(of: Captains.top(of: c, in: captains.list), in: captains.list).zurs
+        return team.count > 1 || team.contains { !$0.crew.isEmpty || $0.remoteMembers?.isEmpty == false }
+    }
+
+    private func railFace(_ m: Captain, shown: Bool) -> some View {
+        HStack(spacing: 7) {
+            captains.face(m, size: 26, status: true, badge: false)
+                .overlay(alignment: .topTrailing) {
+                    if !m.openNeeds.isEmpty {
+                        Text("\(m.openNeeds.count)").font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
+                            .padding(.horizontal, 4).background(Color.red, in: Capsule()).offset(x: 4, y: -3)
+                    }
+                }
+            if shown { Text(m.name).font(.system(size: 13, weight: .semibold)).lineLimit(1).padding(.trailing, 6) }
+        }
+        .padding(shown ? 2 : 0)
+        .background {
+            if shown { Capsule().fill(Color.accentColor.opacity(0.14)).overlay(Capsule().strokeBorder(Color.accentColor, lineWidth: 1.5)) }
+        }
+        .contentShape(Rectangle())
+    }
+
+    static func status(_ s: String) -> String { s == "closed" ? "Not running" : s.capitalized }
+
+    private func header(_ c: Captain) -> some View {
+        HStack(spacing: 6) {
+            Text(c.name).font(.headline).lineLimit(1).layoutPriority(1)
+            Text([Self.status(c.status), (c.agent as NSString).lastPathComponent,
+                  c.host.map { "\($0.name): \(c.cwd)" } ?? (c.cwd as NSString).abbreviatingWithTildeInPath].joined(separator: " · "))
+                .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            Spacer(minLength: 0)
             IconButton(symbol: "info.circle", help: "Digest, Wake-ups and Rules") { infoOpen = true }
             Menu {
                 if let pane = captains.localPane(c, in: ws) { Button("Show Terminal") { ws.jump(to: pane) } }
                 Button("Change Picture…") { captains.choosePicture(for: c) }
                 Button("Pixel Avatar…") { pixelOpen = true }
+                if c.host == nil && c.pane != nil {
+                    let candidates = ws.crewCandidates(for: c)
+                    Menu("Add Open Agent to Crew") {
+                        ForEach(candidates, id: \.pane) { a in
+                            Button(a.label) { Task { await captains.run(["adopt", c.name, a.pane]) } }
+                        }
+                    }
+                    .disabled(candidates.isEmpty)
+                }
                 let lead = Captains.lead(of: c, in: captains.list)
                 let leads = captains.list.filter { $0.host == nil && $0.id != c.id }
                 if !leads.isEmpty {
@@ -499,7 +561,7 @@ struct CaptainsPanel: View {
             } label: { Image(systemName: "ellipsis.circle") }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
         }
-        .padding(.horizontal, 12).padding(.vertical, 10)
+        .padding(.horizontal, 12).frame(height: 40)
     }
 
     /// The Zur's own chat, answered here: a terminal of its own sits in a tab behind, for when you want it.
@@ -616,120 +678,101 @@ struct NeedCard: View {
     }
 }
 
-/// The Zurs a lead leads, a card each: status and latest word. A card shows that Zur in the panel.
-private struct TeamStrip: View {
-    @EnvironmentObject var ws: Workspace
-    @ObservedObject private var captains = Captains.shared
-    let captain: Captain, listed: [Captain], unlisted: [String]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Team · \(listed.count + unlisted.count)").font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal, 12)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(listed) { m in
-                        Button { ws.captainShown = m.id } label: {
-                            card(face: captains.face(m, size: 24, status: true), name: m.host.map { "\(m.name) · \($0.name)" } ?? m.name,
-                                 line: m.message.isEmpty ? (m.status == "closed" ? "Not running" : m.status.capitalized) : m.message)
-                        }
-                        .buttonStyle(.plain).help(m.message.isEmpty ? m.name : m.message)
-                    }
-                    // On a device this Mac doesn't read: as this Mac's supervisor last saw it.
-                    ForEach(unlisted, id: \.self) { spec in
-                        let seen = captain.remoteSeen?[spec]
-                        let line = seen?.reachable == false ? "Out of reach" : seen?.message.flatMap { $0.isEmpty ? nil : $0 } ?? seen?.status?.capitalized ?? "Not looked at yet"
-                        card(face: ZurFace(photo: nil, name: spec, size: 24, status: seen?.reachable == false ? "closed" : seen?.status), name: spec, line: line)
-                            .help(seen?.error ?? spec)
-                    }
-                }
-                .padding(.horizontal, 12)
-            }
-        }
-    }
-
-    private func card(face: ZurFace, name: String, line: String) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            face
-            VStack(alignment: .leading, spacing: 2) {
-                Text(name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                Text(inlineMarkdown(line)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(8).frame(width: 190, height: 52, alignment: .topLeading)
-        .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .contentShape(Rectangle())
-    }
-}
-
-/// The Zur's crew under it, a card each: status and latest word. A card opens the agent beside the panel.
+/// The Zur's crew, when it has one: a chip each (status dot and label), wrapping to two lines, then "+N".
+/// A chip opens the agent beside the panel.
 struct CrewStrip: View {
     @EnvironmentObject var ws: Workspace
     let captain: Captain
+    @State private var width: CGFloat = 300
 
-    /// Agent panes that could join: not in this crew and not the Zur. Only for a Zur on this Mac.
-    private var candidates: [(pane: String, label: String)] {
-        let crew = Set(captain.crew.map(\.pane))
-        return ws.orderedSessions.filter { $0.remote == nil }.flatMap { s in ws.tabs(in: s).flatMap { tab in tab.panes.map { ($0, tab.label) } } }
-            .filter { pane, _ in ws.meta(pane).thread != nil && !crew.contains(pane) && pane != captain.pane }
-            .map { pane, label in (pane, label.isEmpty ? ws.meta(pane).title : label) }
-    }
+    private static let font = NSFont.systemFont(ofSize: 12)
+    /// A chip's width: its label plus the dot, gap and padding drawn in `chip`.
+    static func chipWidth(_ text: String) -> CGFloat { ceil((text as NSString).size(withAttributes: [.font: font]).width) + 31 }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(captain.crew.isEmpty ? "Crew" : "Crew · \(captain.crew.count)")
-                .font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal, 12)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    if captain.crew.isEmpty {
-                        Text("No crew yet. \(captain.name) starts agents as it works; ask it in the chat.")
-                            .font(.caption).foregroundStyle(.secondary).frame(height: 52)
-                    }
-                    ForEach(captain.crew) { m in card(m) }
-                    if captain.host == nil {
-                        Menu {
-                            ForEach(candidates, id: \.pane) { c in
-                                Button(c.label) { Task { await Captains.shared.run(["adopt", captain.name, c.pane]) } }
+        if !captain.crew.isEmpty {
+            let names = captain.crew.map { $0.label.isEmpty ? $0.pane : $0.label }
+            let fit = Self.rows(names.map(Self.chipWidth), more: { Self.chipWidth("+\($0)") }, width: width)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("Crew").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    .help("Agents \(captain.name) started for its current tasks. They come and go.")
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(fit.rows.indices, id: \.self) { r in
+                        HStack(spacing: 6) {
+                            ForEach(fit.rows[r], id: \.self) { chip(captain.crew[$0], name: names[$0]) }
+                            if r == fit.rows.count - 1 && fit.more > 0 {
+                                Text("+\(fit.more)").font(.system(size: 12)).foregroundStyle(.secondary).padding(.horizontal, 9).padding(.vertical, 3)
+                                    .help(names.suffix(fit.more).joined(separator: ", "))
                             }
-                        } label: { Image(systemName: "plus").frame(width: 36, height: 52) }
-                        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                        .disabled(candidates.isEmpty)
-                        .help(candidates.isEmpty ? "No other agent pane is open on this Mac" : "Add an agent that is already open to the crew")
+                        }
                     }
                 }
-                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             }
+            .padding(.horizontal, 12).padding(.bottom, 10)
         }
     }
 
-    private func card(_ m: CaptainCrew) -> some View {
-        let name = m.label.isEmpty ? m.pane : m.label
-        return Button { show(m.pane) } label: {
-            HStack(alignment: .top, spacing: 8) {
-                ZurFace(photo: nil, name: name, size: 24, status: m.status)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                    Text(inlineMarkdown(m.message.isEmpty ? m.status.capitalized : m.message)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                }
-                Spacer(minLength: 0)
+    /// Lays chips of `widths` into lines of `width`, at most `lines` of them; when they don't all fit, as many as fit
+    /// beside a "+N" chip (`more(N)` wide) for the rest. Gives each line's chip indexes and N.
+    static func rows(_ widths: [CGFloat], more: (Int) -> CGFloat, width: CGFloat, lines: Int = 2, gap: CGFloat = 6) -> (rows: [[Int]], more: Int) {
+        func lay(_ ws: [CGFloat]) -> [[Int]] {
+            var rows: [[Int]] = [], x = CGFloat.infinity
+            for (i, w) in ws.enumerated() {
+                let w = min(w, width)
+                if x + gap + w > width { rows.append([]); x = -gap }
+                rows[rows.count - 1].append(i); x += gap + w
             }
-            .padding(8).frame(width: 190, height: 52, alignment: .topLeading)
-            .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .contentShape(Rectangle())
+            return rows
+        }
+        for k in stride(from: widths.count, through: 0, by: -1) {
+            let rest = widths.count - k
+            let laid = lay(Array(widths.prefix(k)) + (rest > 0 ? [more(rest)] : []))
+            if laid.count <= lines { return (laid.map { $0.filter { $0 < k } }, rest) }
+        }
+        return ([], widths.count)
+    }
+
+    private func chip(_ m: CaptainCrew, name: String) -> some View {
+        Button { ws.showCrew(m.pane) } label: {
+            HStack(spacing: 6) {
+                Circle().fill(Color.captainStatus(m.status)).frame(width: 7, height: 7)
+                Text(name).font(.system(size: 12)).lineLimit(1)
+            }
+            .padding(.horizontal, 9).padding(.vertical, 3)
+            .background(.quaternary.opacity(0.6), in: Capsule())
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .disabled(captain.host != nil) // a remote crew's panes are the host's
-        .help(m.message.isEmpty ? name : m.message)
+        .help([name, CaptainsPanel.status(m.status), m.message].filter { !$0.isEmpty }.joined(separator: " · "))
         .contextMenu {
             if captain.host == nil { Button("Go to Its Tab") { ws.jump(to: m.pane) } }
             Button("Release from Crew") { Task { await Captains.shared.run(["release", m.pane], on: captain.host) } }
         }
     }
 
-    /// Beside the panel when the pane is in this workspace, else in its own tab.
-    private func show(_ pane: String) {
-        ws.dashboard = nil
-        if ws.tabs.contains(where: { $0.panes.contains(pane) }) && !ws.tab.panes.contains(pane) { ws.openPeek(pane) } else { ws.jump(to: pane) }
+}
+
+extension Workspace {
+    /// Agent panes that could join `captain`'s crew: not in it and not the Zur. Only for a Zur on this Mac.
+    func crewCandidates(for captain: Captain) -> [(pane: String, label: String)] {
+        let crew = Set(captain.crew.map(\.pane))
+        return orderedSessions.filter { $0.remote == nil }.flatMap { s in tabs(in: s).flatMap { tab in tab.panes.map { ($0, tab.label) } } }
+            .filter { pane, _ in meta(pane).thread != nil && !crew.contains(pane) && pane != captain.pane }
+            .map { pane, label in (pane, label.isEmpty ? meta(pane).title : label) }
+    }
+
+    /// A crew member's pane, over the Team dashboard: beside the panel when it is in this workspace, else in its own tab.
+    func showCrew(_ pane: String) {
+        dashboard = nil
+        if tabs.contains(where: { $0.panes.contains(pane) }) && !tab.panes.contains(pane) { openPeek(pane) } else { jump(to: pane) }
+    }
+
+    /// ⇧⌘S: closes the Team dashboard, or opens the shown Zur's team's. Nothing without Zurs.
+    func toggleDashboard() {
+        dashboard = dashboard == nil ? Captains.dashboardLead(shown: captainShown, in: Captains.shared.list)?.id : nil
     }
 }
 

@@ -34,4 +34,26 @@ final class TeamHistoryTests: XCTestCase {
         XCTAssertEqual(h.hours.suffix(3).map(\.turns), [1, 2, 0], "turn going up, or leaving working when there is no turn")
         XCTAssertTrue(TeamHistory([], now: now).lanes.isEmpty)
     }
+
+    func testARowsAgeCountsFromItsPanesLastLine() throws {
+        let now = Date(timeIntervalSince1970: 100_000)
+        let ms = { (minutesAgo: Double) in (now.timeIntervalSince1970 - minutesAgo * 60) * 1000 }
+        let json = """
+        [{"t":\(ms(30)),"pane":"t1","state":"working"},
+         {"t":\(ms(4)),"pane":"t1","state":"idle"},
+         {"t":\(ms(12)),"pane":"t1","state":"idle"},
+         {"t":\(ms(0.2)),"pane":"t2","state":"working"},
+         {"t":\(ms(1)),"zur":"boss","need":1,"kind":"decision","event":"opened"}]
+        """
+        var lines = try JSONDecoder().decode([TeamHistory.Line].self, from: Data(json.utf8))
+        var far = try JSONDecoder().decode(TeamHistory.Line.self, from: Data(#"{"t":\#(ms(180)),"pane":"t1","state":"done"}"#.utf8))
+        far.host = "pc"
+        lines.append(far)
+        let h = TeamHistory(lines, now: now)
+        XCTAssertEqual(h.age(TeamHistory.key("t1", host: nil)), "4m", "the latest line, whatever order they came in")
+        XCTAssertEqual(h.age(TeamHistory.key("t2", host: nil)), "now")
+        XCTAssertEqual(h.age(TeamHistory.key("t1", host: "pc")), "3h", "the same pane id on another host is another pane")
+        XCTAssertNil(h.age(TeamHistory.key("t9", host: nil)), "no history, no age")
+        XCTAssertEqual(h.last.count, 3, "a request's line has no pane")
+    }
 }

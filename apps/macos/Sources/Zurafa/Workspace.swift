@@ -1059,6 +1059,7 @@ struct Command: Identifiable {
         Command(title: "Hermes Chat", key: "h", mods: [.command, .shift]) { $0.hermesOpen.toggle() },
         Command(title: "Zurs", key: "u", mods: [.command, .shift]) { $0.captainsOpen.toggle() },
         Command(title: "New Zur", key: "u", mods: [.command, .shift, .option]) { $0.newCaptainOpen = true },
+        Command(title: "Team Dashboard", key: "s", mods: [.command, .shift]) { $0.toggleDashboard() },
         Command(title: "Hide Pane", key: "h", mods: [.command, .control]) { $0.hideFocused() },
         Command(title: "Show Hidden Pane", key: "h", mods: [.command, .control, .shift]) { $0.showHidden() },
         Command(title: "Next Pane", key: "]") { $0.focusStep(1) },

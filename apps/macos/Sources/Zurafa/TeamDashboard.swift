@@ -1,9 +1,9 @@
-import Charts
 import SwiftUI
 
 /// A lead Zur's team in place of the panes, which keep running behind it; the Zurs panel stays open beside it.
-/// Counts, what the team needs from you, each Zur with its crew, and the last 24 h from `captain history`:
-/// a lane per agent coloured by state, and the turns finished each hour.
+/// One line of counts, what the team needs from you, then one table: each Zur in tree order with its crew under
+/// it, their status and how long ago it last changed, their latest word, and their last 24 h from `captain history`.
+/// ⇧⌘S or Esc closes it. As the Windows app's drawDashboard().
 struct TeamDashboard: View {
     @EnvironmentObject var ws: Workspace
     @ObservedObject private var captains = Captains.shared
@@ -12,41 +12,39 @@ struct TeamDashboard: View {
     @State private var historyNote: String?
     let zur: String
 
+    /// A row of the table: a Zur, or a member of its crew under it.
+    private struct Row: Identifiable {
+        let zur: Captain, crew: CaptainCrew?
+        var id: String { "\(zur.id)/\(crew?.pane ?? "")" }
+        var status: String { crew?.status ?? zur.status }
+        var message: String { crew?.message ?? zur.message }
+        var pane: String? { crew?.pane ?? zur.pane }
+    }
+
     var body: some View {
         if let lead = captains.list.first(where: { $0.id == zur }) {
-            // A remote Zur's pane ids are its host's: this Mac has no turn count for them.
-            let team = Captains.team(of: lead, in: captains.list) { pane, host in host == nil ? ws.metas[pane]?.turn : nil }
+            let team = Captains.team(of: lead, in: captains.list)
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 10) {
                     captains.face(lead, size: 28)
-                    Text("\(lead.name)'s Team").font(.title3.weight(.semibold))
+                    Text("\(lead.name)'s team").font(.title3.weight(.semibold))
+                    summary(team).font(.callout).foregroundStyle(.secondary)
                     Spacer(minLength: 0)
+                    Text("⇧⌘S").font(.caption.monospaced()).foregroundStyle(.secondary)
+                        .padding(.horizontal, 5).padding(.vertical, 2)
+                        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 5))
+                        .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(.separator))
                     IconButton(symbol: "xmark", help: "Close Team Dashboard (Esc)") { ws.dashboard = nil }
                 }
-                HStack(spacing: 10) {
-                    stat(team.working, "Working")
-                    stat(team.blocked, "Blocked or Error", warn: true)
-                    stat(team.needs, "Need You", warn: true)
-                    stat(team.turns, "Turns").help("Turns finished by the agents on this Mac")
-                }
-                HStack(alignment: .top, spacing: 18) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Needs You").font(.headline)
-                        ScrollView {
-                            VStack(spacing: 8) {
-                                if team.needs == 0 { Text("Nothing waiting on you.").font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading) }
-                                ForEach(team.zurs) { c in ForEach(c.openNeeds) { NeedCard(captain: c, need: $0) } }
-                            }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        if team.needs > 0 {
+                            ForEach(team.zurs) { c in ForEach(c.openNeeds) { NeedCard(captain: c, need: $0) } }
                         }
-                        .scrollBounceBehavior(.basedOnSize)
+                        table(team.zurs.flatMap { z in [Row(zur: z, crew: nil)] + z.crew.map { Row(zur: z, crew: $0) } }, lead: lead)
                     }
-                    .frame(minWidth: 240, idealWidth: 300, maxWidth: 320)
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 16) { ForEach(team.zurs) { section($0) } }
-                    }
-                    .scrollBounceBehavior(.basedOnSize)
                 }
-                graphs
+                .scrollBounceBehavior(.basedOnSize)
             }
             .padding(16)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -66,11 +64,21 @@ struct TeamDashboard: View {
         }
     }
 
+    /// "2 working · 1 needs you · 14 turns in 24 h": a count only above 0, else "All quiet"; the turns once read.
+    private func summary(_ team: Captains.Team) -> Text {
+        var parts: [Text] = []
+        if team.working > 0 { parts.append(Text("\(team.working) working")) }
+        if team.needs > 0 { parts.append(Text("\(team.needs) needs you").foregroundColor(.orange)) }
+        if parts.isEmpty { parts.append(Text("All quiet")) }
+        if let h = history { parts.append(Text("\(h.turns) turns in 24 h")) }
+        return parts.dropFirst().reduce(parts[0]) { $0 + Text(" · ") + $1 }
+    }
+
     /// Reads the history: the lead's team from its host, and any of its Zurs on another host from theirs. On a
-    /// failure the last graphs stay, with a note.
+    /// failure the last history stays, with a note.
     private func loadHistory() async {
         guard let lead = captains.list.first(where: { $0.id == zur }) else { return }
-        let zurs = Captains.team(of: lead, in: captains.list) { _, _ in nil }.zurs.filter { $0.id == lead.id || $0.host != lead.host }
+        let zurs = Captains.team(of: lead, in: captains.list).zurs.filter { $0.id == lead.id || $0.host != lead.host }
         var lines: Set<TeamHistory.Line> = [] // a host's Zurs can share lines
         var read = 0, failed: String?
         for c in zurs {
@@ -94,83 +102,138 @@ struct TeamDashboard: View {
         historyNote = failed.map { "History not read: \($0)" }
     }
 
-    /// The swimlanes and the turns per hour, or a quiet note.
-    @ViewBuilder private var graphs: some View {
-        let note = historyNote.map { Text($0).font(.caption).foregroundStyle(.secondary) }
-        if let h = history {
-            let names = Dictionary(uniqueKeysWithValues: h.lanes.map { ($0.id, $0.label) })
-            let height = CGFloat(h.lanes.count) * 20 + 24
-            HStack(alignment: .top, spacing: 18) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Last 24 Hours").font(.headline)
-                    if h.lanes.isEmpty {
-                        Text("Nothing happened in the last 24 hours.").font(.callout).foregroundStyle(.secondary)
-                    } else {
-                        ScrollView {
-                            Chart(h.lanes) { lane in
-                                ForEach(lane.segments, id: \.from) { s in
-                                    BarMark(xStart: .value("From", s.from), xEnd: .value("To", s.to), y: .value("Agent", lane.id), height: 10)
-                                        .foregroundStyle(StatusDot.colors[s.state] ?? Theme.inkSoft.opacity(0.4))
-                                }
-                            }
-                            .chartXScale(domain: h.start...h.now)
-                            .chartXAxis { AxisMarks(values: .stride(by: .hour, count: 6)) { AxisGridLine(); AxisValueLabel(format: .dateTime.hour()) } }
-                            .chartYAxis {
-                                AxisMarks(position: .leading) { v in
-                                    AxisValueLabel { Text(v.as(String.self).flatMap { names[$0] } ?? "").lineLimit(1).frame(maxWidth: 130, alignment: .leading) }
-                                }
-                            }
-                            .frame(height: height)
-                        }
-                        .scrollBounceBehavior(.basedOnSize)
-                        .frame(height: min(height, 200))
+    /// The team, a row per agent: who, status and age, latest word, and a strip of its last 24 h; under them
+    /// the colours and the strip's hours.
+    private func table(_ rows: [Row], lead: Captain) -> some View {
+        Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 0) {
+            GridRow {
+                ForEach(["Agent", "Status", "Latest", "Last 24 h"], id: \.self) { Text($0.uppercased()).font(.caption2).foregroundStyle(.tertiary) }
+            }
+            .padding(.bottom, 6)
+            Divider()
+            ForEach(rows) { r in
+                let key = r.pane.map { TeamHistory.key($0, host: r.zur.host?.id) }
+                GridRow {
+                    cell(r) { agent(r, lead: r.crew == nil && r.zur.id == lead.id) }.frame(width: 210, alignment: .leading)
+                    cell(r) { status(r.status, age: key.flatMap { history?.age($0) }) }.frame(width: 110, alignment: .leading)
+                    cell(r) {
+                        Text(inlineMarkdown(r.message)).lineLimit(1).foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    note
+                    .help(r.message)
+                    cell(r) { strip(key.flatMap { k in history?.lanes.first { $0.id == k } }) }.frame(minWidth: 230, maxWidth: .infinity)
                 }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Turns per Hour (\(h.hours.reduce(0) { $0 + $1.turns }))").font(.headline)
-                    Chart(h.hours) { BarMark(x: .value("Hour", $0.start, unit: .hour), y: .value("Turns", $0.turns)).foregroundStyle(StatusDot.colors["done"] ?? .green) }
-                        .chartXAxis { AxisMarks(values: .stride(by: .hour, count: 6)) { AxisGridLine(); AxisValueLabel(format: .dateTime.hour()) } }
-                        .frame(height: 120)
+                .frame(height: 40)
+                Divider()
+            }
+            GridRow {
+                HStack(spacing: 14) {
+                    ForEach([("working", "Working"), ("blocked", "Blocked or error"), ("done", "Done"), ("idle", "Idle")], id: \.0) { state, label in
+                        HStack(spacing: 5) { RoundedRectangle(cornerRadius: 2).fill(stripColor(state)).frame(width: 8, height: 8); Text(label) }
+                    }
                 }
-                .frame(width: 280)
+                .gridCellColumns(3)
+                ticks
+            }
+            .font(.caption).foregroundStyle(.secondary)
+            .padding(.top, 6)
+        }
+    }
+
+    /// A row's cell: clicking it shows the Zur in the panel, or a crew member's pane in place of the dashboard.
+    private func cell(_ r: Row, @ViewBuilder _ content: () -> some View) -> some View {
+        Button {
+            if let m = r.crew { ws.showCrew(m.pane) } else { ws.captainShown = r.zur.id; ws.captainsOpen = true }
+        } label: {
+            content().frame(maxHeight: .infinity).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(r.crew != nil && r.zur.host != nil) // a remote crew's panes are the host's
+        .contextMenu { menu(r) }
+    }
+
+    @ViewBuilder private func menu(_ r: Row) -> some View {
+        if let m = r.crew {
+            if r.zur.host == nil { Button("Show Terminal") { ws.jump(to: m.pane) } }
+            Button("Release from Crew") { Task { await captains.run(["release", m.pane], on: r.zur.host) } }
+        } else {
+            if let pane = captains.localPane(r.zur, in: ws) { Button("Show Terminal") { ws.jump(to: pane) } }
+            if r.zur.host == nil {
+                let candidates = ws.crewCandidates(for: r.zur)
+                Menu("Add Open Agent to Crew") {
+                    ForEach(candidates, id: \.pane) { c in Button(c.label) { Task { await captains.run(["adopt", r.zur.name, c.pane]) } } }
+                }
+                .disabled(candidates.isEmpty)
+            }
+        }
+    }
+
+    private func agent(_ r: Row, lead: Bool) -> some View {
+        HStack(spacing: 8) {
+            if let m = r.crew {
+                Text("↳").foregroundStyle(.tertiary).padding(.leading, 6)
+                ZurFace(photo: nil, name: m.label.isEmpty ? m.pane : m.label, size: 22, status: m.status)
+                Text(m.label.isEmpty ? m.pane : m.label).lineLimit(1).foregroundStyle(.secondary)
+            } else {
+                captains.face(r.zur, size: 26, status: true)
+                Text(r.zur.name).fontWeight(.semibold).lineLimit(1)
+                if lead {
+                    Text("lead").font(.caption2).foregroundStyle(Color.accentColor)
+                        .padding(.horizontal, 4).overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.accentColor.opacity(0.4)))
+                }
+                if let host = r.zur.host { Text("· \(host.name)").foregroundStyle(.secondary).lineLimit(1) }
+            }
+        }
+    }
+
+    private func status(_ s: String, age: String?) -> some View {
+        HStack(spacing: 5) {
+            Circle().fill(Color.captainStatus(s)).frame(width: 7, height: 7)
+            Text(s == "closed" ? "Not running" : s.capitalized)
+            if let age { Text(age).foregroundStyle(.tertiary) }
+        }
+        .font(.callout).lineLimit(1)
+    }
+
+    /// A pane's lane over the last 24 h as a thin track; an empty track without one.
+    private func strip(_ lane: TeamHistory.Lane?) -> some View {
+        Canvas { ctx, size in
+            guard let h = history, let lane else { return }
+            let span = h.now.timeIntervalSince(h.start)
+            for s in lane.segments {
+                let x0 = size.width * s.from.timeIntervalSince(h.start) / span, x1 = size.width * s.to.timeIntervalSince(h.start) / span
+                ctx.fill(Path(CGRect(x: x0, y: 0, width: max(1, x1 - x0), height: size.height)), with: .color(stripColor(s.state)))
+            }
+        }
+        .frame(height: 8)
+        .background(.quaternary.opacity(0.5))
+        .clipShape(Capsule())
+    }
+
+    /// Done and Idle muted, so Working and Blocked stand out and hours sitting Done don't read as a bright bar.
+    private func stripColor(_ state: String) -> Color {
+        Color.captainStatus(state).opacity(state == "done" || state == "idle" ? 0.35 : 1)
+    }
+
+    /// The strip's hours: every sixth clock hour, then "now"; or why there is no history yet.
+    @ViewBuilder private var ticks: some View {
+        if let h = history {
+            VStack(alignment: .leading, spacing: 2) {
+                Canvas { ctx, size in
+                    let cal = Calendar.current, span = h.now.timeIntervalSince(h.start)
+                    var t = cal.dateInterval(of: .hour, for: h.start)?.end ?? h.start
+                    while cal.component(.hour, from: t) % 6 != 0 { t += 3600 }
+                    for t in stride(from: t, to: h.now.addingTimeInterval(-2 * 3600), by: 6 * 3600) { // clear of "now"
+                        let x = size.width * t.timeIntervalSince(h.start) / span
+                        ctx.draw(Text(t.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)))), at: CGPoint(x: x, y: size.height / 2), anchor: x < 10 ? .leading : .center)
+                    }
+                    ctx.draw(Text("now"), at: CGPoint(x: size.width, y: size.height / 2), anchor: .trailing)
+                }
+                .frame(height: 14)
+                if let note = historyNote { Text(note).lineLimit(2) }
             }
         } else {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Last 24 Hours").font(.headline)
-                note ?? Text("Reading the history…").font(.caption).foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private func stat(_ n: Int, _ label: String, warn: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("\(n)").font(.title.weight(.semibold)).foregroundStyle(warn && n > 0 ? Color.orange : Color.primary)
-            Text(label).font(.caption).foregroundStyle(.secondary)
-        }
-        .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-        .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-    }
-
-    /// A Zur's card, which shows it in the panel, and its crew under it.
-    private func section(_ c: Captain) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Button { ws.captainShown = c.id; ws.captainsOpen = true } label: {
-                HStack(alignment: .top, spacing: 10) {
-                    captains.face(c, size: 32, status: true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(c.host.map { "\(c.name) · \($0.name)" } ?? c.name).font(.headline).lineLimit(1)
-                        Text(inlineMarkdown(c.message.isEmpty ? (c.status == "closed" ? "Not running" : c.status.capitalized) : c.message))
-                            .font(.callout).foregroundStyle(.secondary).lineLimit(2)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(10).frame(maxWidth: 480, alignment: .leading)
-                .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain).help("Show \(c.name) in the Zurs panel")
-            if c.pane != nil { CrewStrip(captain: c).padding(.horizontal, -12) } // its cards bring their own margin
+            Text(historyNote ?? "Reading the history…").lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
@@ -195,6 +258,19 @@ struct TeamHistory: Equatable {
     let start: Date, now: Date
     private(set) var lanes: [Lane] = []
     private(set) var hours: [Hour]
+    /// When each pane's last line came, by its lane's id ("host|pane"): what its age on the dashboard counts from.
+    private(set) var last: [String: Date] = [:]
+    var turns: Int { hours.reduce(0) { $0 + $1.turns } }
+
+    /// A pane's lane id; `host` is nil on the lead's machine.
+    static func key(_ pane: String, host: String?) -> String { "\(host ?? "")|\(pane)" }
+
+    /// How long ago pane `key`'s last line came: "now", "4m", "3h"; nil without one.
+    func age(_ key: String) -> String? {
+        guard let t = last[key] else { return nil }
+        let m = Int(now.timeIntervalSince(t) / 60)
+        return m < 1 ? "now" : m < 60 ? "\(m)m" : m < 1440 ? "\(m / 60)h" : "\(m / 1440)d"
+    }
 
     /// `label(line)`: a crew member's label, if the app knows it.
     init(_ lines: [Line], now: Date, label: (Line) -> String? = { _ in nil }) {
@@ -204,9 +280,10 @@ struct TeamHistory: Equatable {
         let first = (Calendar.current.dateInterval(of: .hour, for: now)?.start ?? now).addingTimeInterval(-23 * hour)
         hours = (0..<24).map { Hour(start: first.addingTimeInterval(Double($0) * hour), turns: 0) }
         var byPane: [String: [Line]] = [:]
-        for l in lines { if let p = l.pane { byPane["\(l.host ?? "")|\(p)", default: []].append(l) } }
+        for l in lines { if let p = l.pane { byPane[Self.key(p, host: l.host), default: []].append(l) } }
         for (key, ls) in byPane {
             let ls = ls.sorted { $0.t < $1.t }, date = { (l: Line) in Date(timeIntervalSince1970: l.t / 1000) }
+            last[key] = ls.last.map(date)
             var segs: [Segment] = []
             for (i, l) in ls.enumerated() {
                 if i > 0 {
