@@ -334,7 +334,7 @@ private struct ZurRow: View {
     }
 }
 
-/// One Zur: its chat, with what it needs from you and its crew above it.
+/// One Zur: its chat, with what it needs from you and its team and crew above it.
 struct CaptainDetail: View {
     let id: String
     @ObservedObject private var captains = PhoneCaptains.shared
@@ -359,8 +359,7 @@ struct CaptainDetail: View {
                     .frame(maxHeight: 300).fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal).padding(.top, 8)
                 }
-                if !captains.members(of: c).isEmpty || !captains.unreadMembers(of: c).isEmpty { PhoneTeamStrip(captain: c).padding(.top, 8) }
-                if c.pane != nil { PhoneCrewStrip(captain: c).padding(.vertical, 8) }
+                if !captains.members(of: c).isEmpty || !captains.unreadMembers(of: c).isEmpty || !c.crew.isEmpty { PhoneTeamRow(captain: c) }
                 Divider()
                 if let here = captains.localPane(c) {
                     PhoneChat(pane: here.pane, block: here.block, remote: here.remote, composerHeight: $composerHeight, besideBar: false)
@@ -407,87 +406,112 @@ struct CaptainDetail: View {
     }
 }
 
-/// The Zur's crew under it, a card each; a card opens the agent's pane.
-private struct PhoneCrewStrip: View {
+/// The Zur's team in one scrolling row of avatar buttons: the Zurs it leads (a tap pushes "zur:ID"; one on a host not
+/// read here is greyed, from what this Zur's machine last saw of it), then after a thin line its crew as smaller
+/// initial circles (a tap opens the pane on the Mac). A long press shows the latest word.
+private struct PhoneTeamRow: View {
     let captain: Captain
+    @ObservedObject private var captains = PhoneCaptains.shared
     @ObservedObject private var mac = MacClient.shared
 
     var body: some View {
+        let members = captains.members(of: captain), unread = captains.unreadMembers(of: captain)
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                if captain.crew.isEmpty {
-                    Text("No crew yet. \(captain.name) starts agents as it works.").font(.footnote).foregroundStyle(.secondary)
+            HStack(alignment: .top, spacing: 14) {
+                ForEach(members) { m in
+                    NavigationLink(value: "zur:\(m.id)") {
+                        avatar(name: m.name, status: m.status, size: 40, needs: m.openNeeds.count) {
+                            PhoneZurFace(photo: captains.photos[m.id], name: m.name, size: 40, working: m.status == "working", pixel: m.pixel)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .contextMenu { copy(m.message) } preview: {
+                        preview(name: m.host.map { "\(m.name) · \($0.name)" } ?? m.name, status: m.status, message: m.message) {
+                            PhoneZurFace(photo: captains.photos[m.id], name: m.name, size: 40, pixel: m.pixel)
+                        }
+                    }
                 }
-                ForEach(captain.crew) { m in
-                    let name = m.label.isEmpty ? m.pane : m.label
-                    // A remote crew's panes are the host's, not the Mac's: shown, not opened.
-                    Button { if captain.host == nil { mac.openPane = m.pane; PhoneCaptains.shared.open = false } } label: {
-                        HStack(alignment: .top, spacing: 8) {
-                            Circle().fill(statusColor(m.status)).frame(width: 8, height: 8).padding(.top, 5)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(name).font(.subheadline.weight(.semibold)).lineLimit(1)
-                                Text((try? AttributedString(markdown: m.message.isEmpty ? m.status.capitalized : m.message, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(m.message)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                ForEach(unread, id: \.self) { key in
+                    let seen = captain.remoteSeen?[key], name = String(key[..<(key.lastIndex(of: "@") ?? key.endIndex)])
+                    let status = seen?.status ?? "closed", message = seen?.reachable == false ? "Out of reach" : seen?.message ?? ""
+                    avatar(name: name, status: status, size: 40, needs: 0) { PhoneZurFace(photo: nil, name: name, size: 40) }
+                        .opacity(0.45)
+                        .contextMenu { copy(message) } preview: {
+                            preview(name: key, status: status, message: message) { PhoneZurFace(photo: nil, name: name, size: 40) }
+                        }
+                }
+                if !captain.crew.isEmpty {
+                    if !members.isEmpty || !unread.isEmpty {
+                        Rectangle().fill(.separator).frame(width: 1, height: 36).padding(.top, 4)
+                    }
+                    ForEach(captain.crew) { m in
+                        let name = m.label.isEmpty ? m.pane : m.label
+                        // A remote crew's panes are the host's, not the Mac's: shown, not opened.
+                        Button { mac.openPane = m.pane; captains.open = false } label: {
+                            avatar(name: name, status: m.status, size: 32, needs: 0) { initial(name, size: 32) }.padding(.top, 4)
+                        }
+                        .buttonStyle(.plain).disabled(captain.host != nil)
+                        .contextMenu {
+                            copy(m.message)
+                            Button("Release from Crew", systemImage: "person.badge.minus") {
+                                Task { await captains.run(["release", m.pane], on: captain.host) }
                             }
-                            Spacer(minLength: 0)
+                        } preview: {
+                            preview(name: name, status: m.status, message: m.message) { initial(name, size: 40) }
                         }
-                        .padding(10).frame(width: 200, height: 64, alignment: .topLeading)
-                        .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
-                    .tint(.primary)
-                    .contextMenu { Button("Release from Crew") { Task { await PhoneCaptains.shared.run(["release", m.pane], on: captain.host) } } }
                 }
             }
-            .padding(.horizontal)
-        }
-    }
-}
-
-/// The Zurs this one leads, a card each, as the crew's: one in the list opens its screen; one on a host not read
-/// here shows what this Zur's machine last saw of it.
-private struct PhoneTeamStrip: View {
-    let captain: Captain
-    @ObservedObject private var captains = PhoneCaptains.shared
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Team").font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(captains.members(of: captain)) { m in
-                        NavigationLink(value: "zur:\(m.id)") {
-                            card(photo: captains.photos[m.id], name: m.name, host: m.host?.name, status: m.status, message: m.message)
-                        }
-                        .tint(.primary)
-                    }
-                    ForEach(captains.unreadMembers(of: captain), id: \.self) { key in
-                        let seen = captain.remoteSeen?[key]
-                        let at = key.lastIndex(of: "@") ?? key.endIndex
-                        card(photo: nil, name: String(key[..<at]), host: at < key.endIndex ? String(key[key.index(after: at)...]) : nil,
-                             status: seen?.status ?? "closed", message: seen?.reachable == false ? "Out of reach" : seen?.message ?? "")
-                    }
-                }
-                .padding(.horizontal)
-            }
+            .padding(.horizontal).padding(.vertical, 8)
         }
     }
 
-    private func card(photo: UIImage?, name: String, host: String?, status: String, message: String) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            PhoneZurFace(photo: photo, name: name, size: 28, working: status == "working")
-                .overlay(alignment: .bottomTrailing) { Circle().fill(statusColor(status)).frame(width: 8, height: 8) }
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 4) {
-                    Text(name).font(.subheadline.weight(.semibold)).lineLimit(1)
-                    if let host { Text(host).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
+    /// A face over its name: a status dot, a ring while it works, a red badge for what it asks of you.
+    private func avatar(name: String, status: String, size: CGFloat, needs: Int, @ViewBuilder face: () -> some View) -> some View {
+        VStack(spacing: 4) {
+            face()
+                .overlay(alignment: .bottomTrailing) {
+                    Circle().fill(statusColor(status)).frame(width: max(8, size * 0.28), height: max(8, size * 0.28))
+                        .overlay(Circle().strokeBorder(Color(uiColor: .systemBackground), lineWidth: 2))
                 }
-                let said = message.isEmpty ? (status == "closed" ? "Not running" : status.capitalized) : message
-                Text((try? AttributedString(markdown: said, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(said))
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(2)
-            }
-            Spacer(minLength: 0)
+                .padding(2)
+                .overlay { if status == "working" { Circle().strokeBorder(statusColor(status), lineWidth: 2) } }
+                .overlay(alignment: .topTrailing) {
+                    if needs > 0 {
+                        Text("\(needs)").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+                            .padding(.horizontal, 4).frame(minWidth: 15, minHeight: 15).background(.red, in: Capsule())
+                            .offset(x: 4, y: -3)
+                    }
+                }
+            Text(name).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).frame(width: 52)
         }
-        .padding(10).frame(width: 200, height: 64, alignment: .topLeading)
-        .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(name), \(status == "closed" ? "not running" : status)" + (needs > 0 ? ", \(needs) waiting on you" : ""))
+    }
+
+    private func initial(_ name: String, size: CGFloat) -> some View {
+        Text(name.first.map { String($0).uppercased() } ?? "?").font(.system(size: size * 0.4, weight: .semibold)).foregroundStyle(.secondary)
+            .frame(width: size, height: size).background(.quaternary, in: Circle())
+    }
+
+    @ViewBuilder private func copy(_ message: String) -> some View {
+        if !message.isEmpty { Button("Copy Latest Message", systemImage: "doc.on.doc") { UIPasteboard.general.string = message } }
+    }
+
+    private func preview(name: String, status: String, message: String, @ViewBuilder face: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                face()
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(name).font(.headline)
+                    Text(status == "closed" ? "Not running" : status.capitalized).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            let said = message.isEmpty ? "No messages yet" : message
+            Text((try? AttributedString(markdown: said, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(said))
+                .font(.subheadline).foregroundStyle(.secondary).lineLimit(8)
+        }
+        .padding(16).frame(width: 300, alignment: .leading)
     }
 }
 

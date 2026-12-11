@@ -695,13 +695,10 @@ struct PhoneTurn: View {
                 }
             }
             if let answer = turn.answer {
-                // The answer sits in a bubble on the left, as on the Mac; the work stays bare on its rail.
+                // The answer is plain text, full width: the phone has none to spare for a box.
                 PhoneMarkdown(text: answer.text).equatable()
                     .streamIn(answer.arrived, length: answer.text.count)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
                     .flyIn(answer.arrived)
                 HStack(spacing: 10) {
                     Button { UIPasteboard.general.string = answer.text } label: { Image(systemName: "doc.on.doc") }
