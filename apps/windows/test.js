@@ -223,3 +223,34 @@ test('a team\'s history becomes lanes by state and turns per hour', () => {
   assert.deepEqual(h.hours.slice(21).map((x) => x.n), [1, 2, 0], 'turn going up, or leaving working when there is no turn');
   assert.deepEqual(M.zurHistory([], now).lanes, []);
 });
+
+test('chat pages: the last lines first, then new ones and older pages', () => {
+  const p = M.chatPages();
+  assert.deepEqual(M.pagesQuery(p), { from: 0, tail: 60 });
+  assert.equal(M.pagesTake(p, { lines: ['c', 'd'], first: 2, next: 4 }), true);
+  assert.deepEqual(M.pagesQuery(p), { from: 4 });
+  assert.equal(M.pagesEarlier(p), true);
+  assert.equal(M.pagesTake(p, { lines: ['e'], first: 4, next: 5 }), false);
+  assert.equal(M.pagesPrepend(p, { lines: ['a'], first: 0 }), false); // ends at 1, not 2
+  assert.equal(M.pagesPrepend(p, { lines: ['a', 'b'] }), false); // an older daemon
+  assert.equal(M.pagesPrepend(p, { lines: ['b'], first: 1 }), true);
+  assert.equal(M.pagesPrepend(p, { lines: ['a'], first: 0 }), true);
+  assert.deepEqual(p.lines, ['a', 'b', 'c', 'd', 'e']);
+  assert.equal(M.pagesEarlier(p), false);
+  const q = M.chatPages();
+  M.pagesTake(q, { lines: ['x'], first: 7, next: 8 });
+  assert.equal(M.pagesPrepend(q, { lines: [], first: 7 }), true); // empty: nothing older
+  assert.equal(M.pagesEarlier(q), false);
+});
+
+test('chat pages: older daemons, restarts and skipped lines start over', () => {
+  const p = M.chatPages();
+  assert.equal(M.pagesTake(p, { lines: ['a', 'b'], next: 2 }), true); // no `first`: from 0
+  assert.equal(M.pagesEarlier(p), false);
+  assert.equal(M.pagesTake(p, { lines: ['c'], next: 3 }), false);
+  assert.equal(M.pagesTake(p, { lines: ['z'], next: 1 }), true); // restarted, counting from 0 again
+  assert.deepEqual([p.lines, p.first, p.next], [['z'], 0, 1]);
+  assert.equal(M.pagesTake(p, { lines: ['y'], first: 0, next: 1 }), true); // restarted, new daemon
+  assert.equal(M.pagesTake(p, { lines: ['q'], first: 9, next: 10 }), true); // lines 1..9 skipped
+  assert.deepEqual([p.lines, p.first, M.pagesEarlier(p)], [['q'], 9, true]);
+});

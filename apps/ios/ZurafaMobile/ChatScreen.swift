@@ -50,7 +50,9 @@ extension BlockSnapshot {
 /// A pane's chat lines, read from the Mac's daemon, which follows the pane with zurafa-orch.
 @MainActor final class PhoneChatFeed: ObservableObject {
     @Published var log = ChatLog()
-    private var next = 0
+    /// The lines read: the chat's last ones first, older pages as "Earlier messages" asks.
+    private var pages = ChatPages()
+    private var reading = false
     /// Bumped by each `run`, so a cancelled run still awaiting its read ends instead of reading beside the new one.
     private var runs = 0
 
@@ -86,24 +88,40 @@ extension BlockSnapshot {
         let mine = runs
         var wait = 150 // ms; while the chat is still empty, read again soon, backing off to the 1 s poll
         while !Task.isCancelled, runs == mine {
-            let request: [String: JSONValue] = ["type": .string("ui.chat.read"), "block": .string(pane), "from": .number(Double(next))]
+            let request = pages.query.merging(["type": .string("ui.chat.read"), "block": .string(pane)]) { $1 }
             if let reply = try? await MacClient.shared.request(request), let lines = reply.lines, !Task.isCancelled, runs == mine {
-                // A restarted daemon counts from 0 again and sends the whole chat: start over instead of doubling it.
-                let restarted = (reply.next ?? next) < next
-                if !lines.isEmpty || restarted {
-                    var log = restarted ? ChatLog() : self.log
-                    log.add(lines.map { Data($0.utf8) })
+                // The first read, or a restarted daemon counting from 0 again: start over instead of doubling it.
+                let over = pages.take(lines, first: reply.first, next: reply.next)
+                if !lines.isEmpty || over {
+                    var log = over ? ChatLog() : self.log
+                    log.add((over ? pages.lines : lines).map { Data($0.utf8) })
                     // New lines rise into place once the chat has loaded; its history lands at once.
                     if self.log.items.isEmpty || UIAccessibility.isReduceMotionEnabled { self.log = log }
                     else { withAnimation(.snappy(duration: 0.3)) { self.log = log } }
                 }
-                next = reply.next ?? next
             }
             // shortcut: polls each second while the chat shows; have the daemon push lines as events if this lags.
             let empty = self.log.items.isEmpty
             try? await Task.sleep(for: .milliseconds(empty ? wait : 1000))
             if empty { wait = min(wait * 2, 1000) }
         }
+    }
+
+    /// Older lines are left to read.
+    var hasEarlier: Bool { pages.hasEarlier }
+
+    /// Reads the page of lines before those shown, and lays the chat out again with them.
+    func earlier(_ pane: String) async {
+        guard pages.hasEarlier, !reading else { return }
+        reading = true
+        defer { reading = false }
+        let request: [String: JSONValue] = ["type": .string("ui.chat.read"), "block": .string(pane), "before": .number(Double(pages.first))]
+        guard let reply = try? await MacClient.shared.request(request), let lines = reply.lines else { return }
+        objectWillChange.send() // `hasEarlier` may change with no new lines
+        guard pages.prepend(lines, first: reply.first), !lines.isEmpty else { return }
+        var log = ChatLog()
+        log.add(pages.lines.map { Data($0.utf8) })
+        self.log = log
     }
 }
 
@@ -160,8 +178,12 @@ struct PhoneChat: View {
                 // Not lazy: lazy rows guess their heights and settle while the chat grows, so it jumped as it streamed.
                 // The newest turns only, as on the Mac, so a long chat stays cheap.
                 VStack(alignment: .leading, spacing: 18) {
-                    if turns.count > shown {
-                        Button("Earlier messages") { shown += 30 }.font(.subheadline).frame(maxWidth: .infinity)
+                    if turns.count > shown || feed.hasEarlier {
+                        Button("Earlier messages") {
+                            if turns.count > shown { shown += 30; return }
+                            let had = turns.count
+                            Task { await feed.earlier(pane); shown = max(shown, had) + 30 }
+                        }.font(.subheadline).frame(maxWidth: .infinity)
                     }
                     ForEach(Array(turns.enumerated()).suffix(shown), id: \.element.id) { i, turn in
                         PhoneTurn(turn: turn, name: name, program: program, live: live && i == turns.count - 1, record: record,

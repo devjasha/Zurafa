@@ -209,18 +209,33 @@ function answerPermission(id, ok) {
 
 ZurafaChat.setup({ icon, glyph, spinner, tool, pop, popRow, title: (a) => Model.program(a).title, branch: zurafa.branch, models: zurafa.models, copy: zurafa.copy, open: zurafa.open });
 /** What a pane's chat does in this window: zurafa-chat's host. */
-const chatHost = (id) => ({
-  meta: () => metaOf(id),
-  read: (from) => request({ type: 'ui.chat.read', block: id, from }),
-  type: (text) => zurafa.type(id, text),
-  press: async (keys) => { for (const k of keys) { zurafa.send({ type: 'input', terminal: id, data: b64(k) }); await new Promise((r) => setTimeout(r, 250)); } },
-  answerPermission: (ok) => answerPermission(id, ok),
-  showTerminal: () => toggleChat(id),
-  change: (c) => request({ type: 'ui.orch', args: ['set', id, ...Object.entries(c).flatMap(([k, v]) => [`--${k}`, v])] }),
-  zurs: () => zursFor(id),
-  joinZur: (name) => joinZur(id, name),
-  zurFace: (name) => zurPerchFace(name, home(id)?.remote?.id || null),
-});
+const chatHost = (id) => {
+  // The chat's last lines first, once zurafa-chat's Chat can page back to older ones (`earlier`); else the whole chat.
+  const pages = Model.chatPages(), paged = typeof ZurafaChat.Chat.prototype.earlier === 'function';
+  return {
+    meta: () => metaOf(id),
+    read: async (from) => {
+      if (!paged) return request({ type: 'ui.chat.read', block: id, from });
+      const r = await request({ type: 'ui.chat.read', block: id, ...Model.pagesQuery(pages) });
+      const over = Model.pagesTake(pages, r);
+      return { ...r, lines: over ? pages.lines : r.lines, over };
+    },
+    hasEarlier: () => Model.pagesEarlier(pages),
+    /** Reads the page before the lines read: all lines read, or null when none came. */
+    earlier: async () => {
+      const r = await request({ type: 'ui.chat.read', block: id, before: pages.first });
+      return Model.pagesPrepend(pages, r) && r.lines.length ? pages.lines : null;
+    },
+    type: (text) => zurafa.type(id, text),
+    press: async (keys) => { for (const k of keys) { zurafa.send({ type: 'input', terminal: id, data: b64(k) }); await new Promise((r) => setTimeout(r, 250)); } },
+    answerPermission: (ok) => answerPermission(id, ok),
+    showTerminal: () => toggleChat(id),
+    change: (c) => request({ type: 'ui.orch', args: ['set', id, ...Object.entries(c).flatMap(([k, v]) => [`--${k}`, v])] }),
+    zurs: () => zursFor(id),
+    joinZur: (name) => joinZur(id, name),
+    zurFace: (name) => zurPerchFace(name, home(id)?.remote?.id || null),
+  };
+};
 
 /** Chats outlive their view, so reopening one shows its lines at once and reads only what's new.
  *  One whose box is out of the page (hidden, or its pane on another tab) reads nothing until it's back. */

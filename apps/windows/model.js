@@ -269,6 +269,31 @@
     return [...hidden.filter((c) => !alive(c.pane)), ...live.slice(cap)].map((c) => c.key);
   }
 
-  root.Model = { asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurId, zurNews, zurLead, zurTree, zurTeam, zurDashboard, zurHistory, typing, theme, shells, base, staleChats };
+  /** A chat's follow lines read through the daemon (ui.chat.read): its last lines first, then new ones as they
+   *  come and older pages as asked. As ChatPages in apps/macos/Sources/Zurafa/Protocol.swift. */
+  const chatPages = () => ({ lines: [], first: 0, next: 0, read: false, top: false });
+  /** The read to send next: the last 60 lines first, then on from `next`. */
+  const pagesQuery = (p) => (p.read ? { from: p.next } : { from: 0, tail: 60 });
+  /** Older lines may be left to read, with `before: p.first`. */
+  const pagesEarlier = (p) => !p.top && p.first > 0;
+  /** Takes the reply to pagesQuery(p). True when the chat starts over from p.lines (the first read, a restarted
+   *  daemon counting from 0 again, or skipped lines); else the reply's lines go on the end. */
+  function pagesTake(p, r) {
+    const end = r.next ?? p.next + r.lines.length;
+    // An older daemon sends no `first`: its lines go on from `next`, or start at 0 once it restarted.
+    const from = r.first ?? (p.read && end >= p.next ? p.next : 0);
+    if (p.read && from === p.next && end >= p.next) { p.lines = p.lines.concat(r.lines); p.next = end; return false; }
+    Object.assign(p, { lines: r.lines.slice(), first: from, next: end, read: true, top: false });
+    return true;
+  }
+  /** Takes the reply to `before: p.first`. True when its lines went in at the start; a page that doesn't end
+   *  where p.lines start (the chat started over meanwhile, an older daemon) is dropped. */
+  function pagesPrepend(p, r) {
+    if (r.first === undefined || r.first + r.lines.length !== p.first) return false;
+    if (!r.lines.length) p.top = true; else Object.assign(p, { lines: r.lines.concat(p.lines), first: r.first });
+    return true;
+  }
+
+  root.Model = { chatPages, pagesQuery, pagesEarlier, pagesTake, pagesPrepend, asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurId, zurNews, zurLead, zurTree, zurTeam, zurDashboard, zurHistory, typing, theme, shells, base, staleChats };
   if (typeof module !== 'undefined') module.exports = root.Model;
 })(globalThis);

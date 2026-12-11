@@ -15,6 +15,8 @@ import SwiftUI
     /// Hermes only: every chat, newest first, for the tabs.
     @Published var chats: [HermesChatTab] = []
     private var poll: Task<Void, Never>?
+    /// What the daemon sent so far: the chat's last lines first, then older pages.
+    private var pages = ChatPages()
 
     /// One feed per pane and agent session, kept while the chat is hidden: switching back (⌥⌘C, a tab)
     /// shows it at once instead of starting zurafa-orch and laying the whole chat out again.
@@ -48,9 +50,9 @@ import SwiftUI
     func start(remotePane pane: String) {
         guard poll == nil else { return }
         poll = Task { [weak self] in
-            var next = 0
             while !Task.isCancelled {
-                var request: [String: JSONValue] = ["type": .string("ui.chat.read"), "block": .string(pane), "from": .number(Double(next))]
+                guard var request = self?.pages.query else { return }
+                (request["type"], request["block"]) = (.string("ui.chat.read"), .string(pane))
                 let asked = self?.chat
                 if let asked { request["chat"] = .string(asked) }
                 do {
@@ -65,14 +67,21 @@ import SwiftUI
                             return
                         }
                     }
-                    if let lines = reply.lines, !lines.isEmpty {
-                        self.publish(lines)
+                    if let lines = reply.lines {
+                        if self.pages.take(lines, first: reply.first, next: reply.next) { self.restart() } else if !lines.isEmpty { self.publish(lines) }
                     }
-                    next = reply.next ?? next
                     if let busy = reply.busy, busy != self.busy { self.busy = busy }
                     if let name = reply.name, name != self.name { self.name = name }
                     if reply.avatar != self.avatar { self.avatar = reply.avatar }
                     if reply.color != self.color { self.color = reply.color }
+                    // shortcut: reads all older pages at once, as ChatView can't ask for them; read them as its "earlier" button shows (zurafa-chat) instead.
+                    while self.pages.hasEarlier, !Task.isCancelled {
+                        var older: [String: JSONValue] = ["type": .string("ui.chat.read"), "block": .string(pane), "before": .number(Double(self.pages.first))]
+                        if let asked { older["chat"] = .string(asked) }
+                        let page = try await DaemonClient.shared.request(older)
+                        guard !Task.isCancelled, self.pages.prepend(page.lines ?? [], first: page.first) else { break }
+                        if page.lines?.isEmpty == false { self.restart() }
+                    }
                 } catch {
                     self?.problem = error.localizedDescription
                 }
@@ -88,8 +97,16 @@ import SwiftUI
         poll = nil
         self.chat = chat
         clear()
+        pages = ChatPages()
         busy = false
         start(remotePane: pane)
+    }
+
+    /// Lays the chat out again from all lines read.
+    private func restart() {
+        var log = ChatLog()
+        log.add(pages.lines.map { Data($0.utf8) })
+        self.log = log
     }
 
     func start(pane: String) {

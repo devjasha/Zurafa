@@ -36,6 +36,7 @@ struct Msg: Codable {
     var path: String? // ui.paste_image: where the Mac saved the phone's image
     var lines: [String]? // ui.chat: `zurafa-orch follow` lines of a pane's chat
     var next: Int? // ui.chat: the index to read from next
+    var first: Int? // ui.chat: the index of its first line; older daemons leave it out and read from `from`
     var busy: Bool? // ui.chat for block "hermes": a Hermes run is streaming
     var name: String? // ui.chat for block "hermes", ui.hermes.config: what the user calls their Hermes
     var avatar: String? // the same two: its PixelAvatar id, and that avatar's color id
@@ -62,6 +63,48 @@ struct Msg: Codable {
 }
 
 /// One Hermes chat, a tab in the chat panel.
+/// A chat's `follow` lines read so far through the daemon (`ui.chat.read`): its last lines first, then
+/// new ones as they come and older pages as asked.
+struct ChatPages: Equatable {
+    /// The lines read, oldest first; `first` is the index of the first, `next` the one to read on from.
+    private(set) var lines: [String] = []
+    private(set) var first = 0
+    private(set) var next = 0
+    private var read = false
+    /// An older page came back empty: nothing older is left.
+    private var top = false
+    static let tail = 60
+
+    /// Older lines may be left to read, with `before: first`.
+    var hasEarlier: Bool { !top && first > 0 }
+
+    /// The read to send next: the last `tail` lines first, then on from `next`.
+    var query: [String: JSONValue] { read ? ["from": .number(Double(next))] : ["from": .number(0), "tail": .number(Double(Self.tail))] }
+
+    /// Takes the reply to `query`. True when the chat starts over from `lines` (the first read, a
+    /// restarted daemon counting from 0 again, or skipped lines); else the reply's lines go on the end.
+    mutating func take(_ new: [String], first: Int?, next: Int?) -> Bool {
+        let end = next ?? self.next + new.count
+        // An older daemon sends no `first`: its lines go on from `next`, or start at 0 once it restarted.
+        let from = first ?? (read && end >= self.next ? self.next : 0)
+        if read, from == self.next, end >= self.next {
+            lines += new
+            self.next = end
+            return false
+        }
+        (lines, self.first, self.next, read, top) = (new, from, end, true, false)
+        return true
+    }
+
+    /// Takes the reply to `before: first`. True when its lines went in at the start; a page that
+    /// doesn't end where `lines` start (the chat started over meanwhile, an older daemon) is dropped.
+    mutating func prepend(_ old: [String], first: Int?) -> Bool {
+        guard let first, first + old.count == self.first else { return false }
+        if old.isEmpty { top = true } else { (lines, self.first) = (old + lines, first) }
+        return true
+    }
+}
+
 struct HermesChatTab: Codable, Equatable, Identifiable {
     var id: String
     var title: String
