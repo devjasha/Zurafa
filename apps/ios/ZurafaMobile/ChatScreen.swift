@@ -51,36 +51,59 @@ extension BlockSnapshot {
 @MainActor final class PhoneChatFeed: ObservableObject {
     @Published var log = ChatLog()
     private var next = 0
-    private var task: Task<Void, Never>?
+    /// Bumped by each `run`, so a cancelled run still awaiting its read ends instead of reading beside the new one.
+    private var runs = 0
 
-    func start(_ pane: String) {
-        guard task == nil else { return }
-        task = Task { [weak self] in
-            var wait = 150 // ms; while the chat is still empty, read again soon, backing off to the 1 s poll
-            while !Task.isCancelled {
-                guard let self else { return }
-                let request: [String: JSONValue] = ["type": .string("ui.chat.read"), "block": .string(pane), "from": .number(Double(next))]
-                if let reply = try? await MacClient.shared.request(request), let lines = reply.lines {
-                    if !lines.isEmpty {
-                        var log = self.log
-                        log.add(lines.map { Data($0.utf8) })
-                        // New lines rise into place once the chat has loaded; its history lands at once.
-                        if self.log.items.isEmpty || UIAccessibility.isReduceMotionEnabled { self.log = log }
-                        else { withAnimation(.snappy(duration: 0.3)) { self.log = log } }
-                    }
-                    next = reply.next ?? next
-                }
-                // shortcut: polls each second while the chat shows; have the daemon push lines as events if this lags.
-                let empty = self.log.items.isEmpty
-                try? await Task.sleep(for: .milliseconds(empty ? wait : 1000))
-                if empty { wait = min(wait * 2, 1000) }
-            }
-        }
+    /// One feed per pane and agent session, kept while the chat is hidden, as on the Mac: reopening it shows
+    /// its lines at once and reads only what came since.
+    private static var feeds: [String: PhoneChatFeed] = [:]
+    /// Keys by when they were last shown, the newest last.
+    private static var recent: [String] = []
+    static func of(pane: String, session: String?) -> PhoneChatFeed {
+        let key = "\(pane) \(session ?? "")"
+        recent.removeAll { $0 == key }
+        recent.append(key)
+        if let feed = feeds[key] { return feed }
+        // The pane's earlier agent session is done with; past 12 chats, the one shown longest ago goes.
+        for old in feeds.keys where old.hasPrefix(pane + " ") { forget(old) }
+        if recent.count > 12 { forget(recent[0]) }
+        let feed = PhoneChatFeed()
+        feeds[key] = feed
+        return feed
+    }
+    /// Forgets the feeds of panes gone from the Mac.
+    static func keep(panes: Set<String>) {
+        for key in feeds.keys where !panes.contains(String(key.prefix { $0 != " " })) { forget(key) }
+    }
+    private static func forget(_ key: String) {
+        feeds[key] = nil
+        recent.removeAll { $0 == key }
     }
 
-    func stop() {
-        task?.cancel()
-        task = nil
+    /// Reads the pane's chat until the calling view's task is cancelled.
+    func run(_ pane: String) async {
+        runs += 1
+        let mine = runs
+        var wait = 150 // ms; while the chat is still empty, read again soon, backing off to the 1 s poll
+        while !Task.isCancelled, runs == mine {
+            let request: [String: JSONValue] = ["type": .string("ui.chat.read"), "block": .string(pane), "from": .number(Double(next))]
+            if let reply = try? await MacClient.shared.request(request), let lines = reply.lines, !Task.isCancelled, runs == mine {
+                // A restarted daemon counts from 0 again and sends the whole chat: start over instead of doubling it.
+                let restarted = (reply.next ?? next) < next
+                if !lines.isEmpty || restarted {
+                    var log = restarted ? ChatLog() : self.log
+                    log.add(lines.map { Data($0.utf8) })
+                    // New lines rise into place once the chat has loaded; its history lands at once.
+                    if self.log.items.isEmpty || UIAccessibility.isReduceMotionEnabled { self.log = log }
+                    else { withAnimation(.snappy(duration: 0.3)) { self.log = log } }
+                }
+                next = reply.next ?? next
+            }
+            // shortcut: polls each second while the chat shows; have the daemon push lines as events if this lags.
+            let empty = self.log.items.isEmpty
+            try? await Task.sleep(for: .milliseconds(empty ? wait : 1000))
+            if empty { wait = min(wait * 2, 1000) }
+        }
     }
 }
 
@@ -94,7 +117,7 @@ struct PhoneChat: View {
     @Binding var composerHeight: CGFloat
     /// In a terminal screen, whose pane bar the composer reaches into; false on a Zur's screen.
     var besideBar = true
-    @StateObject private var feed = PhoneChatFeed()
+    @ObservedObject private var feed: PhoneChatFeed
     @ObservedObject private var models = PhoneModels.shared
     @ObservedObject private var zurs = PhoneCaptains.shared
     /// Kept per pane, so it waits through leaving, flipping and relaunching; SessionsView drops gone panes'.
@@ -114,6 +137,7 @@ struct PhoneChat: View {
         self.besideBar = besideBar
         _composerHeight = composerHeight
         _draft = AppStorage(wrappedValue: "", PhoneChat.draftKey + pane)
+        feed = PhoneChatFeed.of(pane: pane, session: block?.resume?.session)
     }
     static let draftKey = "draft."
 
@@ -188,10 +212,10 @@ struct PhoneChat: View {
             .padding(TerminalScreen.barEdge, besideBar ? -TerminalScreen.barWidth : 0)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
         }
-        .task { feed.start(pane) }
+        // Ends with the view or when the pane's agent session changes, which swaps the feed.
+        .task(id: ObjectIdentifier(feed)) { await feed.run(pane) }
         // Knows the Zurs before their screen was opened, for this chat's name and picture.
         .task { if zurs.list.isEmpty { await zurs.refresh() } }
-        .onDisappear { feed.stop() }
     }
 
     private var settings: AgentSettings {
