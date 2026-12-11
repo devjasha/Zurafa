@@ -19,6 +19,8 @@ import Network
     /// the `stale` field. It keeps running until it is restarted.
     @Published private(set) var stale = false
     var onDisconnect: () -> Void = {}
+    /// Every (re)connect: the daemon sends a new connection no terminal output until it attaches.
+    var onConnect: () -> Void = {}
     var onSnapshot: (EventSnapshot) -> Void = { _ in }
     var onEvent: (EventEnvelope) -> Void = { _ in }
     var onOutput: (String, Data, UInt64?) -> Void = { _, _, _ in }
@@ -105,6 +107,7 @@ import Network
         accept(snapshot)
         live = true
         down = false
+        onConnect()
     }
 
     private func call(_ m: Msg, on c: NWConnection) async throws -> Msg {

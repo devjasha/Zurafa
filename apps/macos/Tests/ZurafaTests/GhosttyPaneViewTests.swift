@@ -118,7 +118,7 @@ import XCTest
         var reply = Msg(type: "attach")
         reply.data = Data("hello".utf8)
         reply.end = 5
-        store.requestAttach = { _ in reply }
+        store.requestAttach = { _, _ in reply }
         store.sync(blocks: ["t"], running: ["t"])
         let view = store.view(for: "t", program: .shell)
         let output = DaemonClient.shared.onOutput
@@ -128,5 +128,27 @@ import XCTest
         output("t", Data("hello".utf8), 5)     // a late duplicate
         output("t", Data("!".utf8), 12)
         XCTAssertEqual(view.engine.line(row: 0).joined().trimmingCharacters(in: .whitespaces), "hello world!")
+    }
+
+    /// A reconnect, also to the same daemon, attaches open panes again for only what they missed.
+    func testReconnectReattachesOpenPanesSinceWhatTheyShowed() async {
+        let store = TerminalStore.shared
+        let saved = store.requestAttach
+        defer { store.reset(); store.requestAttach = saved }
+        var asked: [UInt64?] = []
+        store.requestAttach = { _, since in
+            asked.append(since)
+            var reply = Msg(type: "attach")
+            (reply.data, reply.end) = since == nil ? (Data("hi".utf8), 2) : (Data(" again".utf8), 8)
+            return reply
+        }
+        store.sync(blocks: ["t"], running: ["t"])
+        let view = store.view(for: "t", program: .shell)
+        for _ in 0..<20 { await Task.yield() }
+        DaemonClient.shared.onOutput("t", Data(" there".utf8), 8)
+        DaemonClient.shared.onConnect()
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertEqual(asked, [nil, 8])
+        XCTAssertEqual(view.engine.line(row: 0).joined().trimmingCharacters(in: .whitespaces), "hi there again")
     }
 }
