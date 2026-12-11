@@ -57,6 +57,18 @@ final class ZurTests: XCTestCase {
         XCTAssertNil(Captains.dashboardLead(shown: nil, in: []))
     }
 
+    func testCrewChipsWrapToTwoLinesThenPlusN() {
+        let plus: (Int) -> CGFloat = { _ in 30 }
+        XCTAssertEqual(CrewStrip.rows([40, 40], more: plus, width: 100).rows, [[0, 1]])
+        let three = CrewStrip.rows([40, 40, 40], more: plus, width: 100)
+        XCTAssertEqual(three.rows, [[0, 1], [2]])
+        XCTAssertEqual(three.more, 0)
+        let many = CrewStrip.rows(Array(repeating: 40, count: 7), more: plus, width: 100)
+        XCTAssertEqual(many.rows, [[0, 1], [2]], "the +N chip takes the last place on the second line")
+        XCTAssertEqual(many.more, 4)
+        XCTAssertEqual(CrewStrip.rows([500], more: plus, width: 100).rows, [[0]], "a long label still gets its line")
+    }
+
     @MainActor func testPixelAvatarAndTheBarsFaces() throws {
         func zur(_ name: String, status: String = "idle", lead: String? = nil, pixel: [String: String]? = nil) throws -> Captain {
             var fields: [String: Any] = ["name": name, "agent": "claude", "cwd": "/", "dir": "/", "status": status, "message": "", "digest": "", "crew": [] as [Any]]
