@@ -603,7 +603,7 @@ function keys(e, pane) {
     else if (k === 'z' || k === 'enter') toggleZoom();
     else if (k === 'p') palette(); else if (k === 'k') sessionPicker(); else if (k === 'n') newSpace().catch(say); else if (k === 'o') newChat();
     else if (k === 'l') toggleLayout(); else if (k === 'b') toggleSidebar(); else if (k === 'f') toggleFloat(); else if (k === 'm') toggleChat(focused());
-    else if (k === 'a') toggleDark(); else if (k === 'j') jumpToAttention(); else if (k === 'g') toggleHermes(); else if (k === 'u') toggleCaptains();
+    else if (k === 'a') toggleDark(); else if (k === 'j') jumpToAttention(); else if (k === 'g') toggleHermes(); else if (k === 'u') toggleCaptains(); else if (k === 's') toggleDashboard();
     else if (k === 'h') focused() && command({ op: 'hide', session: space, block: focused() });
     else if (k === 'c') pane && zurafa.copy(pane.term.getSelection()); else if (k === 'v') pane?.paste();
     else if (k === 'tab') cycle(-1); else did = false;
@@ -693,7 +693,7 @@ function palette() {
     w && ['Close Tab', '', '', () => closePanes(Model.panes(w))], ordered().length > 1 && ['Delete Workspace', s.label, '', () => deleteSpace(s)], ['Change Theme…', Look.get('theme', '') || 'Default', '›', themeMode, true],
     mode('system', 'Follow System'), mode('light', 'Light'), mode('dark', 'Dark'), [Look.vertical ? 'Switch to Horizontal Tabs' : 'Switch to Vertical Tabs', '', 'Ctrl+Shift+L', toggleLayout], Look.vertical && [sideHidden ? 'Show Sidebar' : 'Hide Sidebar', '', 'Ctrl+Shift+B', toggleSidebar], ['Settings…', '', 'Ctrl+,', () => settings()],
     [null, 'Pane'], ...(w ? [['Split Pane Right', '', 'Ctrl+Shift+D', () => split('horizontal')], ['Split Pane Down', '', 'Ctrl+Shift+E', () => split('vertical')], ['Toggle Pane Zoom', '', 'Ctrl+Shift+Z', toggleZoom], ['Float or Dock Pane', '', 'Ctrl+Shift+F', toggleFloat], m.hasChat && ['Chat or Terminal', '', 'Ctrl+Shift+M', () => toggleChat(focused())], ['Hide Pane', 'It keeps running', 'Ctrl+Shift+H', () => command({ op: 'hide', session: space, block: focused() })], ['Close Pane', '', 'Ctrl+Shift+W', () => closePanes([focused()])]] : []),
-    ['New Chat', 'Claude, Codex or Pi', 'Ctrl+Shift+O', newChat], [hermesName(), 'Your personal agent', 'Ctrl+Shift+G', () => toggleHermes()], ['Zurs', 'Agents that lead a crew', 'Ctrl+Shift+U', () => toggleCaptains()], ['New Zur…', '', '', newCaptain], ['Jump to Pane Needing You', '', 'Ctrl+Shift+J', jumpToAttention], ...(s.hidden || []).map((id) => [`Show Hidden Pane: ${metaOf(id).title}`, metaOf(id).cwd, '', () => command({ op: 'float', session: space, block: id })]),
+    ['New Chat', 'Claude, Codex or Pi', 'Ctrl+Shift+O', newChat], [hermesName(), 'Your personal agent', 'Ctrl+Shift+G', () => toggleHermes()], ['Zurs', 'Agents that lead a crew', 'Ctrl+Shift+U', () => toggleCaptains()], captains.list.length && ['Team Dashboard', 'A lead Zur\'s whole team', 'Ctrl+Shift+S', toggleDashboard], ['New Zur…', '', '', newCaptain], ['Jump to Pane Needing You', '', 'Ctrl+Shift+J', jumpToAttention], ...(s.hidden || []).map((id) => [`Show Hidden Pane: ${metaOf(id).title}`, metaOf(id).cwd, '', () => command({ op: 'float', session: space, block: id })]),
   ].filter(Boolean);
   const row = (title, detail, short, click) => { const b = el('div', 'item'); add(b, el('span', 't', title), detail && el('small', '', detail), short && el('small', '', short)); b.setAttribute('role', 'option'); b.onclick = click; return b; };
   const show = picker(input, rows, (q) => {

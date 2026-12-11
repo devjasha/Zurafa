@@ -219,11 +219,11 @@ function drawCaptains() {
     const status = [c.status === 'closed' ? 'Not running' : c.status, c.agent.split(/[\\/]/).pop(), c.host ? `${c.host.name}: ${where}` : where].join(' · ');
     const info = tool('gear', captains.info ? 'Back to the chat' : 'Digest, wake-ups and settings', () => { captains.info = !captains.info; if (captains.info) loadPlaces(); drawCaptains(); });
     if (captains.info) info.classList.add('on');
-    const dash = (c.crew.length || team.members.length || team.unseen.length) && tool('window', 'Team dashboard', () => openDashboard(zurId(c)));
+    const dash = (c.crew.length || team.members.length || team.unseen.length) && tool('window', 'Team Dashboard (Ctrl+Shift+S)', () => openDashboard(zurId(c)));
     const who = add(el('div', 'row zur'), zurFace(c, 36), captainDot(c.status), add(el('div', 'grow'), el('b', '', c.name), el('div', 'soft small ell', status)), dash, info);
     const needs = (c.needs || []).map((n) => needCard(c, n));
     const cards = c.crew.map((m) => crewCard(c, m));
-    const candidates = c.host ? [] : ordered().filter((x) => !x.remote).flatMap((x) => Object.keys(x.blocks)).filter((id) => metaOf(id).hasChat && id !== c.pane && !c.crew.some((m) => m.pane === id));
+    const candidates = crewCandidates(c);
     const join = candidates.length && el('select', 'join');
     if (join) {
       join.setAttribute('aria-label', 'Add to Crew');
@@ -352,6 +352,9 @@ function placesSection() {
   return add(el('div', 'sec'), el('h3', '', 'Places'), ...(rows.length ? rows : [el('p', 'soft small', 'No places yet.')]), add(el('div', 'row'), pick),
     el('p', 'soft small', 'Folders every Zur on this machine may send its crew to.'));
 }
+
+/** Agent panes that could join Zur `c`'s crew: not in it and not the Zur. Only for a Zur on this PC. */
+const crewCandidates = (c) => (c.host ? [] : ordered().filter((x) => !x.remote).flatMap((x) => Object.keys(x.blocks)).filter((id) => metaOf(id).hasChat && id !== c.pane && !c.crew.some((m) => m.pane === id)));
 
 /** A crew member's card: status and latest word. A click shows its pane, over the dashboard too; × lets it go. */
 function crewCard(c, m) {
