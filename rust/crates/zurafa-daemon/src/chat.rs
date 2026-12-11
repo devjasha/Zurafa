@@ -37,6 +37,9 @@ struct Held {
     /// The oldest index a client waits for, which a remote follow fetches from its host.
     want: Option<usize>,
     error: Option<String>,
+    /// How many lines the follow replays of the chat as it was when it started, once known (a
+    /// `follow --no-follow` run beside it counted them; a remote follow got its host's first reply).
+    backlog: Option<usize>,
 }
 
 impl Drop for Follow {
@@ -52,6 +55,8 @@ impl Drop for Follow {
 pub const MAX: usize = 500;
 /// How long a read waits for a new follow's first lines, rather than answer empty and be asked again later.
 const FIRST_LINES: Duration = Duration::from_millis(300);
+/// How long a `tail` or `before` read waits for a new follow to catch up with the chat, before it answers with what it has.
+const CAUGHT_UP: Duration = Duration::from_secs(5);
 /// How long a read waits for a remote follow to fetch older lines from its host.
 const OLDER_LINES: Duration = Duration::from_secs(10);
 
@@ -149,7 +154,7 @@ pub fn read(block: &str, q: Query, pid: u32, remote: Option<Vec<String>>) -> Res
             Some((p, f)) if *p == pid => f.clone(),
             old => {
                 let base = old.map_or(0, |(_, f)| f.held.lock().unwrap().end());
-                let held = Held { start: base, lines: vec![], top: remote.is_none(), want: None, error: None };
+                let held = Held { start: base, lines: vec![], top: remote.is_none(), want: None, error: None, backlog: None };
                 let follow = Arc::new(Follow { base, started: Instant::now(), held: Mutex::new(held), changed: Condvar::new(), child: Default::default() });
                 let sink = Arc::downgrade(&follow);
                 if let Some(dest) = remote {
@@ -159,6 +164,15 @@ pub fn read(block: &str, q: Query, pid: u32, remote: Option<Vec<String>>) -> Res
                     let mut child = command(&["follow".into(), "--pane".into(), block.into()])?.stdout(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
                     let out = child.stdout.take().ok_or("no output")?;
                     *follow.child.lock().unwrap() = Some(child);
+                    // The follow's stream has no end-of-backlog mark: the same chat printed once, started after it, counts its backlog.
+                    let mut count = command(&["follow".into(), "--pane".into(), block.into(), "--no-follow".into()])?;
+                    let counted = sink.clone();
+                    std::thread::spawn(move || {
+                        let n = count.output().ok().map(|o| String::from_utf8_lossy(&o.stdout).lines().count());
+                        let Some(f) = counted.upgrade() else { return };
+                        f.held.lock().unwrap().backlog = n;
+                        f.changed.notify_all();
+                    });
                     std::thread::spawn(move || {
                         for line in BufReader::new(out).lines().map_while(Result::ok) {
                             let Some(f) = sink.upgrade() else { return };
@@ -173,7 +187,7 @@ pub fn read(block: &str, q: Query, pid: u32, remote: Option<Vec<String>>) -> Res
             }
         }
     };
-    let mut held = follow.first_lines();
+    let mut held = follow.first_lines(q.page().is_some());
     // A remote follow holds its host's last lines: older ones the client asks for come from the host.
     let until = Instant::now() + OLDER_LINES;
     loop {
@@ -202,22 +216,27 @@ impl Held {
     fn end(&self) -> usize {
         self.start + self.lines.len()
     }
+
+    fn caught_up(&self) -> bool {
+        self.backlog.is_some_and(|n| self.lines.len() >= n)
+    }
 }
 
 impl Follow {
-    /// Its lines, once a new follow's first ones came (and paused, as they stream in) or
-    /// [`FIRST_LINES`] passed: a client's first read gets the chat instead of nothing.
-    fn first_lines(&self) -> MutexGuard<'_, Held> {
+    /// Its lines, once a new follow caught up with the chat, or its first lines came (and paused, as
+    /// they stream in) or [`FIRST_LINES`] passed: a client's first read gets the chat instead of
+    /// nothing. A `page` read, which wants the last lines, waits up to [`CAUGHT_UP`] for the catch-up only.
+    fn first_lines(&self, page: bool) -> MutexGuard<'_, Held> {
         let mut held = self.held.lock().unwrap();
-        let until = self.started + FIRST_LINES;
+        let until = self.started + if page { CAUGHT_UP } else { FIRST_LINES };
         loop {
             let (seen, now) = (held.lines.len(), Instant::now());
-            if held.error.is_some() || now >= until {
+            if held.error.is_some() || held.caught_up() || now >= until {
                 return held;
             }
-            let wait = if seen == 0 { until - now } else { (until - now).min(Duration::from_millis(30)) };
+            let wait = if seen == 0 || page { until - now } else { (until - now).min(Duration::from_millis(30)) };
             held = self.changed.wait_timeout(held, wait).unwrap().0;
-            if seen > 0 && held.lines.len() == seen {
+            if !page && seen > 0 && held.lines.len() == seen {
                 return held;
             }
         }
@@ -265,7 +284,7 @@ fn copy(sink: &Weak<Follow>, ask: &mut Ask<'_>, block: &str, page: Option<usize>
         let first = reply["first"].as_u64().map_or(0, |i| i as usize);
         let mut h = f.held.lock().unwrap();
         if next.is_none() {
-            (h.start, h.top, h.lines) = (f.base + first, first == 0, lines);
+            (h.start, h.top, h.lines, h.backlog) = (f.base + first, first == 0, lines, Some(0));
         } else if older.is_some() {
             h.start = h.start.saturating_sub(lines.len());
             h.top = lines.is_empty() || first == 0;
@@ -369,12 +388,27 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     /// A zurafa-orch whose `follow --pane NAME/COUNT/DELAY` waits DELAY seconds, prints lines "0" to
-    /// "COUNT-1" in one write, then waits like a follow does; any other pane gets its own pid.
+    /// "COUNT-1" in one write (NAME `slow`: in writes of 200, 100 ms apart), then waits like a follow
+    /// does; any other pane gets its own pid. With `--no-follow` it prints the same at once and exits.
     fn fake_orch() {
         static ORCH: OnceLock<PathBuf> = OnceLock::new();
         ORCH.get_or_init(|| {
             let orch = env::temp_dir().join(format!("zurafa-orch-test-{}", std::process::id()));
-            let script = "#!/bin/sh\ncase \"$3\" in\n*/*/*) IFS=/; set -- $3; sleep $3; i=0; out=; while [ $i -lt $2 ]; do out=\"$out$i\n\"; i=$((i+1)); done; printf \"$out\";;\n*) echo $$;;\nesac\nexec sleep 30\n";
+            let script = r#"#!/bin/sh
+once=$4
+case "$3" in
+*/*/*) IFS=/; set -- $3; [ -z "$once" ] && sleep $3; i=0; out=
+  while [ $i -lt $2 ]; do
+    out="$out$i
+"; i=$((i+1))
+    if [ "$1" = slow ] && [ -z "$once" ] && [ $((i % 200)) = 0 ]; then printf "$out"; out=; sleep 0.1; fi
+  done
+  printf "$out";;
+*) echo $$;;
+esac
+[ -n "$once" ] && exit 0
+exec sleep 30
+"#;
             std::fs::write(&orch, script).unwrap();
             std::fs::set_permissions(&orch, std::fs::Permissions::from_mode(0o755)).unwrap();
             env::set_var("ZURAFA_ORCH", &orch);
@@ -421,12 +455,12 @@ mod tests {
     #[test]
     fn a_new_follow_answers_with_its_first_lines_not_empty() {
         fake_orch();
-        // The lines come 100 ms after the follow starts: the first read waits for them.
-        assert_eq!(read("wait/3/0.1", q(0, None, None), 1, None).unwrap(), (numbered(0, 3), 0, 3));
-        // An agent with no chat yet: empty after about 300 ms, and later reads don't wait.
+        // The lines come 100 ms after the follow starts: the first read waits until the follow caught up.
+        assert_eq!(read("wait/3/0.1", q(0, Some(60), None), 1, None).unwrap(), (numbered(0, 3), 0, 3));
+        // An agent with no chat yet: empty once the follow knows, and later reads don't wait.
         let t = Instant::now();
         assert_eq!(read("wait/0/0", q(0, Some(60), None), 1, None).unwrap(), (vec![], 0, 0));
-        assert!((Duration::from_millis(250)..Duration::from_secs(1)).contains(&t.elapsed()), "took {:?}", t.elapsed());
+        assert!(t.elapsed() < CAUGHT_UP, "took {:?}", t.elapsed());
         let t = Instant::now();
         read("wait/0/0", q(0, None, None), 1, None).unwrap();
         assert!(t.elapsed() < Duration::from_millis(50));
@@ -461,6 +495,14 @@ mod tests {
     }
 
     #[test]
+    fn tail_waits_for_a_backlog_that_comes_slowly() {
+        fake_orch();
+        // Five writes 100 ms apart: pauses longer than the 30 ms a `from` read waits out.
+        assert_eq!(read("slow/1000/0", q(0, Some(60), None), 1, None).unwrap(), (numbered(940, 1000), 940, 1000));
+        follows().lock().unwrap().remove("slow/1000/0");
+    }
+
+    #[test]
     fn a_remote_follow_asks_its_host_for_the_tail_then_older_pages() {
         fake_orch();
         // The host: this machine's follow of a 1000-line chat, behind requests as a host's daemon gets them.
@@ -475,7 +517,7 @@ mod tests {
             }
         };
         // Here, a remote pane's follow, as read() starts it for a client asking for 60 lines.
-        let held = Held { start: 0, lines: vec![], top: false, want: None, error: None };
+        let held = Held { start: 0, lines: vec![], top: false, want: None, error: None, backlog: None };
         let follow = Arc::new(Follow { base: 0, started: Instant::now(), held: Mutex::new(held), changed: Condvar::new(), child: Default::default() });
         follows().lock().unwrap().insert("remote".into(), (7, follow.clone()));
         let sink = Arc::downgrade(&follow);
