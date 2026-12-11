@@ -1016,14 +1016,16 @@ where
                 Ok(frame) if version==2 && waiter && own.is_empty() && !frame.contains("\"appearance\"") => None,
                 Ok(frame)=>{
                     let mut v = serde_json::from_str::<Value>(&frame).unwrap_or_default();
-                    let mine = own.is_empty() || v["terminal"].as_str().is_some_and(|t|own.contains(t));
+                    let attached = v["terminal"].as_str().is_some_and(|t|own.contains(t));
+                    let mine = own.is_empty() || attached;
                     // The Mac's look and Hermes' state go to every app, like the layout events.
                     let look = version==2 && (v["type"]=="appearance" || v["type"]=="hermes");
                     if v["type"]=="size" {
                         // Each viewer learns whether it is the one sizing the terminal.
                         v["mine"] = json!(v["owner"]==connected.id.as_str());
                         mine.then(||v.to_string())
-                    } else if look || (mine && (version==1 || v["type"]=="output")){Some(frame)}else{None}
+                    // A v2 client reads a terminal's bytes only after it attaches; v1 clients get everything.
+                    } else if look || (version==1 && mine) || (v["type"]=="output" && attached){Some(frame)}else{None}
                 },
                 Err(RecvError::Lagged(missed))=>Some(json!({"type":"output.gap","missed":missed}).to_string()),
                 Err(RecvError::Closed)=>break,
