@@ -171,3 +171,28 @@ test('a lead\'s dashboard counts its whole team', () => {
   assert.ok(M.typing({ tagName: 'TEXTAREA' }) && M.typing({ tagName: 'INPUT' }) && M.typing({ tagName: 'DIV', isContentEditable: true }), 'Esc in an answer box stays there');
   assert.ok(!M.typing({ tagName: 'DIV' }) && !M.typing({ tagName: 'BUTTON' }) && !M.typing(null));
 });
+
+test('each Zur request is told of once, whatever order the hosts answer in', () => {
+  const mac = { id: 'mac', name: 'Mac' };
+  const zur = (name, host, ...needs) => ({ name, host, needs: needs.map((id) => ({ id, text: id })) });
+  // Plays captains.js's publishCaptains: each answer replaces its host's list, then news are worked out.
+  const run = (rounds) => {
+    const byHost = {}, read = new Set(), told = [];
+    let seen = null;
+    for (const answers of rounds) for (const [id, list] of answers) {
+      byHost[id] = list;
+      const all = Object.keys(byHost).sort().flatMap((h) => byHost[h]);
+      const r = M.zurNews(all, seen, read);
+      told.push(...r.news.map(({ c, n }) => `${M.zurId(c)}:${n.id}`));
+      seen = r.seen;
+      for (const h of Object.keys(byHost)) read.add(h);
+    }
+    return told.sort();
+  };
+  const first = [['', [zur('a', null, 'old')]], ['mac', [zur('b', mac, 'old')]]];
+  const second = [['', [zur('a', null, 'old', 'n1')]], ['mac', [zur('b', mac, 'old', 'n2')]]];
+  const want = ['a:n1', 'b@mac:n2'];
+  assert.deepEqual(run([first, second]), want, 'a first read tells of nothing');
+  assert.deepEqual(run([first, [...second].reverse()]), want);
+  assert.deepEqual(run([[...first].reverse(), second, second]), want, 'a request still there is not told again');
+});

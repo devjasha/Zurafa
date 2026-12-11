@@ -176,6 +176,15 @@
   }
 
   // Zur teams. A Zur is `captain list --json`'s row plus `host` ({ id, name }, null on this machine).
+  /** A Zur's key: its name, and for a remote one its host's id. */
+  const zurId = (c) => (c.host ? `${c.name}@${c.host.id}` : c.name);
+  /** The requests of Zurs `list` to tell of: those not in `seen` (the keys of the list last looked at), of hosts
+   * in `read` (a host's first answer tells of none). Answers them and the next `seen`. */
+  function zurNews(list, seen, read) {
+    const key = (c, n) => `${zurId(c)}:${n.id}`;
+    const news = list.flatMap((c) => (read.has(c.host?.id || '') ? (c.needs || []).filter((n) => !seen?.has(key(c, n))).map((n) => ({ c, n })) : []));
+    return { news, seen: new Set(list.flatMap((c) => (c.needs || []).map((n) => key(c, n)))) };
+  }
   const zurSpec = (c) => `${c.name}@${c.host.name}`;
   /** Who leads Zur `x` in `list`: for a remote one, the Zur here that names it a member, else its host's own lead. */
   function zurLead(x, list) {
@@ -227,6 +236,6 @@
     return t;
   }
 
-  root.Model = { asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurLead, zurTree, zurTeam, zurDashboard, typing, theme, shells, base };
+  root.Model = { asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurId, zurNews, zurLead, zurTree, zurTeam, zurDashboard, typing, theme, shells, base };
   if (typeof module !== 'undefined') module.exports = root.Model;
 })(globalThis);
