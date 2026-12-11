@@ -113,6 +113,13 @@ test('the page sends the server only what its own screens build', () => {
   assert.equal(orchRefusal(['captain', 'answer', 'ops', '3', '--', 'yes']), false);
   assert.equal(orchRefusal(['captain', 'avatar', 'ops', 'aGk=']), false);
   assert.ok(orchRefusal(['captain', 'new', '../x', '--cwd', 'C:\\']));
+  assert.equal(orchRefusal(['captain', 'history']), false);
+  assert.equal(orchRefusal(['captain', 'history', 'ops', '--since', '30m', '--json']), false);
+  assert.ok(orchRefusal(['captain', 'history', '../x']));
+  assert.ok(orchRefusal(['captain', 'history', 'a', 'b']));
+  assert.ok(orchRefusal(['captain', 'history', '--since', '1y']));
+  assert.ok(orchRefusal(['captain', 'history', '--since']));
+  assert.ok(orchRefusal(['captain', 'history', '--socket', 'x']));
   assert.ok(orchRefusal(['notes', 'write']));
   assert.ok(orchRefusal('set'));
   assert.equal(M.folder({ pwd: 'file://host//server/share' }), undefined);
