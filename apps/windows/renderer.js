@@ -88,7 +88,7 @@ class Pane {
     if (focused() !== this.id) command({ op: 'focus', session: space, block: this.id });
   }
   async paste() { const t = await zurafa.paste(); if (t) this.term.paste(t); }
-  close() { this.sizer.disconnect(); this.chat?.close(); this.term.dispose(); this.box.remove(); panes.delete(this.id); }
+  close() { this.sizer.disconnect(); if (this.chat) hideChat(this.chat); this.term.dispose(); this.box.remove(); panes.delete(this.id); }
 
 
   // ---- header and chat
@@ -107,9 +107,9 @@ class Pane {
     add(this.head, glyph(m.program, 13), title, cwd, ...m.statuses.map(([k, r]) => statusIcon(k, r, Model.program(m.program).title)), m.ended && el('span', 'ended', m.exit ? `Ended with code ${m.exit}` : 'exited'), el('span', 'grow'), acts);
   }
   drawChat() {
-    const m = metaOf(this.id), want = m.hasChat && !switched.has(this.id), key = m.thread?.session || m.program;
-    if (this.chat && (!want || this.chat.key !== key)) { this.chat.close(); this.chat = null; }
-    if (want && !this.chat) { this.chat = new ZurafaChat.Chat(chatHost(this.id), key); this.inner.append(this.chat.box); if (focused() === this.id) setTimeout(focus); }
+    const m = metaOf(this.id), want = m.hasChat && !switched.has(this.id), agent = m.thread?.session || m.program, key = `pane ${this.id} ${agent}`;
+    if (this.chat && (!want || this.chat.kept.key !== key)) { hideChat(this.chat); this.chat = null; }
+    if (want && !this.chat) { this.chat = showChat(key, this.id, chatHost(this.id), agent, this.inner); if (focused() === this.id) setTimeout(focus); }
     this.box.classList.toggle('chatting', !!this.chat);
     this.chat?.update();
   }
@@ -222,6 +222,35 @@ const chatHost = (id) => ({
   zurFace: (name) => zurPerchFace(name, home(id)?.remote?.id || null),
 });
 
+/** Chats outlive their view, so reopening one shows its lines at once and reads only what's new.
+ *  One whose box is out of the page (hidden, or its pane on another tab) reads nothing until it's back. */
+const chats = new Map();
+function showChat(key, pane, host, agent, into) {
+  let c = chats.get(key);
+  if (!c) {
+    c = { key, pane };
+    c.chat = new ZurafaChat.Chat({ ...host, read: async (from) => { while (!c.chat?.box.isConnected) await new Promise((r) => { c.wake = r; }); return host.read(from); } }, agent);
+    c.chat.kept = c;
+    chats.set(key, c);
+  }
+  c.held = true;
+  into.append(c.chat.box);
+  if (c.top !== undefined) c.chat.log.scrollTop = c.top; // a log taken out of the page forgets its scroll
+  c.wake?.();
+  return c.chat;
+}
+function hideChat(chat) {
+  const c = chat.kept;
+  Object.assign(c, { held: false, at: Date.now(), top: chat.log.scrollTop });
+  chat.box.remove();
+  tendChats();
+}
+/** Drops chats whose pane is gone or that were hidden longest, and wakes the ones back in the page. */
+function tendChats() {
+  for (const k of Model.staleChats([...chats.values()], (id) => !!home(id), 8)) { chats.get(k).chat.close(); chats.delete(k); }
+  for (const c of chats.values()) if (c.chat.box.isConnected) c.wake?.();
+}
+
 /** Replaces a part of the window only when what it shows changed, so a press or hover in it isn't lost. */
 function part(node, what, make) {
   const now = JSON.stringify([what, Look.dark, Look.get('theme', '')]);
@@ -249,6 +278,7 @@ function draw() {
   drawToasts();
   if (activity) drawActivity();
   if (w && fresh !== w.selected_block) { fresh = w.selected_block; focus(); }
+  tendChats();
 }
 
 const working = (s, ids) => ids.some((id) => metaOf(id).statuses.some(([, r]) => r.state === 'working'));
