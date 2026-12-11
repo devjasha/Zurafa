@@ -11,7 +11,7 @@ $('body').append(captainsPanel);
 
 const orch = async (args, host) => (await request({ type: 'ui.orch', args, ...(host && { session: host.session }) })).out.trim();
 const needCount = () => captains.list.reduce((n, c) => n + (c.needs || []).length, 0);
-const zurId = (c) => (c.host ? `${c.name}@${c.host.id}` : c.name);
+const zurId = Model.zurId;
 const shownCaptain = () => captains.list.find((c) => zurId(c) === captains.shown) || captains.list[0];
 /** A name as typed, as a Zur's name: lowercase letters, digits, - and _ (the Mac's Captain.slug). */
 const zurSlug = (name) => name.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').split(/[^a-z0-9_]+/).filter(Boolean).join('-').replace(/^_+/, '').slice(0, 40);
@@ -30,21 +30,26 @@ async function refreshCaptains() {
   const hosts = link.stale ? [] : zurHosts();
   // shortcut: remote hosts are read every third time, each over a new connection; keep one open per host if that lags.
   const reading = [null, ...(captains.tick++ % 3 === 0 ? hosts : [])];
+  for (const id of Object.keys(captains.byHost)) if (id && !hosts.some((h) => h.id === id)) delete captains.byHost[id];
+  // Each answer shows as it comes, so this PC's Zurs don't wait for the slowest host.
   await Promise.all(reading.map(async (host) => {
     try {
       const list = JSON.parse(await orch(['captain', 'list', '--json'], host));
       captains.byHost[host?.id || ''] = list.map((c) => ({ ...c, host }));
     } catch { /* keeps that host's last list */ }
+    publishCaptains();
   }));
-  for (const id of Object.keys(captains.byHost)) if (id && !hosts.some((h) => h.id === id)) delete captains.byHost[id];
+}
+/** Shows the Zurs read so far, and tells you of each new request. */
+function publishCaptains() {
   const list = Object.keys(captains.byHost).sort().flatMap((id) => captains.byHost[id]);
-  for (const c of list) for (const n of c.needs || []) {
-    if (!captains.readHosts.has(c.host?.id || '') || captains.seen?.has(`${zurId(c)}:${n.id}`)) continue;
+  const { news, seen } = Model.zurNews(list, captains.seen, captains.readHosts);
+  for (const { c, n } of news) {
     const title = `Zur ${c.name} needs you${c.host ? ` (${c.host.name})` : ''}`;
     if (!document.hasFocus()) zurafa.notify({ pane: `captain:${zurId(c)}`, title, subtitle: n.kind, body: n.text });
     else if (!(captains.open && shownCaptain() && zurId(shownCaptain()) === zurId(c))) say(`${title}: ${n.text}`);
   }
-  captains.seen = new Set(list.flatMap((c) => (c.needs || []).map((n) => `${zurId(c)}:${n.id}`)));
+  captains.seen = seen;
   for (const id of Object.keys(captains.byHost)) captains.readHosts.add(id);
   if (JSON.stringify(list) === JSON.stringify(captains.list)) return;
   captains.list = list;
