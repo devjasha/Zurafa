@@ -2,6 +2,17 @@
 
 What changed in each Zurafa release. On the Mac, Zurafa installs updates itself through Sparkle, so you get these without downloading again. Downloads for every version are on [GitHub releases](https://github.com/devjasha/Zurafa/releases).
 
+## 0.1.62
+
+**December 11, 2026**
+
+- **Team dashboard.** A lead Zur's header has a Team dashboard button: the whole team in place of your panes (they keep running behind it), with counts of who's working, blocked or waiting on you, a Needs you column, a card per Zur with its crew under it, and the team's last 24 hours as swimlanes by state and turns per hour. Esc goes back to your panes.
+- **Remote is faster.** The background service now sends each app only the output of terminals it shows, instead of every terminal's. Chats open on their newest lines first and load older ones as you scroll back; the iPhone keeps your recent chats, so reopening one shows it at once.
+- **No more stalls from a device that's offline.** When a remote workspace's device couldn't be reached, asking it for its Zurs held up everything else Zurafa was waiting for, for up to 45 seconds at a time: new tabs stayed blank, fish waited 10 seconds before its prompt, and opening or closing tabs seemed to do nothing. That request now runs on its own.
+- **Tabs keep the name you gave them.** A tab you renamed, or one an agent opened with a label, shows that name; any other tab shows what its program calls itself, on the Mac, iPhone and Windows.
+- **Messages to Zurs no longer hang**, and a typed message is checked to have arrived.
+- Most of these fixes are in Zurafa's background service: choose Restart Server to Finish Update after updating.
+
 ## 0.1.60
 
 **December 10, 2026**

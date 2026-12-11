@@ -4,24 +4,24 @@ A first test build of Zurafa for Windows. It is **not code signed** and has not 
 
 ## Download and install
 
-1. Download [the installer for Intel and AMD PCs](https://github.com/devjasha/Zurafa/releases/download/v0.1.61-windows-preview.14/Zurafa-0.1.61-windows-x64-setup.exe), or [the one for ARM PCs](https://github.com/devjasha/Zurafa/releases/download/v0.1.61-windows-preview.14/Zurafa-0.1.61-windows-arm64-setup.exe).
+1. Download [the installer for Intel and AMD PCs](https://github.com/devjasha/Zurafa/releases/download/v0.1.62-windows-preview.15/Zurafa-0.1.62-windows-x64-setup.exe), or [the one for ARM PCs](https://github.com/devjasha/Zurafa/releases/download/v0.1.62-windows-preview.15/Zurafa-0.1.62-windows-arm64-setup.exe).
 2. Check the file, as described below.
 3. Run it. Windows will probably warn about an unknown publisher. If the checksum matches, choose **More info → Run anyway**.
 
-It installs for your user only. Zip files and release notes are on the [release page](https://github.com/devjasha/Zurafa/releases/tag/v0.1.61-windows-preview.14).
+It installs for your user only. Zip files and release notes are on the [release page](https://github.com/devjasha/Zurafa/releases/tag/v0.1.62-windows-preview.15).
 
 ## Verify the download
 
 In PowerShell, in the folder that holds the file:
 
 ```powershell
-Get-FileHash .\Zurafa-0.1.61-windows-x64-setup.exe
+Get-FileHash .\Zurafa-0.1.62-windows-x64-setup.exe
 ```
 
 The expected SHA-256 values are:
 
-- Intel and AMD: `1b44b0b94372d19969b8febf171e33b1378c573f27be6c7bc4a02d4c97757037`
-- ARM: `f3ac1430a69138bc8579eebe4c0ca0d9c6dd0522114c97f799b86cb968686933`
+- Intel and AMD: `69c25fdbcbf5fa816903c82d4cf8132010863718c127f237600a8070b46c2935`
+- ARM: `79db48fc15147acc06351a4257eea8c85e9bbb8466ef9ab21d07863841930f75`
 
 ## What it includes
 
