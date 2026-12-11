@@ -51,6 +51,10 @@ final class ZurTests: XCTestCase {
         XCTAssertEqual(team.listed.map(\.name), ["api", "web"])
         XCTAssertEqual(team.unlisted, ["gone@stuart"])
         XCTAssertNil(Captains.lead(of: list[2], in: list))
+        XCTAssertEqual(Captains.dashboardLead(shown: "ops@h1", in: list)?.name, "boss", "the top of the shown Zur's team")
+        XCTAssertEqual(Captains.dashboardLead(shown: nil, in: list)?.name, "boss", "else the first Zur no one leads")
+        XCTAssertNotNil(Captains.dashboardLead(shown: "x", in: list), "a loop of leads still ends")
+        XCTAssertNil(Captains.dashboardLead(shown: nil, in: []))
     }
 
     @MainActor func testPixelAvatarAndTheBarsFaces() throws {
@@ -88,9 +92,8 @@ final class ZurTests: XCTestCase {
         let list = [try zur("other", status: "working", pane: "t9"), try zur("ui", lead: "api", status: "blocked", needs: 2), boss,
                     try zur("api", lead: "boss", status: "working", pane: "t2", crew: [["pane": "t3", "status": "error"], ["pane": "t4", "status": "working"]]),
                     try zur("far", lead: "boss", status: "idle", pane: "t2", host: box)]
-        let turns = ["t1": 2, "t2": 3, "t4": 1, "t9": 50]
-        let team = Captains.team(of: boss, in: list) { pane, host in host == nil ? turns[pane] : 99 }
+        let team = Captains.team(of: boss, in: list)
         XCTAssertEqual(team.zurs.map(\.name), ["boss", "api", "ui"], "far's lead is a Zur on its own host")
-        XCTAssertEqual([team.working, team.blocked, team.needs, team.turns], [2, 2, 3, 6])
+        XCTAssertEqual([team.working, team.needs], [2, 3])
     }
 }

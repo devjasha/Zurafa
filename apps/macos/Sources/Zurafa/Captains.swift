@@ -270,22 +270,30 @@ extension Captains {
         return (listed, (c.remoteMembers ?? []).filter { !shown.contains($0) })
     }
 
-    /// What a lead's Team dashboard counts: the lead and every Zur under it, and over them and their crews
-    /// who works, who is blocked or failed, the requests waiting on you, and the turns finished (`turn`: a
-    /// pane's count, nil where this Mac can't see it).
-    struct Team { var zurs: [Captain], working = 0, blocked = 0, needs = 0, turns = 0 }
-    static func team(of top: Captain, in list: [Captain], turn: (String, ZurHost?) -> Int?) -> Team {
+    /// The Zur at the top of `c`'s team: its lead's lead, and so on (`c` when no one leads it).
+    static func top(of c: Captain, in list: [Captain]) -> Captain {
+        var c = c
+        for _ in 0..<8 { guard let l = lead(of: c, in: list) else { break }; c = l } // leads in a loop stop somewhere
+        return c
+    }
+
+    /// Whose Team dashboard ⇧⌘S opens: the top of the shown Zur's team, else the first Zur no one leads.
+    static func dashboardLead(shown: String?, in list: [Captain]) -> Captain? {
+        if let c = list.first(where: { $0.id == shown }) { return top(of: c, in: list) }
+        return list.first { lead(of: $0, in: list) == nil }
+    }
+
+    /// What a lead's Team dashboard counts: the lead and every Zur under it in tree order, and over them and
+    /// their crews who works and the requests waiting on you. As the Windows app's Model.zurDashboard.
+    struct Team { var zurs: [Captain], working = 0, needs = 0 }
+    static func team(of top: Captain, in list: [Captain]) -> Team {
         var ids: Set<String> = [top.id]
         let order = tree(list).map(\.captain) // a lead before its members
         for c in order where lead(of: c, in: list).map({ ids.contains($0.id) }) == true { ids.insert(c.id) }
         var t = Team(zurs: order.filter { ids.contains($0.id) })
         for c in t.zurs {
             t.needs += c.openNeeds.count
-            for (status, pane) in [(c.status, c.pane)] + c.crew.map({ ($0.status, Optional($0.pane)) }) {
-                if status == "working" { t.working += 1 }
-                if status == "blocked" || status == "error" { t.blocked += 1 }
-                t.turns += pane.flatMap { turn($0, c.host) } ?? 0
-            }
+            t.working += ([c.status] + c.crew.map(\.status)).filter { $0 == "working" }.count
         }
         return t
     }
@@ -475,7 +483,7 @@ struct CaptainsPanel: View {
             Spacer(minLength: 0)
             let team = Captains.members(of: c, in: captains.list)
             if !c.crew.isEmpty || !team.listed.isEmpty || !team.unlisted.isEmpty {
-                IconButton(symbol: "rectangle.3.group", help: ws.dashboard == c.id ? "Close Team Dashboard" : "Team Dashboard") {
+                IconButton(symbol: "rectangle.3.group", help: ws.dashboard == c.id ? "Close Team Dashboard (⇧⌘S)" : "Team Dashboard (⇧⌘S)") {
                     ws.dashboard = ws.dashboard == c.id ? nil : c.id
                 }
             }
@@ -667,13 +675,7 @@ struct CrewStrip: View {
     @EnvironmentObject var ws: Workspace
     let captain: Captain
 
-    /// Agent panes that could join: not in this crew and not the Zur. Only for a Zur on this Mac.
-    private var candidates: [(pane: String, label: String)] {
-        let crew = Set(captain.crew.map(\.pane))
-        return ws.orderedSessions.filter { $0.remote == nil }.flatMap { s in ws.tabs(in: s).flatMap { tab in tab.panes.map { ($0, tab.label) } } }
-            .filter { pane, _ in ws.meta(pane).thread != nil && !crew.contains(pane) && pane != captain.pane }
-            .map { pane, label in (pane, label.isEmpty ? ws.meta(pane).title : label) }
-    }
+    private var candidates: [(pane: String, label: String)] { ws.crewCandidates(for: captain) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -704,7 +706,7 @@ struct CrewStrip: View {
 
     private func card(_ m: CaptainCrew) -> some View {
         let name = m.label.isEmpty ? m.pane : m.label
-        return Button { show(m.pane) } label: {
+        return Button { ws.showCrew(m.pane) } label: {
             HStack(alignment: .top, spacing: 8) {
                 ZurFace(photo: nil, name: name, size: 24, status: m.status)
                 VStack(alignment: .leading, spacing: 2) {
@@ -725,11 +727,26 @@ struct CrewStrip: View {
             Button("Release from Crew") { Task { await Captains.shared.run(["release", m.pane], on: captain.host) } }
         }
     }
+}
 
-    /// Beside the panel when the pane is in this workspace, else in its own tab.
-    private func show(_ pane: String) {
-        ws.dashboard = nil
-        if ws.tabs.contains(where: { $0.panes.contains(pane) }) && !ws.tab.panes.contains(pane) { ws.openPeek(pane) } else { ws.jump(to: pane) }
+extension Workspace {
+    /// Agent panes that could join `captain`'s crew: not in it and not the Zur. Only for a Zur on this Mac.
+    func crewCandidates(for captain: Captain) -> [(pane: String, label: String)] {
+        let crew = Set(captain.crew.map(\.pane))
+        return orderedSessions.filter { $0.remote == nil }.flatMap { s in tabs(in: s).flatMap { tab in tab.panes.map { ($0, tab.label) } } }
+            .filter { pane, _ in meta(pane).thread != nil && !crew.contains(pane) && pane != captain.pane }
+            .map { pane, label in (pane, label.isEmpty ? meta(pane).title : label) }
+    }
+
+    /// A crew member's pane, over the Team dashboard: beside the panel when it is in this workspace, else in its own tab.
+    func showCrew(_ pane: String) {
+        dashboard = nil
+        if tabs.contains(where: { $0.panes.contains(pane) }) && !tab.panes.contains(pane) { openPeek(pane) } else { jump(to: pane) }
+    }
+
+    /// ⇧⌘S: closes the Team dashboard, or opens the shown Zur's team's. Nothing without Zurs.
+    func toggleDashboard() {
+        dashboard = dashboard == nil ? Captains.dashboardLead(shown: captainShown, in: Captains.shared.list)?.id : nil
     }
 }
 
