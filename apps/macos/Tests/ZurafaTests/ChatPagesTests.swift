@@ -1,4 +1,5 @@
 import AgentChat
+import Combine
 import XCTest
 @testable import Zurafa
 
@@ -54,5 +55,38 @@ final class ChatPagesTests: XCTestCase {
         XCTAssertTrue(p.take(["q"], first: 9, next: 10)) // lines 2..<9 were skipped
         XCTAssertEqual(p.lines, ["q"])
         XCTAssertTrue(p.hasEarlier)
+    }
+
+    /// The chat's "earlier" button reads the older pages: none are read before it asks.
+    @MainActor func testPaneFeedReadsOlderPagesWhenAsked() async throws {
+        let feed = PaneFeed()
+        var asked: [[String: JSONValue]] = []
+        feed.read = { request in
+            asked.append(request)
+            var reply = Msg(type: "ui.chat")
+            switch request["before"] {
+            case .number(2): (reply.lines, reply.first) = (["b"], 1)
+            case .number(1): (reply.lines, reply.first) = (["a"], 0)
+            default: (reply.lines, reply.first, reply.next) = (["c"], 2, 3) // the tail, then nothing new
+            }
+            return reply
+        }
+        XCTAssertFalse(feed.hasEarlier)
+        feed.start(remotePane: "t1")
+        defer { feed.stop() }
+        for _ in 0..<100 where !feed.hasEarlier { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(feed.hasEarlier)
+        XCTAssertFalse(asked.contains { $0["before"] != nil })
+
+        var changes = 0
+        let watch = feed.objectWillChange.sink { changes += 1 }
+        await feed.earlier()
+        XCTAssertTrue(feed.hasEarlier)
+        await feed.earlier()
+        XCTAssertFalse(feed.hasEarlier)
+        XCTAssertGreaterThan(changes, 0)
+        watch.cancel()
+        XCTAssertEqual(asked.compactMap { $0["before"] }, [.number(2), .number(1)])
+        XCTAssertEqual(asked.first?["tail"], .number(60))
     }
 }

@@ -17,6 +17,12 @@ import SwiftUI
     private var poll: Task<Void, Never>?
     /// What the daemon sent so far: the chat's last lines first, then older pages.
     private var pages = ChatPages()
+    /// The remote pane or Hermes block read, for older pages; nil for a local pane.
+    private var remote: String?
+    /// An older page is being read.
+    private var reading = false
+    /// Sends a daemon request; tests replace it.
+    var read: ([String: JSONValue]) async throws -> Msg = { try await DaemonClient.shared.request($0) }
 
     /// One feed per pane and agent session, kept while the chat is hidden: switching back (⌥⌘C, a tab)
     /// shows it at once instead of starting zurafa-orch and laying the whole chat out again.
@@ -49,6 +55,7 @@ import SwiftUI
     /// this reads its lines, as the phone does.
     func start(remotePane pane: String) {
         guard poll == nil else { return }
+        remote = pane
         poll = Task { [weak self] in
             while !Task.isCancelled {
                 guard var request = self?.pages.query else { return }
@@ -56,7 +63,8 @@ import SwiftUI
                 let asked = self?.chat
                 if let asked { request["chat"] = .string(asked) }
                 do {
-                    let reply = try await DaemonClient.shared.request(request)
+                    guard let read = self?.read else { return }
+                    let reply = try await read(request)
                     guard let self, !Task.isCancelled else { return }
                     self.problem = nil
                     if let chats = reply.chats, chats != self.chats { self.chats = chats }
@@ -74,20 +82,32 @@ import SwiftUI
                     if let name = reply.name, name != self.name { self.name = name }
                     if reply.avatar != self.avatar { self.avatar = reply.avatar }
                     if reply.color != self.color { self.color = reply.color }
-                    // shortcut: reads all older pages at once, as ChatView can't ask for them; read them as its "earlier" button shows (zurafa-chat) instead.
-                    while self.pages.hasEarlier, !Task.isCancelled {
-                        var older: [String: JSONValue] = ["type": .string("ui.chat.read"), "block": .string(pane), "before": .number(Double(self.pages.first))]
-                        if let asked { older["chat"] = .string(asked) }
-                        let page = try await DaemonClient.shared.request(older)
-                        guard !Task.isCancelled, self.pages.prepend(page.lines ?? [], first: page.first) else { break }
-                        if page.lines?.isEmpty == false { self.restart() }
-                    }
                 } catch {
                     self?.problem = error.localizedDescription
                 }
                 // shortcut: polls each second while the chat shows; have the daemon push lines as events if this lags.
                 try? await Task.sleep(for: .seconds(1))
             }
+        }
+    }
+
+    override var hasEarlier: Bool { pages.hasEarlier }
+
+    /// Reads the page of lines before those shown, as the chat's "earlier" button asks, and lays the chat out again with them.
+    override func earlier() async {
+        guard let remote, pages.hasEarlier, !reading else { return }
+        reading = true
+        defer { reading = false }
+        var request: [String: JSONValue] = ["type": .string("ui.chat.read"), "block": .string(remote), "before": .number(Double(pages.first))]
+        if let chat { request["chat"] = .string(chat) }
+        do {
+            let reply = try await read(request)
+            guard let lines = reply.lines else { return }
+            objectWillChange.send() // `hasEarlier` may change with no new lines
+            // A page that no longer fits (the chat started over or switched meanwhile) is dropped.
+            if pages.prepend(lines, first: reply.first), !lines.isEmpty { restart() }
+        } catch {
+            problem = error.localizedDescription
         }
     }
 
