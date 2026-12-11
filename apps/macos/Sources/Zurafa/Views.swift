@@ -586,7 +586,7 @@ struct SidebarTabRow: View {
     var body: some View {
         let meta = ws.meta(tab.focus)
         let state = ws.taskState(for: tab)
-        let title = meta.label ?? meta.title
+        let title = tab.name ?? meta.title
         Button(action: select) {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 9) {
@@ -758,7 +758,7 @@ struct TabItem: View {
     var body: some View {
         let m = ws.meta(tab.focus)
         let state = ws.taskState(for: tab)
-        let title = m.label ?? m.title
+        let title = tab.name ?? m.title
         HStack(spacing: 8) {
             TileStack(tab: tab, size: 20)
                 .overlay(alignment: .topTrailing) {
@@ -1007,7 +1007,7 @@ struct PaneView: View {
             HStack(spacing: 7) {
                 ProgramGlyph(program: m.program).frame(width: 13, height: 13)
                 Text(m.title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                Text(m.label ?? (m.title.hasSuffix(m.cwd) ? "" : m.cwd)).font(.system(size: 12)).foregroundStyle(.secondary)
+                Text(m.title.hasSuffix(m.cwd) ? "" : m.cwd).font(.system(size: 12)).foregroundStyle(.secondary)
                     .lineLimit(1).truncationMode(.head)
                 ForEach(m.statusItems) { item in
                     StatusIcon(item: item, fallback: m.program.title, size: 15)

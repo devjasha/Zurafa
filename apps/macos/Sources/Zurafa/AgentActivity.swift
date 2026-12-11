@@ -56,7 +56,7 @@ struct AgentActivity: View {
     struct Row: Identifiable {
         let id: String, session: String, meta: PaneMeta, record: ProgramStatus
         var dir: String { meta.pwd ?? (meta.cwd as NSString).expandingTildeInPath }
-        var title: String { record.title ?? meta.label ?? meta.title }
+        var title: String { record.title ?? meta.title }
     }
 
     static let groups = [("Needs Attention", ["blocked", "error"]), ("Working", ["working"]), ("Done", ["done"])]

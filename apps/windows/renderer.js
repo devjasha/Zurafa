@@ -24,7 +24,8 @@ const metaOf = (id) => { const s = home(id); return Model.meta(s?.blocks[id], !!
 const hostLabel = (s) => (s?.remote ? s.remote.hostname : 'This PC');
 const inside = (box, e) => { const r = box.getBoundingClientRect(); return e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom; };
 /** A pane's name: its tab's when the user named it, else what its program calls itself. */
-const tabName = (w, m) => (w.label && w.label !== 'Terminal' ? w.label : m.title);
+// The same list as the Mac's `Tab.name`: a new tab's starting name gives way to its pane's live title.
+const tabName = (w, m) => (['', 'Terminal', 'Shell', 'SSH'].includes(w.label || '') ? m.title : w.label);
 
 class Pane {
   constructor(id) {

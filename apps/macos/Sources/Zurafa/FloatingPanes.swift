@@ -90,7 +90,7 @@ struct HiddenPanes: View {
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(Theme.inkSoft)
                 ForEach(hidden, id: \.self) { pane in
-                    AgentRow(pane: pane, label: ws.meta(pane).label ?? ws.meta(pane).title, on: false) { _ in show(pane) }
+                    AgentRow(pane: pane, label: ws.meta(pane).title, on: false) { _ in show(pane) }
                         .contextMenu {
                             Button("Show Floating") { show(pane) }
                             Button("Dock in Current Tab") { select(); ws.dock(pane, beside: ws.tab.layout.panes.last ?? "") }

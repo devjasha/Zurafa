@@ -120,12 +120,12 @@ struct SessionsList: View {
                         let agents = family.agents(of: tab), natives = family.natives(of: tab)
                         link(id) {
                             if agents.isEmpty && natives.isEmpty {
-                                PaneRow(label: window.label, block: session.blocks[id], remote: session.remote,
+                                PaneRow(label: tab.name ?? window.label, name: tab.name, block: session.blocks[id], remote: session.remote,
                                         behind: window.panes.filter { $0 != id }.prefix(2)
                                             .map { session.blocks[$0]?.program(remote: session.remote) ?? .shell },
                                         agentStates: window.panes.flatMap { session.blocks[$0]?.statuses.agentStates ?? [] })
                             } else {
-                                AgentCardRow(meta: session.meta(id), agents: agents.map(session.meta), natives: natives)
+                                AgentCardRow(name: tab.name, meta: session.meta(id), agents: agents.map(session.meta), natives: natives)
                             }
                         }
                         .listRowBackground(current.map(window.panes.contains) == true ? Color.accentColor.opacity(0.25) : rowBackground)
@@ -218,7 +218,7 @@ extension SessionSnapshot {
 
 /// A tab whose agent spawned others: the agent, its task, and how many of its agents are done.
 private struct AgentCardRow: View {
-    let meta: PaneMeta, agents: [PaneMeta], natives: [NativeAgent]
+    let name: String?, meta: PaneMeta, agents: [PaneMeta], natives: [NativeAgent]
 
     var body: some View {
         let total = agents.count + natives.count
@@ -235,7 +235,7 @@ private struct AgentCardRow: View {
                     }
                 }
                 .font(.caption).foregroundStyle(.secondary)
-                Text(meta.label ?? meta.title).fontWeight(.semibold).lineLimit(1)
+                Text(name ?? meta.title).fontWeight(.semibold).lineLimit(1)
                 Text("\(total == 1 ? "1 agent" : "\(total) agents") · \(done)/\(total) done")
                     .font(.caption).foregroundStyle(.secondary).monospacedDigit()
             }
@@ -273,6 +273,8 @@ private struct AgentChildRow: View {
 
 struct PaneRow: View {
     let label: String
+    /// The tab's given name, over the pane's title.
+    var name: String? = nil
     let block: BlockSnapshot?
     let remote: RemoteHost?
     /// The tab's other panes, peeking out behind its tile.
@@ -284,7 +286,7 @@ struct PaneRow: View {
         HStack {
             PaneStack(front: block?.program(remote: remote) ?? (remote == nil ? .shell : remote!.shellProgram), behind: behind, size: 30)
             VStack(alignment: .leading) {
-                Text(block?.title ?? label).lineLimit(1)
+                Text(name ?? block?.title ?? label).lineLimit(1)
                 if let folder = block?.folder { Text(folder).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head) }
             }
             Spacer()

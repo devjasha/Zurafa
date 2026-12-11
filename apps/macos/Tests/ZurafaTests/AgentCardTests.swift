@@ -18,6 +18,12 @@ final class AgentCardTests: XCTestCase {
         XCTAssertNil(block.folder)
     }
 
+    func testATabsGivenNameWinsButItsStartingNameGivesWayToThePanesTitle() {
+        for start in ["", "Terminal", "Shell", "SSH"] { XCTAssertNil(tab("w", start, "t1").name) }
+        XCTAssertEqual(tab("w", "fix login", "t1").name, "fix login")
+        XCTAssertEqual(tab("w", "claude: fix login", "t1").name, "claude: fix login")
+    }
+
     private func tab(_ id: String, _ label: String, _ panes: String...) -> Tab {
         let layout = panes.dropFirst().reduce(Layout.pane(panes[0])) { .split(axis: .horizontal, ratio: 0.5, first: $0, second: .pane($1)) }
         return Tab(id: id, label: label, layout: layout, focus: panes[0], zoomed: false)

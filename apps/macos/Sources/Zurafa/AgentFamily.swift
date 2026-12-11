@@ -7,7 +7,6 @@ struct PaneMeta: Equatable {
     var title = "Shell"
     var cwd = "~"
     var pwd: String?
-    var label: String?
     var ended: String?
     var statuses: [String: ProgramStatus] = [:]
     /// The pane that spawned this one, and when this one started.
@@ -53,6 +52,9 @@ struct Tab: Identifiable {
     var floating: [FloatingPane] = []
     /// Docked panes in layout order, then floating ones.
     var panes: [String] { layout.panes + floating.map(\.blockID) }
+    /// The name someone gave the tab (Rename Tab, `zurafa-orch spawn -l`); nil for the names a new tab
+    /// starts with, so the tab shows its pane's live title. Windows' `tabName` keeps the same list.
+    var name: String? { ["", "Terminal", "Shell", "SSH"].contains(label) ? nil : label }
     func isFloating(_ pane: String) -> Bool { floating.contains { $0.blockID == pane } }
 }
 
@@ -119,8 +121,7 @@ struct AgentFamily {
             }
             return tab.label
         }
-        let m = meta(pane)
-        return m.label ?? m.title
+        return meta(pane).title
     }
 }
 

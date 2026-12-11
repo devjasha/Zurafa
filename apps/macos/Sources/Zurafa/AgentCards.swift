@@ -96,7 +96,7 @@ struct AgentCard: View {
                     }
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(Theme.inkSoft)
-                    Text(meta.label ?? meta.title)
+                    Text(tab.name ?? meta.title)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.ink)
                         .lineLimit(1)
