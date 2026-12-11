@@ -97,12 +97,16 @@ async function joinZur(pane, name) {
 async function startZur(name, host) {
   const here = ordered().find((s) => s.session_id === space && !s.remote) || ordered().find((s) => !s.remote);
   const pane = await captain(['start', name, ...(!host && here ? ['--session', here.session_id] : [])], host);
-  if (!pane || !host) return;
+  if (!pane || !host) return !!pane;
   const c = captains.list.find((x) => x.name === name && x.host?.id === host.id);
-  if (!c || zurPane(c)) return;
+  if (!c) return false;
+  if (zurPane(c)) return true;
   try {
-    await request({ type: 'layout.tab', session: host.session, label: `zur: ${name}`, cols: 80, rows: 24, attach: pane, background: true });
-  } catch (e) { captains.problem = e.message; drawCaptains(); }
+    const tab = await request({ type: 'layout.tab', session: host.session, label: `zur: ${name}`, cols: 80, rows: 24, attach: pane, background: true });
+    // Tells the tab which chat it shows, so zurPane finds it and the panel shows the Zur's chat at once.
+    if (c.session && tab?.terminal) await request({ type: 'layout.resume', block: tab.terminal, agent: c.agent.split(/[\\/]/).pop(), session: c.session }).catch(() => {});
+    return true;
+  } catch (e) { captains.problem = e.message; drawCaptains(); return false; }
 }
 const showPane = (id) => { const x = home(id); if (x) reveal(x, id); };
 
@@ -335,7 +339,7 @@ function drawZurChat() {
       start && el('p', 'soft small', 'It picks up its plan and crew where it left off.'))];
   });
   // A remote Zur that runs needs a tab here to show its chat.
-  if (c.pane && c.host && captains.attaching !== zurId(c)) { captains.attaching = zurId(c); startZur(c.name, c.host); }
+  if (c.pane && c.host && captains.attaching !== zurId(c)) { captains.attaching = zurId(c); startZur(c.name, c.host).then((ok) => { if (!ok) captains.attaching = null; }); }
 }
 
 /** This PC's places, read when a Zur's settings open and after each change. */

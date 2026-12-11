@@ -1,6 +1,6 @@
 // What the page may ask of the main process and the server: main.js checks every message against these.
 // The page's whole vocabulary with the server. A page tricked into sending anything else gets an error, not a channel.
-const kinds = new Set(['input', 'attach', 'claim', 'resize', 'release', 'layout.command', 'layout.tab', 'layout.split', 'hosts.list', 'hosts.add', 'hosts.remove',
+const kinds = new Set(['input', 'attach', 'claim', 'resize', 'release', 'layout.command', 'layout.tab', 'layout.split', 'layout.resume', 'hosts.list', 'hosts.add', 'hosts.remove',
   'server.status', 'server.listen', 'server.logout', 'events.snapshot', 'events.subscribe_all', 'events.resync', 'ui.chat.read', 'ui.orch',
   'ui.hermes.state', 'ui.hermes.send', 'ui.hermes.new', 'ui.hermes.close', 'ui.hermes.config', 'ui.hermes.control']);
 const paneId = /^[A-Za-z0-9][\w:.-]{0,63}$/;

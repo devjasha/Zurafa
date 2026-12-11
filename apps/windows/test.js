@@ -105,7 +105,7 @@ test('updates install only what the release key signed', () => {
 
 test('the page sends the server only what its own screens build', () => {
   const { kinds, orchRefusal } = require('./guard');
-  assert.ok(kinds.has('ui.orch') && !kinds.has('ui.paste_image'));
+  assert.ok(kinds.has('ui.orch') && kinds.has('layout.resume') && !kinds.has('ui.paste_image'));
   assert.equal(orchRefusal(['set', 't3', '--model', 'claude-opus-5-5[1m]', '--mode', 'acceptEdits']), false);
   assert.ok(orchRefusal(['set', 't3', '--dangerously-skip-permissions', 'x']));
   assert.ok(orchRefusal(['set', 't3', '--model', 'a b']));
