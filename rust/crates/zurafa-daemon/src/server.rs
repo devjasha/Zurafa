@@ -217,13 +217,17 @@ enum Request {
     /// A phone picks the Mac app's theme; "" is its default.
     #[serde(rename = "ui.theme")]
     UiTheme { id: u64, theme: String },
-    /// A pane's agent conversation as `zurafa-orch follow` lines, from index `from` (see chat.rs).
+    /// A pane's agent conversation as `zurafa-orch follow` lines: from index `from`, or its last `tail`
+    /// lines, or the `tail` lines `before` an index (see chat::Query). The reply's `first` is the
+    /// index of its first line; `next` the index to read on from.
     #[serde(rename = "ui.chat.read")]
     UiChatRead {
         id: u64,
         block: String,
         #[serde(default)]
         from: usize,
+        tail: Option<usize>,
+        before: Option<usize>,
         /// Block "hermes": which chat; none is the newest.
         #[serde(default)]
         chat: Option<String>,
@@ -606,7 +610,7 @@ async fn request(
             let known = terms.actions.answer(late, call, if ok { Ok(message) } else { Err(message) });
             return id.map(|id| if known { json!({"id":id,"type":"ok"}) } else { error(id, "unknown call") });
         }
-        Request::UiChatRead { id, ref block, from, chat } if block == crate::hermes::BLOCK => match tokio::task::spawn_blocking(move || crate::hermes::read(chat, from)).await {
+        Request::UiChatRead { id, ref block, from, chat, .. } if block == crate::hermes::BLOCK => match tokio::task::spawn_blocking(move || crate::hermes::read(chat, from)).await {
             Ok(Ok(mut v)) => {
                 v["id"] = json!(id);
                 v["type"] = json!("ui.chat");
@@ -652,7 +656,7 @@ async fn request(
             Ok(Err(e)) => error(id, e),
             Err(e) => error(id, e),
         },
-        Request::UiChatRead { id, block, from, .. } => {
+        Request::UiChatRead { id, block, from, tail, before, .. } => {
             // A remote pane's agent runs on its host: the chat comes from the daemon there.
             let snapshot = terms.dispatcher.snapshot();
             crate::chat::retain(|b| snapshot.sessions.values().any(|s| s.blocks.contains_key(b)));
@@ -665,11 +669,18 @@ async fn request(
             if remote.is_some() && pid.is_none() {
                 return Some(error(id, "The remote pane has not reported its agent yet"));
             }
-            match tokio::task::spawn_blocking(move || crate::chat::read(&block, from, pid.unwrap_or(0), remote)).await {
-                Ok(Ok((lines, next))) => json!({"id":id,"type":"ui.chat","lines":lines,"next":next}),
-                Ok(Err(e)) => error(id, e),
-                Err(e) => error(id, e),
-            }
+            // A new follow waits for its first lines, a remote one for older lines from its host: reply later instead of holding up this client's output.
+            let late = late.clone();
+            let query = crate::chat::Query { from, tail, before };
+            tokio::spawn(async move {
+                let reply = match tokio::task::spawn_blocking(move || crate::chat::read(&block, query, pid.unwrap_or(0), remote)).await {
+                    Ok(Ok((lines, first, next))) => json!({"id":id,"type":"ui.chat","lines":lines,"first":first,"next":next}),
+                    Ok(Err(e)) => error(id, e),
+                    Err(e) => error(id, e),
+                };
+                let _ = late.send(reply).await;
+            });
+            return None;
         }
         Request::UiOrch { id, args, session } => {
             let remote = match session {
