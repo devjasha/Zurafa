@@ -201,3 +201,13 @@ dialog input:not([type=checkbox]):not([type=range]), dialog select, dialog form 
 #dashboard .stat { padding: 10px 12px; border-radius: 10px; background: var(--i6); display: grid; } #dashboard .stat b { font: 600 22px var(--ui); } #dashboard .stat.warn b { color: orange; }
 #dashboard .dbody { display: grid; grid-template-columns: minmax(240px, 320px) 1fr; gap: 18px; align-items: start; }
 #dashboard .dzurs { display: grid; gap: 10px; min-width: 0; } #dashboard .zcard { width: auto; max-width: 420px; }
+#dashboard .dgraphs { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 18px; margin-top: 18px; align-items: start; }
+#dashboard .dgraphs > h3, #dashboard .dgraphs > p { grid-column: 1 / -1; }
+#dashboard .lane { display: grid; grid-template-columns: 140px 1fr; gap: 8px; align-items: center; height: 18px; }
+#dashboard .track { position: relative; height: 10px; border-radius: 3px; background: var(--i6); }
+#dashboard .track.ticks { height: 14px; background: none; } #dashboard .ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+#dashboard .ticks span:first-child { transform: none; } #dashboard .ticks span:last-child { transform: translateX(-100%); }
+#dashboard .seg { position: absolute; top: 0; bottom: 0; background: #91a6ad; } #dashboard .seg.working { background: var(--yellow); }
+#dashboard .seg.blocked, #dashboard .seg.error { background: var(--red); } #dashboard .seg.done { background: var(--green); } #dashboard .seg.exited { background: var(--i10); }
+#dashboard .bars { display: flex; align-items: flex-end; gap: 2px; height: 90px; border-bottom: 0.5px solid var(--i10); }
+#dashboard .bars i { flex: 1; min-height: 1px; border-radius: 2px 2px 0 0; background: var(--green); }

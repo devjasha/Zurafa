@@ -225,6 +225,33 @@
       turns: agents.reduce((n, a) => n + ((a.pane && turnOf(a.pane, a.host)) || 0), 0) };
   }
 
+  /** A Team dashboard's graphs from `captain history` lines, each given `host` (its host's id, '' here): a lane per
+   * agent over the 24 h to `now` in segments by state, Zurs first, and the turns finished in each of the last 24
+   * clock hours (a pane's `turn` going up; without one, a line that leaves working). `labelOf(line)`: a crew label. */
+  function zurHistory(lines, now, labelOf = () => '') {
+    const H = 3600000, start = now - 24 * H, first = new Date(now).setMinutes(0, 0, 0) - 23 * H;
+    const hours = Array.from({ length: 24 }, (_, i) => ({ t: first + i * H, n: 0 }));
+    const by = new Map();
+    for (const l of lines) if (l.pane) { const k = `${l.host || ''}|${l.pane}`; if (!by.has(k)) by.set(k, []); by.get(k).push(l); }
+    const lanes = [...by].map(([key, ls]) => {
+      ls.sort((a, b) => a.t - b.t);
+      const segs = [];
+      ls.forEach((l, i) => {
+        const p = ls[i - 1];
+        const done = !p ? 0 : typeof l.turn === 'number' && typeof p.turn === 'number' ? Math.max(0, l.turn - p.turn) : +(p.state === 'working' && l.state !== 'working');
+        const bin = Math.floor((l.t - first) / H);
+        if (bin >= 0 && bin < 24) hours[bin].n += done;
+        const from = Math.max(l.t, start), to = Math.min(ls[i + 1]?.t ?? now, now), s = segs[segs.length - 1];
+        if (l.state === 'closed' || to <= from) return;
+        if (s && s.state === l.state && s.to === from) s.to = to; else segs.push({ from, to, state: l.state });
+      });
+      const last = ls[ls.length - 1];
+      return { key, zur: last.zur, isZur: !!last.is_zur, label: (last.is_zur && last.zur) || labelOf(last) || last.title || last.pane, segs };
+    }).filter((l) => l.segs.length);
+    lanes.sort((a, b) => b.isZur - a.isZur || a.segs[0].from - b.segs[0].from);
+    return { start, now, lanes, hours };
+  }
+
   /** A Ghostty theme file's colors. Anything but #rrggbb is ignored, so a value can't carry CSS. */
   function theme(text) {
     const t = { palette: [] };
@@ -242,6 +269,6 @@
     return [...hidden.filter((c) => !alive(c.pane)), ...live.slice(cap)].map((c) => c.key);
   }
 
-  root.Model = { asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurId, zurNews, zurLead, zurTree, zurTeam, zurDashboard, typing, theme, shells, base, staleChats };
+  root.Model = { asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurId, zurNews, zurLead, zurTree, zurTeam, zurDashboard, zurHistory, typing, theme, shells, base, staleChats };
   if (typeof module !== 'undefined') module.exports = root.Model;
 })(globalThis);
