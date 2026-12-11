@@ -7,7 +7,7 @@ use std::{
     collections::HashMap,
     env,
     io::{BufRead, BufReader},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{Arc, Mutex, OnceLock, Weak},
 };
@@ -57,13 +57,29 @@ fn command(args: &[String]) -> Result<Command, String> {
     let orch = orch().ok_or("zurafa-orch is missing from this Zurafa install")?;
     let mut cmd = Command::new(orch);
     crate::no_window(&mut cmd).args(args).stdin(Stdio::null()).stderr(Stdio::null());
-    // It runs `zurafa`, which the app ships in Resources beside this daemon's MacOS folder.
     let home = env::var("HOME").unwrap_or_default();
-    let bundled = env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("../Resources")));
-    let beside = env::current_exe().ok().and_then(|e| e.parent().map(|d| d.display().to_string())).unwrap_or_default();
-    let path = [beside, bundled.map(|b| b.display().to_string()).unwrap_or_default(), format!("{home}/.local/bin"), "/opt/homebrew/bin".into(), "/usr/local/bin".into(), env::var("PATH").unwrap_or_default()];
+    let tools = env::current_exe().ok().and_then(|e| e.parent().map(tools_dir)).map(|d| d.display().to_string()).unwrap_or_default();
+    let path = [tools, format!("{home}/.local/bin"), "/opt/homebrew/bin".into(), "/usr/local/bin".into(), env::var("PATH").unwrap_or_default()];
     cmd.env("PATH", env::join_paths(path.iter().flat_map(env::split_paths)).map_err(|e| e.to_string())?);
     Ok(cmd)
+}
+
+/// The folder of the `zurafa` that zurafa-orch runs: the app's Resources beside this daemon's
+/// MacOS folder, else (a remote host, Windows, a dev build) the daemon's own folder. Never MacOS
+/// itself: on a case-insensitive disk `zurafa` there is the app binary `Zurafa`, which never exits.
+fn tools_dir(exe_dir: &Path) -> PathBuf {
+    let resources = exe_dir.join("../Resources");
+    if resources.is_dir() { resources } else { exe_dir.to_path_buf() }
+}
+
+#[test]
+fn orch_path_skips_the_app_binary_folder() {
+    let app = env::temp_dir().join(format!("zurafa-tools-dir-test-{}/Zurafa.app/Contents", std::process::id()));
+    std::fs::create_dir_all(app.join("MacOS")).unwrap();
+    assert_eq!(tools_dir(&app.join("MacOS")), app.join("MacOS"));
+    std::fs::create_dir_all(app.join("Resources")).unwrap();
+    assert_eq!(tools_dir(&app.join("MacOS")), app.join("MacOS/../Resources"));
+    std::fs::remove_dir_all(app.parent().unwrap().parent().unwrap()).unwrap();
 }
 
 /// Stops the follows of panes `open` no longer knows.
