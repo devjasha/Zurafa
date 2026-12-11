@@ -626,6 +626,60 @@ struct AgentMenus: View {
     }
 }
 
+/// A note another Zur or a crew agent sent, which Zurafa typed in as a user message: a quiet row with the
+/// sender's face (a dot for crew), two lines of it; a tap shows it all.
+private struct PhoneNoteRow: View {
+    let note: UserNote
+    @State private var open = false
+    @ObservedObject private var captains = PhoneCaptains.shared
+
+    var body: some View {
+        Button { withAnimation(.snappy) { open.toggle() } } label: {
+            HStack(alignment: .top, spacing: 8) {
+                Group {
+                    if let zur = captains.list.first(where: { $0.name == note.from }) {
+                        PhoneZurFace(photo: captains.photos[zur.id], name: zur.name, size: 20, pixel: zur.pixel)
+                    } else {
+                        Circle().fill(.secondary).frame(width: 6, height: 6)
+                    }
+                }
+                .frame(width: 20, height: 20)
+                Text("\(Text("from \(note.from)").fontWeight(.semibold).foregroundStyle(.primary)) · \(note.text)")
+                    .lineLimit(open ? nil : 2).multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .font(.subheadline).foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(open ? "Shows less" : "Shows the whole note")
+    }
+}
+
+/// The summary a compacted conversation starts with: a divider that opens on it.
+private struct PhoneSummaryLine: View {
+    let text: String
+    @State private var open = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button { withAnimation(.snappy) { open.toggle() } } label: {
+                HStack(spacing: 8) {
+                    Rectangle().fill(.separator).frame(height: 1)
+                    Text("Earlier conversation summarized").fixedSize()
+                    Image(systemName: open ? "chevron.down" : "chevron.right").font(.caption2.weight(.semibold))
+                    Rectangle().fill(.separator).frame(height: 1)
+                }
+                .font(.caption).foregroundStyle(.tertiary)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if open { PhoneMarkdown(text: text, ink: .secondary).textSelection(.enabled) }
+        }
+    }
+}
+
 /// One exchange: the user's bubble, the folded work, and the answer.
 struct PhoneTurn: View {
     let turn: ChatTurn
@@ -643,14 +697,26 @@ struct PhoneTurn: View {
     var body: some View {
         let shown = open ?? live
         VStack(alignment: .leading, spacing: 8) {
-            if let user = turn.user {
-                HStack {
-                    Spacer(minLength: 48)
-                    Text(user.text).textSelection(.enabled)
+            ForEach(Array(turn.notes.enumerated()), id: \.offset) { _, note in
+                switch note.kind {
+                case .note: PhoneNoteRow(note: note)
+                case .summary: PhoneSummaryLine(text: note.text)
+                case .user:
+                    HStack {
+                        Spacer(minLength: 48)
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(note.images, id: \.self) { _ in
+                                Label("Screenshot", systemImage: "photo").font(.caption).foregroundStyle(.secondary)
+                                    .padding(.horizontal, 8).padding(.vertical, 4)
+                                    .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                            }
+                            if !note.text.isEmpty { Text(note.text).textSelection(.enabled) }
+                        }
                         .padding(.horizontal, 12).padding(.vertical, 8)
                         .background(Color.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    }
+                    .transition(.asymmetric(insertion: .scale(scale: 0.9, anchor: .bottomTrailing).combined(with: .opacity), removal: .opacity))
                 }
-                .transition(.asymmetric(insertion: .scale(scale: 0.9, anchor: .bottomTrailing).combined(with: .opacity), removal: .opacity))
             }
             // With an avatar (Hermes) or a picture (a Zur) every answer shows it, work or not.
             if live || !turn.work.isEmpty || ((avatar != nil || photo != nil) && turn.answer != nil) {
@@ -695,13 +761,10 @@ struct PhoneTurn: View {
                 }
             }
             if let answer = turn.answer {
-                // The answer sits in a bubble on the left, as on the Mac; the work stays bare on its rail.
+                // The answer is plain text, full width: the phone has none to spare for a box.
                 PhoneMarkdown(text: answer.text).equatable()
                     .streamIn(answer.arrived, length: answer.text.count)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
                     .flyIn(answer.arrived)
                 HStack(spacing: 10) {
                     Button { UIPasteboard.general.string = answer.text } label: { Image(systemName: "doc.on.doc") }

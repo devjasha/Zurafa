@@ -234,6 +234,8 @@ const chatHost = (id) => {
     zurs: () => zursFor(id),
     joinZur: (name) => joinZur(id, name),
     zurFace: (name) => zurPerchFace(name, home(id)?.remote?.id || null),
+    // Notes from other Zurs show their faces, in a Zur's own chat too.
+    faces: () => captains.list.map((c) => c.name),
   };
 };
 

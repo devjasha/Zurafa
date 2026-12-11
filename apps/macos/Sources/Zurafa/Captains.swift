@@ -323,6 +323,8 @@ struct PaneChat: View {
             .environment(\.chatPhoto, zur.flatMap { zurs.photos[$0.id] })
             // "@NAME" puts the chat in a Zur's crew on its machine; a Zur's own chat leads, so it tags none.
             .environment(\.chatZurs, zur == nil ? zurs.list.filter { $0.host?.id == host }.map(Captains.chatZur) : [])
+            // Notes from other Zurs show their faces, in a Zur's own chat too.
+            .environment(\.chatFaces, zurs.list.map(Captains.chatZur))
     }
 }
 

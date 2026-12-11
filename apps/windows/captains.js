@@ -177,9 +177,10 @@ function zurFace(c, size, badge = true) {
   px.style.width = px.style.height = `${Math.max(9, Math.round(size * 0.42))}px`;
   return wrap;
 }
-/** The perch's face for a chat's composer: the Zur's pixel avatar, by name (`host`: its host id, null here). */
+/** A Zur's pixel avatar by name, for a chat's composer perch and its notes (`host`: its host id, null here);
+ *  a name not on that host takes the Zur of that name elsewhere. */
 function zurPerchFace(name, host) {
-  const c = captains.list.find((x) => x.name === name && (x.host?.id || null) === host);
+  const c = captains.list.find((x) => x.name === name && (x.host?.id || null) === host) || captains.list.find((x) => x.name === name);
   return pixelCanvas(c ? pixelOf(c) : zurPixel(name));
 }
 
