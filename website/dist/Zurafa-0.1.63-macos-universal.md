@@ -1,0 +1,7 @@
+- **Team dashboard as one table.** The whole team in a single table, with a strip of the last 24 hours for each agent. ⇧⌘S opens and closes it.
+- **A tidier Zur panel.** A row of your team's faces replaces the picker, the header fits on one line, and crew chips appear only when the Zur has crew.
+- **Easier-to-read chats.** Messages from other Zurs and their crew show as compact "from NAME" notes, pasted screenshots as small chips, and a compacted conversation as a divider, on the Mac, Windows and iPhone.
+- **Your team in one row on the iPhone.** A lead Zur's team shows as a row of avatars.
+- **Older messages when you ask.** Chats open on their newest lines and page back to older messages when you ask for them, instead of loading everything at once.
+- **The true latest lines.** A chat's first screen now waits until it has caught up, so on a busy machine it shows the newest lines, not older ones.
+- This release changes Zurafa's background service: choose **Restart Server to Finish Update** after updating.
