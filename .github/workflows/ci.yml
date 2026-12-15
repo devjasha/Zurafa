@@ -63,6 +63,45 @@ jobs:
         working-directory: apps/windows
         # The Linux app is the Windows one's Electron app.
         run: npm ci --ignore-scripts --no-audit --no-fund && node --test test.js
+  linux-smoke:
+    # Builds the x64 .deb, installs it, starts the app under Xvfb and asks its daemon for the panes.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          filter: blob:none
+          # The package's files take the brands and themes from the Mac app's Resources.
+          sparse-checkout: |
+            rust
+            apps/windows
+            apps/macos/Sources/Zurafa/Resources
+      - name: Programs
+        # The layout package-linux.sh makes, minus zurafa-orch (a private repo) and the Tailscale helper.
+        run: |
+          (cd rust && cargo build --release --locked -p zurafa-cli -p zurafa-daemon)
+          out=build/linux/x64
+          mkdir -p $out/bin $out/Resources/remote/x86_64-unknown-linux-musl
+          cp rust/target/release/{zurafa,zurafa-daemon} $out/bin/
+          cp rust/target/release/zurafa-daemon $out/Resources/remote/x86_64-unknown-linux-musl/
+      - name: Package
+        working-directory: apps/windows
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx electron-builder --linux deb --x64 --publish never -c.directories.output=../../build/linux/dist
+      - name: Install
+        run: sudo apt-get install -y xvfb ./build/linux/dist/Zurafa-*-linux-amd64.deb
+      - name: Smoke
+        run: |
+          sock=~/.zurafa/daemon.sock
+          xvfb-run -a /opt/Zurafa/zurafa-app > app.log 2>&1 &
+          for _ in $(seq 60); do [ -S $sock ] && break; sleep 1; done
+          [ -S $sock ] || { cat app.log; exit 1; }
+          # shortcut: ZURAFA_SOCKET until L1 makes ~/.zurafa/daemon.sock the CLI's default on Linux; drop it then.
+          ZURAFA_SOCKET=$sock zurafa list || { cat app.log; exit 1; }
+          pkill -f /opt/Zurafa/zurafa-app || true
+          pkill -f '^/opt/Zurafa/resources/zurafa/bin/zurafa-daemon' || true
   windows:
     runs-on: windows-2025
     timeout-minutes: 30
