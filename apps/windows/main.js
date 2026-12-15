@@ -165,7 +165,7 @@ app.whenReady().then(() => {
   window.loadFile(path.join(__dirname, 'index.html'));
   checkForUpdates();
 });
-/** Updates: the website lists the newest installer, which lives on the GitHub release. Installing ends
+/** Updates: the website lists the newest installer, which lives on the GitHub release. Installing on Windows ends
  * the server and its terminals, so it waits for a yes; "Later" asks again at the next check. */
 function checkForUpdates() {
   const url = feedURL(process.platform, process.arch);
@@ -180,7 +180,9 @@ function checkForUpdates() {
   autoUpdater.on('update-downloaded', async ({ version }) => {
     const r = await dialog.showMessageBox(window, {
       type: 'info', buttons: ['Install and Restart', 'Later'], defaultId: 0, cancelId: 1,
-      message: `Zurafa ${version} is ready to install.`, detail: 'Installing ends the Zurafa server and closes its terminals.',
+      message: `Zurafa ${version} is ready to install.`, detail: linux // a .deb upgrade or a new AppImage leaves the daemon running
+        ? 'Zurafa restarts; the server and its terminals keep running until you restart it.'
+        : 'Installing ends the Zurafa server and closes its terminals.',
     });
     if (r.response === 0) { quitting = true; autoUpdater.quitAndInstall(true, true); }
   });
