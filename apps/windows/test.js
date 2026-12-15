@@ -287,3 +287,42 @@ test('chat pages: older daemons, restarts and skipped lines start over', () => {
   assert.equal(M.pagesTake(p, { lines: ['q'], first: 9, next: 10 }), true); // lines 1..9 skipped
   assert.deepEqual([p.lines, p.first, M.pagesEarlier(p)], [['q'], 9, true]);
 });
+
+test('each OS and CPU reads its own update feed; the Mac reads none', () => {
+  const { feedURL } = require('./update');
+  assert.equal(feedURL('win32', 'x64'), 'https://zurafa-website.vercel.app/windows/x64/');
+  assert.equal(feedURL('win32', 'arm64'), 'https://zurafa-website.vercel.app/windows/arm64/');
+  assert.equal(feedURL('linux', 'x64'), 'https://zurafa-website.vercel.app/linux/x64/');
+  assert.equal(feedURL('linux', 'arm64'), 'https://zurafa-website.vercel.app/linux/arm64/');
+  assert.equal(feedURL('darwin', 'arm64'), null);
+});
+
+test('an AppImage copies its binaries out once per version, and falls back to the mount', () => {
+  const fs = require('fs'), os = require('os'), path = require('path');
+  const { copyOut } = require('./appimage');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'zurafa-appimage-'));
+  try {
+    const mount = path.join(root, 'mount'), home = path.join(root, 'home');
+    fs.mkdirSync(path.join(mount, 'bin'), { recursive: true });
+    fs.mkdirSync(path.join(mount, 'Resources', 'remote', 'x86_64-unknown-linux-musl'), { recursive: true });
+    fs.writeFileSync(path.join(mount, 'bin', 'zurafa-daemon'), 'one', { mode: 0o755 });
+    fs.writeFileSync(path.join(mount, 'Resources', 'remote', 'x86_64-unknown-linux-musl', 'zurafa-daemon'), 'r');
+    const to = path.join(home, '.zurafa', 'app', '1.2.3');
+    assert.equal(copyOut(mount, home, '1.2.3'), path.join(to, 'bin'));
+    assert.equal(fs.readFileSync(path.join(to, 'bin', 'zurafa-daemon'), 'utf8'), 'one');
+    assert.ok(fs.statSync(path.join(to, 'bin', 'zurafa-daemon')).mode & 0o100, 'stays executable');
+    // The daemon finds remote binaries at its own ../Resources/remote.
+    assert.ok(fs.existsSync(path.join(to, 'bin', '..', 'Resources', 'remote', 'x86_64-unknown-linux-musl', 'zurafa-daemon')));
+    assert.deepEqual(fs.readdirSync(path.dirname(to)), ['1.2.3'], 'no temp folder left');
+    // A second launch of the same version leaves the copy alone, even if the mount differs.
+    fs.writeFileSync(path.join(mount, 'bin', 'zurafa-daemon'), 'two');
+    assert.equal(copyOut(mount, home, '1.2.3'), path.join(to, 'bin'));
+    assert.equal(fs.readFileSync(path.join(to, 'bin', 'zurafa-daemon'), 'utf8'), 'one');
+    // Nothing to copy: run from the mount, and leave nothing behind.
+    fs.rmSync(path.join(mount, 'Resources'), { recursive: true });
+    assert.equal(copyOut(mount, home, '1.2.4'), path.join(mount, 'bin'));
+    assert.deepEqual(fs.readdirSync(path.dirname(to)), ['1.2.3']);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

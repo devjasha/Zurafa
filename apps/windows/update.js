@@ -21,4 +21,8 @@ function trusted(info, key = KEY) {
   }
 }
 
-module.exports = { trusted, signedText };
+/** The website's signed feed for this OS and CPU (scripts/package-windows.sh, package-linux.sh); none for the Mac, which has its own. */
+const FEEDS = { win32: 'windows', linux: 'linux' };
+const feedURL = (platform, arch) => (FEEDS[platform] ? `https://zurafa-website.vercel.app/${FEEDS[platform]}/${arch}/` : null);
+
+module.exports = { trusted, signedText, feedURL };

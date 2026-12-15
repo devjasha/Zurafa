@@ -3,6 +3,8 @@
   "productName": "Zurafa",
   "version": "0.1.49",
   "description": "Zurafa for Windows",
+  "desktopName": "zurafa-app.desktop",
+  "homepage": "https://zurafa-website.vercel.app",
   "author": "Zurafa",
   "private": true,
   "main": "main.js",
@@ -22,12 +24,6 @@
       "node_modules/@xterm/xterm/css/*",
       "node_modules/zurafa-chat/web/*"
     ],
-    "extraResources": [
-      {
-        "from": "../../build/windows/${arch}",
-        "to": "zurafa"
-      }
-    ],
     "electronLanguages": [
       "en-US"
     ],
@@ -40,7 +36,24 @@
         "nsis",
         "zip"
       ],
-      "artifactName": "Zurafa-${version}-windows-${arch}.${ext}"
+      "artifactName": "Zurafa-${version}-windows-${arch}.${ext}",
+      "extraResources": [{ "from": "../../build/windows/${arch}", "to": "zurafa" }]
+    },
+    "linux": {
+      "target": ["AppImage", "deb"],
+      "category": "Development",
+      "executableName": "zurafa-app",
+      "icon": "icon.png",
+      "maintainer": "Zurafa",
+      "synopsis": "Terminal workspace for coding agents",
+      "description": "Zurafa for Linux: run Claude Code, Codex and your shells side by side. Every pane shows whether its agent is working, done or blocked.",
+      "artifactName": "Zurafa-${version}-linux-${arch}.${ext}",
+      "extraResources": [{ "from": "../../build/linux/${arch}", "to": "zurafa" }],
+      "publish": { "provider": "generic", "url": "https://zurafa-website.vercel.app/linux/${arch}/" }
+    },
+    "deb": {
+      "afterInstall": "linux/after-install.tpl",
+      "afterRemove": "linux/after-remove.tpl"
     },
     "nsis": {
       "oneClick": false,
@@ -50,7 +63,7 @@
       "artifactName": "Zurafa-${version}-windows-${arch}-setup.${ext}",
       "include": "installer.nsh"
     },
-    "toolsets": { "nsis": "1.2.1" },
+    "toolsets": { "nsis": "1.2.1", "appimage": "1.0.3" },
     "publish": null
   },
   "dependencies": {

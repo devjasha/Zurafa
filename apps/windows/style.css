@@ -1,4 +1,4 @@
-:root { --ease: cubic-bezier(0.22, 1, 0.36, 1); --ui: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; --mono: "Cascadia Mono", Consolas, Menlo, monospace; --gap: 8px;
+:root { --ease: cubic-bezier(0.22, 1, 0.36, 1); --ui: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; --mono: "Cascadia Mono", Consolas, Menlo, "DejaVu Sans Mono", "Noto Sans Mono", "Ubuntu Mono", monospace; --gap: 8px;
   --i3: color-mix(in srgb, var(--ink) 3.5%, transparent); --i6: color-mix(in srgb, var(--ink) 6%, transparent); --i10: color-mix(in srgb, var(--ink) 10%, transparent); --i50: color-mix(in srgb, var(--ink) 50%, transparent);
   --rim: #ffffff40; --yellow: #f2bd5c; --red: #ed8599; --green: #80c78f; color-scheme: dark; }
 :root[data-scheme=light] { color-scheme: light; --rim: #ffffffbf; }
@@ -71,9 +71,9 @@ small { font-size: 11px; color: var(--soft); }
 #stage { flex: 1; min-width: 0; position: relative; margin: 0 calc(var(--gap) / 2) calc(var(--gap) / 2); }
 #body.vertical #stage { margin-top: calc(var(--gap) / 2); }
 #body.lone #stage { margin-top: 0; }
-/* Windows draws its minimize, maximize and close buttons over the top right: 40px high, three 46px buttons, whatever env(titlebar-area-*) reports. */
-:root[data-platform=win32] #bar { padding-right: max(calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 6px), 144px); }
-:root[data-platform=win32] #body.vertical #stage { margin-top: calc(40px - var(--gap) / 2); } :root[data-platform=win32] #body.vertical #hermes { margin-top: 40px; }
+/* On Windows and Linux, Electron draws minimize, maximize and close over the top right: 40px high, three 46px buttons, whatever env(titlebar-area-*) reports. */
+:root:is([data-platform=win32], [data-platform=linux]) #bar { padding-right: max(calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 6px), 144px); }
+:root:is([data-platform=win32], [data-platform=linux]) #body.vertical #stage { margin-top: calc(40px - var(--gap) / 2); } :root:is([data-platform=win32], [data-platform=linux]) #body.vertical #hermes { margin-top: 40px; }
 .pane { position: absolute; z-index: 1; }
 .card { position: absolute; inset: calc(var(--gap) / 2); border-radius: var(--radius); display: flex; flex-direction: column; overflow: hidden; background: color-mix(in srgb, var(--tint) 20%, transparent); box-shadow: 0 0 0 0.5px #00000080; }
 .card::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: inset 0 0 0 0.7px #ffffff1a; z-index: 9; }
@@ -164,7 +164,7 @@ dialog input:not([type=checkbox]):not([type=range]), dialog select, dialog form 
 }
 /* Captains panel, beside the panes like Hermes */
 #captains { width: 380px; flex: none; position: relative; display: flex; flex-direction: column; margin: calc(var(--gap) / 2) var(--gap) var(--gap) 0; border-radius: var(--radius); overflow: hidden; background: color-mix(in srgb, var(--tint) 30%, transparent); box-shadow: 0 0 0 0.5px #00000080; }
-#body.vertical #captains { margin-top: var(--gap); } :root[data-platform=win32] #body.vertical #captains { margin-top: 40px; }
+#body.vertical #captains { margin-top: var(--gap); } :root:is([data-platform=win32], [data-platform=linux]) #body.vertical #captains { margin-top: 40px; }
 #captains .head { color: var(--ink); height: 44px; gap: 4px; } #captains .head > .tool { flex: none; }
 #captains .rail { display: flex; align-items: center; gap: 8px; min-width: 0; overflow-x: auto; scrollbar-width: none; padding: 2px 4px; } #captains .rail .sep { height: 20px; background: var(--i10); }
 #captains .rface { display: flex; align-items: center; gap: 7px; flex: none; border-radius: 16px; cursor: pointer; } #captains .rface:hover .dface { filter: brightness(1.15); }

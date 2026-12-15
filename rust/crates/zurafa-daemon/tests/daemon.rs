@@ -203,7 +203,7 @@ fn event_name(v: &Value, name: &str) -> bool {
     v["type"] == "events.event" && v["event"]["name"] == name
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn real_pty_reports_foreground_process_and_snapshot() {
     let d = Daemon::start("process-icon");
@@ -584,7 +584,7 @@ fn bridge_starts_detached_daemon_and_attach_replays_raw_output() {
 }
 
 /// End to end without a network: a fake `ssh` runs the remote command locally under a fake HOME.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn remote_helper_uploads_daemon_survives_a_dropped_connection_and_returns_exit_code() {
     use std::os::unix::fs::PermissionsExt;
@@ -608,10 +608,16 @@ fn remote_helper_uploads_daemon_survives_a_dropped_connection_and_returns_exit_c
     let fake_ssh = home.join("ssh");
     fs::write(&fake_ssh, "#!/bin/sh\nwhile [ \"$1\" != -- ]; do shift; done; shift 2\nexec sh -c \"$*\"\n").unwrap();
     fs::set_permissions(&fake_ssh, fs::Permissions::from_mode(0o755)).unwrap();
+    // The "remote" host is this machine: on Linux the helper uploads the build for its musl triple, so offer this one.
+    let builds = home.join("builds");
+    fs::create_dir_all(builds.join(format!("{}-unknown-linux-musl", env::consts::ARCH))).unwrap();
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_zurafa-daemon"),
+        builds.join(format!("{}-unknown-linux-musl/zurafa-daemon", env::consts::ARCH))).unwrap();
 
     let mut helper = Command::new(env!("CARGO_BIN_EXE_zurafa-daemon"))
         .args(["remote", "--", "fakehost"])
         .env("ZURAFA_SSH", &fake_ssh)
+        .env("ZURAFA_REMOTE_BINARIES", &builds)
         .env("HOME", &home)
         .env_remove("ZURAFA_SOCKET")
         .stdin(std::process::Stdio::piped())
