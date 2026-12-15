@@ -3,6 +3,7 @@
   "productName": "Zurafa",
   "version": "0.1.49",
   "description": "Zurafa for Windows",
+  "desktopName": "zurafa-app.desktop",
   "author": "Zurafa",
   "private": true,
   "main": "main.js",
@@ -41,6 +42,10 @@
         "zip"
       ],
       "artifactName": "Zurafa-${version}-windows-${arch}.${ext}"
+    },
+    "linux": {
+      "executableName": "zurafa-app",
+      "description": "Zurafa for Linux"
     },
     "nsis": {
       "oneClick": false,

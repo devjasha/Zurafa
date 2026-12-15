@@ -34,7 +34,7 @@ class Pane {
     this.box.append(this.card); this.card.append(this.head, this.inner);
     this.host = this.inner.appendChild(el('div', 'term'));
     this.corner = el('div', 'corner'); this.corner.hidden = true; this.card.append(this.corner);
-    this.term = new Terminal({ theme: Look.terminal, allowTransparency: true, minimumContrastRatio: 1, cursorBlink: true, fontFamily: '"Cascadia Mono", Consolas, Menlo, monospace', fontSize: Look.fontSize, scrollback: 10000, allowProposedApi: false,
+    this.term = new Terminal({ theme: Look.terminal, allowTransparency: true, minimumContrastRatio: 1, cursorBlink: true, fontFamily: '"Cascadia Mono", Consolas, Menlo, "DejaVu Sans Mono", "Noto Sans Mono", "Ubuntu Mono", monospace', fontSize: Look.fontSize, scrollback: 10000, allowProposedApi: false,
       linkHandler: { activate: (_e, url) => zurafa.open(url) }, windowsPty: link.platform === 'win32' ? { backend: 'conpty', buildNumber: 21376 } : undefined });
     this.fit = new FitAddon.FitAddon();
     this.term.loadAddon(this.fit);
@@ -845,7 +845,7 @@ async function settings(pane = settings.pane || 'General') {
     nav.append(b);
   }
   page.append(add(el('h2'), el('span', '', pane), tool('x', 'Close settings', () => d.close(), 13)));
-  if (pane === 'General') page.append(box(row(`Zurafa ${Look.version} for Windows (preview)`, btn('Releases', () => zurafa.open('https://github.com/devjasha/Zurafa/releases')))), el('h3', '', 'Terminals'), box(row('Terminals keep running when the window closes.')));
+  if (pane === 'General') page.append(box(row(`Zurafa ${Look.version} for ${link.platform === 'linux' ? 'Linux' : 'Windows'} (preview)`, btn('Releases', () => zurafa.open('https://github.com/devjasha/Zurafa/releases')))), el('h3', '', 'Terminals'), box(row('Terminals keep running when the window closes.')));
   else if (pane === 'Server') {
     const st = await request({ type: 'server.status' }), t = st.tailscale, name = el('input');
     name.value = Look.get('hostname', 'windows-zurafa'); name.setAttribute('aria-label', 'Device name');
@@ -885,7 +885,7 @@ zurafa.onLink(async (l) => {
   for (const w of waiting.values()) w.no(new Error('Lost the Zurafa server.'));
   waiting.clear();
   await looked;
-  notice = l.up && l.stale ? 'Zurafa was updated while its server kept running. Restart Windows or end zurafa-daemon to use the new one; that closes its terminals.' : '';
+  notice = !(l.up && l.stale) ? '' : `Zurafa was updated while its server kept running. ${link.platform === 'linux' ? 'Quit Zurafa and end zurafa-daemon (pkill -f "zurafa-daemon --socket")' : 'Restart Windows or end zurafa-daemon'} to use the new one; that closes its terminals.`;
   draw();
   if (!l.up) return;
   const before = snap?.instance;

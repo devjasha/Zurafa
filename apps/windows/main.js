@@ -5,12 +5,15 @@ const path = require('path');
 const os = require('os');
 const { encode, decoder } = require('./frames');
 const { piModels } = require('./model');
-const { trusted } = require('./update');
+const { trusted, feedURL } = require('./update');
+const { copyOut } = require('./appimage');
 const { kinds, paneId, captainName, orchRefusal } = require('./guard');
 
-const win32 = process.platform === 'win32';
-// Where the daemon, CLI, orch and Tailscale helper are. ZURAFA_BIN runs a local build.
-const bin = path.join(process.env.ZURAFA_BIN || path.join(process.resourcesPath, 'zurafa', 'bin'));
+const win32 = process.platform === 'win32', linux = process.platform === 'linux';
+// Where the daemon, CLI, orch and Tailscale helper are. ZURAFA_BIN runs a local build; an AppImage runs a copy (appimage.js).
+const bin = process.env.ZURAFA_BIN ? path.join(process.env.ZURAFA_BIN)
+  : linux && process.env.APPIMAGE ? copyOut(path.join(process.resourcesPath, 'zurafa'), os.homedir(), app.getVersion())
+  : path.join(process.resourcesPath, 'zurafa', 'bin');
 const program = (name) => path.join(bin, win32 ? `${name}.exe` : name);
 const socket = process.env.ZURAFA_SOCKET || path.join(os.homedir(), '.zurafa', 'daemon.sock');
 let window, bridge, quitting = false;
@@ -102,12 +105,12 @@ const readAll = (dir, ext) => Object.fromEntries(fs.readdirSync(path.join(resour
 ipcMain.handle('look', (e) => (own(e) ? { brands: readAll('brands', '.svg'), themes: readAll('themes', ''), home: os.homedir(), version: app.getVersion() } : null));
 
 const color = (c) => (/^#[0-9a-f]{6}$/i.test(c) ? c : '#141c24');
-/** Colors the window and Windows' own buttons, which are drawn over the top bar. */
+/** Colors the window and the minimize, maximize and close buttons Electron draws over the top bar on Windows and Linux. */
 ipcMain.on('chrome', (e, { background, ink, mode }) => {
   if (!own(e)) return;
   nativeTheme.themeSource = ['light', 'dark'].includes(mode) ? mode : 'system';
   window.setBackgroundColor(color(background));
-  if (win32) window.setTitleBarOverlay({ color: color(background), symbolColor: color(ink), height: 40 });
+  if (win32 || linux) window.setTitleBarOverlay({ color: color(background), symbolColor: color(ink), height: 40 });
 });
 
 // Folders come from what runs in a terminal. Reading a network path would sign in to whatever server it names.
@@ -153,7 +156,7 @@ app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
   window = new BrowserWindow({
     width: 1200, height: 780, minWidth: 760, minHeight: 480, backgroundColor: '#141c24', title: 'Zurafa',
-    titleBarStyle: 'hidden', titleBarOverlay: win32 ? { color: '#141c24', symbolColor: '#e6edf2', height: 40 } : true,
+    titleBarStyle: 'hidden', titleBarOverlay: win32 || linux ? { color: '#141c24', symbolColor: '#e6edf2', height: 40 } : true,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   window.webContents.setWindowOpenHandler(({ url }) => { openLink(url); return { action: 'deny' }; });
@@ -165,9 +168,10 @@ app.whenReady().then(() => {
 /** Updates: the website lists the newest installer, which lives on the GitHub release. Installing ends
  * the server and its terminals, so it waits for a yes; "Later" asks again at the next check. */
 function checkForUpdates() {
-  if (!app.isPackaged || !win32) return;
+  const url = feedURL(process.platform, process.arch);
+  if (!app.isPackaged || !url) return;
   const { autoUpdater } = require('electron-updater');
-  autoUpdater.setFeedURL({ provider: 'generic', url: `https://zurafa-website.vercel.app/windows/${process.arch}/` });
+  autoUpdater.setFeedURL({ provider: 'generic', url });
   autoUpdater.autoInstallOnAppQuit = false;
   // Downloads only an update the release key signed (update.js); a feed edited by anyone else is ignored.
   autoUpdater.autoDownload = false;
