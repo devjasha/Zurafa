@@ -187,6 +187,9 @@ codesign -dv --verbose=4 "$app" 2>&1 | grep -E 'Authority=|TeamIdentifier=|Runti
 spctl --assess --type execute --verbose "$app" || true
 spctl -a -vv -t open --context context:primary-signature "$dmg" || true
 
+# The download page and the install guide show this release.
+python3 "$root/scripts/write-downloads.py" macos "$version" - "$dmg" "$zip"
+
 cat <<DONE
 
 Release files:
@@ -201,4 +204,5 @@ Release files:
   $root/website/dist/releases/$(basename "$zip")
   $root/website/dist/releases/$(basename "$dmg")
   $root/website/dist/releases/*.delta if present
+  $root/website/downloads/macos.json
 DONE

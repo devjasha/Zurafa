@@ -77,3 +77,5 @@ YML
   signature="$(printf '%s\n%s\n%s' "$version" "$url" "$sha512" | node -e 'const c=require("crypto"),fs=require("fs");process.stdout.write(c.sign(null,fs.readFileSync(0),fs.readFileSync(process.argv[1])).toString("base64"))' "$key")"
   echo "signature: $signature" >> "website/dist/windows/$arch/latest.yml"
 done
+# The download page and the Windows guide show this release.
+python3 scripts/write-downloads.py windows "$version" "$tag" build/Zurafa-"$version"-windows-{x64,arm64}{-setup.exe,.zip}

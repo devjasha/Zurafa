@@ -101,3 +101,5 @@ YML
   signature="$(IFS=$'\n'; printf '%s' "${signed[*]}" | node -e 'const c=require("crypto"),fs=require("fs");process.stdout.write(c.sign(null,fs.readFileSync(0),fs.readFileSync(process.argv[1])).toString("base64"))' "$key")"
   echo "signature: $signature" >> "$feed"
 done
+# The download page and the Linux guide show this release.
+python3 scripts/write-downloads.py linux "$version" "$tag" build/Zurafa-"$version"-linux-{x64,arm64}.{deb,AppImage}
