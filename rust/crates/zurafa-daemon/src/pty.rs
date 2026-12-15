@@ -724,7 +724,7 @@ mod shell_tests {
         );
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     #[test]
     fn reads_real_foreground_process_metadata() {
         let process = foreground_process(std::process::id() as libc::pid_t).unwrap();

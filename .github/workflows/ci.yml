@@ -45,6 +45,24 @@ jobs:
           git ls-files -z website/dist/releases | xargs -0 touch
           python3 website/build.py
           python3 website/check.py
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          filter: blob:none
+          sparse-checkout: |
+            rust
+            apps/windows
+      - name: Rust
+        working-directory: rust
+        run: cargo test --locked
+      - name: App
+        working-directory: apps/windows
+        # The Linux app is the Windows one's Electron app.
+        run: npm ci --ignore-scripts --no-audit --no-fund && node --test test.js
   windows:
     runs-on: windows-2025
     timeout-minutes: 30
