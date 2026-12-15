@@ -42,10 +42,17 @@ if LC_ALL=C grep -rlaF -e "$(id -un)" "$root/build/linux"; then
 fi
 cd "$root/apps/windows"
 npm ci --no-audit --no-fund
-# AppImage first: the deb target then writes resources/package-type (deb) into the shared unpacked folder, which
-# makes electron-updater install .debs; an AppImage must not carry it. --publish never: nothing uploads.
-npx electron-builder --linux AppImage deb --x64 --arm64 --publish never -c.extraMetadata.version="$version" \
-  -c.directories.output=../../build/linux/dist
+# The deb target writes resources/package-type (deb) into the shared unpacked folder, which makes electron-updater
+# install .debs, and electron-builder builds targets in parallel: so the AppImages get a run of their own, first.
+# --publish never: nothing uploads.
+for target in AppImage deb; do
+  npx electron-builder --linux "$target" --x64 --arm64 --publish never -c.extraMetadata.version="$version" \
+    -c.directories.output=../../build/linux/dist
+  if [ "$target" = AppImage ] && ls "$root"/build/linux/dist/linux-*unpacked/resources/package-type 2>/dev/null; then
+    echo "the AppImage folders above carry package-type, which would make them install .debs" >&2
+    exit 1
+  fi
+done
 cd "$root"
 # The packed app too: the check above saw only the programs.
 if LC_ALL=C grep -rlaF -e "$(id -un)" build/linux/dist/linux-*unpacked; then
@@ -62,7 +69,10 @@ for arch in x64 arm64; do
   done
   # No Windows programs in a Linux package (a top-level extraResources would add build/windows when it exists).
   deb="build/Zurafa-$version-linux-$arch.deb"
-  contents="$(ar p "$deb" "$(ar t "$deb" | grep '^data\.tar')" | tar -tf -)" # fails the script if the .deb is missing
+  data="$(ar t "$deb" | grep '^data\.tar')" # fails the script if the .deb is missing
+  contents="$(ar p "$deb" "$data" | tar -tf -)"
+  package_type="$(ar p "$deb" "$data" | tar -xOf - ./opt/Zurafa/resources/package-type)"
+  [ "$package_type" = deb ] || { echo "$deb has package-type '$package_type', not deb" >&2; exit 1; }
   if { echo "$contents"; find build/linux/dist/linux-*unpacked; } | grep -E '\.exe$'; then
     echo "the Linux packages above contain Windows programs" >&2
     exit 1
