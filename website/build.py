@@ -17,7 +17,7 @@ TOKEN = re.compile(r"\{\{([a-z]+(?:\.[a-z0-9]+)+)\}\}")
 BLOCK = re.compile(r"<!--if ([a-z]+)-->(.*?)(?:<!--else-->(.*?))?<!--end-->", re.S)
 # An entry's third field names the platform whose downloads/<platform>.json it needs: without one, it is left out.
 GROUPS = [
-    ("Start here", [("overview", "Overview"), ("install", "Install on macOS"), ("windows", "Windows preview"), ("quickstart", "Quick start"), ("agents", "Connect your agents"), ("personal-agent", "Your personal agent")]),
+    ("Start here", [("overview", "Overview"), ("install", "Install on macOS"), ("windows", "Windows preview"), ("linux", "Linux preview", "linux"), ("quickstart", "Quick start"), ("agents", "Connect your agents"), ("personal-agent", "Your personal agent")]),
     ("Workspace", [("sessions", "Sessions, tabs & panes"), ("chat", "Agent chats"), ("iphone", "iPhone app"), ("shortcuts", "Commands & shortcuts"), ("previews", "Files & images"), ("ssh", "Remote SSH"), ("remote-access", "Direct over Tailscale")]),
     ("Personalization", [("appearance", "Appearance, config & Ghostty"), ("backgrounds", "Dithered backgrounds")]),
     ("Reference", [("status", "Program status"), ("architecture", "Architecture & events"), ("ipc-reference", "IPC protocol"), ("cli", "CLI"), ("build", "Build from source"), ("troubleshooting", "Troubleshooting & limits"), ("changelog", "Changelog")]),

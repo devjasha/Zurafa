@@ -39,9 +39,9 @@ Download the latest macOS DMG from [GitHub Releases](https://github.com/devjasha
 
 Release builds are signed with Developer ID and can be notarized with Apple before publishing. The app includes Sparkle auto-updates and checks `https://zurafa-website.vercel.app/appcast.xml`.
 
-## Windows preview
+## Windows and Linux previews
 
-A test build for Windows (x64 and ARM64) is on the [release page](https://github.com/devjasha/Zurafa/releases/tag/v0.1.63-windows-preview.16). It is not code signed, updates itself from preview 2 on, and lacks some Mac features; see the [Windows guide](https://zurafa-website.vercel.app/docs/windows/). `scripts/package-windows.sh` builds it from a Mac.
+Test builds for Windows and Linux are on the [download page](https://zurafa-website.vercel.app/download/), with their sizes and checksums. They are not code signed, update themselves, and lack some Mac features. `scripts/package-windows.sh` and `scripts/package-linux.sh` build them from a Mac.
 
 ## Build and run
 
