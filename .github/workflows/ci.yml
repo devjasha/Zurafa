@@ -100,8 +100,7 @@ jobs:
           xvfb-run -a /opt/Zurafa/zurafa-app > app.log 2>&1 &
           for _ in $(seq 60); do [ -S $sock ] && break; sleep 1; done
           [ -S $sock ] || { cat app.log; exit 1; }
-          # shortcut: ZURAFA_SOCKET until L1 makes ~/.zurafa/daemon.sock the CLI's default on Linux; drop it then.
-          ZURAFA_SOCKET=$sock zurafa list || { cat app.log; exit 1; }
+          zurafa list || { cat app.log; exit 1; }
           pkill -f /opt/Zurafa/zurafa-app || true
           pkill -f '^/opt/Zurafa/resources/zurafa/bin/zurafa-daemon' || true
   windows:
