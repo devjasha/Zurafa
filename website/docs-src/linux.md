@@ -77,6 +77,6 @@ Terminals start your login shell.
 
 Zurafa checks for updates when it starts and every six hours, and downloads them in the background. When one is ready it asks first. Choose **Later** to keep working; it asks again at the next check. Installing an update leaves the running Zurafa server in place, and Zurafa tells you when that server is out of date. To restart it, quit Zurafa and run `pkill -f "zurafa-daemon --socket"`; that closes its terminals.
 
-To remove the .deb, run `sudo apt remove zurafa`. That also ends the server and its terminals. To remove the AppImage, delete the file and the `~/.zurafa/app` folder.
+To remove the .deb, run `sudo apt remove zurafa`. That also ends the server and its terminals. To remove the AppImage, quit Zurafa and run `pkill -f "zurafa-daemon --socket"` (that closes its terminals), then delete the AppImage file and the `~/.zurafa/app` folder.
 
 Found a problem? [Report it on GitHub](https://github.com/devjasha/Zurafa/issues).
