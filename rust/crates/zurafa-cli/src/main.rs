@@ -21,9 +21,13 @@ fn socket_path(explicit: Option<String>) -> PathBuf {
         .map(PathBuf::from)
         .unwrap_or_else(|| {
             let home = env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
-            home.join(if cfg!(windows) { ".zurafa/daemon.sock" } else { "Library/Application Support/Zurafa/daemon.sock" })
+            home.join(DEFAULT_SOCKET)
         })
 }
+
+/// The daemon's rule (zurafa-daemon `socket_path`): the Mac path on macOS, `~/.zurafa` everywhere else.
+const DEFAULT_SOCKET: &str =
+    if cfg!(target_os = "macos") { "Library/Application Support/Zurafa/daemon.sock" } else { ".zurafa/daemon.sock" };
 
 const STALE: &str = "Zurafa's server is older than this zurafa command: Zurafa was updated while the server kept running. \
 Restart it from the menu bar (Zurafa Server → Restart Server…) or with `pkill -f \"zurafa-daemon --socket\"`; this closes its terminals.";
@@ -2254,6 +2258,14 @@ fn print_help() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn default_socket_matches_the_daemon() {
+        #[cfg(target_os = "macos")]
+        assert_eq!(super::DEFAULT_SOCKET, "Library/Application Support/Zurafa/daemon.sock");
+        #[cfg(not(target_os = "macos"))]
+        assert_eq!(super::DEFAULT_SOCKET, ".zurafa/daemon.sock");
+    }
+
     use super::*;
 
     #[test]

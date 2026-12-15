@@ -17,10 +17,7 @@ impl HostRegistry {
     pub fn load() -> Self {
         let path = std::env::var_os("ZURAFA_HOSTS_FILE")
             .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
-                    .join("Library/Application Support/Zurafa/hosts.json")
-            });
+            .unwrap_or_else(|| crate::data_dir().join("hosts.json"));
         let hosts = match fs::read(&path) {
             Ok(bytes) => match serde_json::from_slice(&bytes) {
                 Ok(hosts) => hosts,

@@ -33,7 +33,7 @@ static RUNNING: tokio::sync::Mutex<Option<Running>> = tokio::sync::Mutex::const_
 static STATUS: Mutex<Value> = Mutex::new(Value::Null);
 
 fn dir() -> PathBuf {
-    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join("Library/Application Support/Zurafa/tailscale")
+    crate::data_dir().join("tailscale")
 }
 
 /// Starts, restarts (when the hostname or access limit changed) or stops the device.

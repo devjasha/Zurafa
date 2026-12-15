@@ -97,6 +97,13 @@ fn socket_path() -> PathBuf {
         })
 }
 
+/// Where hosts.json, push-devices.json and the tailscale folder live: `~/.zurafa` on Linux.
+/// Windows keeps the Mac path under %USERPROFILE%, where its files already are.
+fn data_dir() -> PathBuf {
+    let home = PathBuf::from(env::var_os("HOME").unwrap_or_default());
+    home.join(if cfg!(target_os = "linux") { ".zurafa" } else { "Library/Application Support/Zurafa" })
+}
+
 /// `zurafa-daemon bridge`: what `ssh host -- zurafa-daemon bridge` runs. Pipes stdin/stdout to
 /// this machine's daemon socket, first starting a detached daemon that outlives the SSH login.
 async fn bridge(path: PathBuf) -> io::Result<()> {
@@ -260,4 +267,16 @@ async fn main() -> io::Result<()> {
         }
     }
     fs::remove_file(&path)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn data_dir_is_dot_zurafa_on_linux() {
+        let dir = super::data_dir();
+        #[cfg(target_os = "linux")]
+        assert!(dir.ends_with(".zurafa"), "{dir:?}");
+        #[cfg(not(target_os = "linux"))]
+        assert!(dir.ends_with("Library/Application Support/Zurafa"), "{dir:?}");
+    }
 }

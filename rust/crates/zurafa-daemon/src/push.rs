@@ -33,9 +33,7 @@ pub struct Devices {
 
 impl Devices {
     pub fn load() -> Self {
-        let path = PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
-            .join("Library/Application Support/Zurafa/push-devices.json");
-        Self::at(path)
+        Self::at(crate::data_dir().join("push-devices.json"))
     }
 
     fn at(path: PathBuf) -> Self {
