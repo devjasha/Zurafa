@@ -37,7 +37,7 @@ def download_tokens():
         files = release.get('files', [])
         single = len({file['arch'] for file in files}) == 1
         for file in files:
-            values = {'url': file['url'], 'sha256': file['sha256'], 'size': f"{file['size'] / 1e6:.1f} MB", 'sizebytes': str(file['size'])}
+            values = {'url': file['url'], 'sha256': file['sha256'], 'size': f"{file['size'] / 1e6:.1f}\u00a0MB", 'sizebytes': str(file['size'])}
             for prefix in [f"{platform}.{file['arch']}.{file['kind']}"] + ([f"{platform}.{file['kind']}"] if single else []):
                 tokens.update({f'{prefix}.{key}': value for key, value in values.items()})
     return tokens
@@ -151,10 +151,12 @@ def markdown(source):
 def main():
     DIST.mkdir(exist_ok=True)
     (DIST / 'assets').mkdir(exist_ok=True)
-    for name in ('style.css', 'home.css', 'docs.css', 'site.js', 'home.js', 'zurafa-local-vm.png', 'zurafa-icon.png', 'zurafa-mascot.png', 'zurafa-star.png', 'zurafa-workspace.png', 'zurafa-interactive-preview.png', 'zurafa-kitchen.jpg'):
+    for name in ('style.css', 'home.css', 'docs.css', 'download.css', 'site.js', 'home.js', 'zurafa-local-vm.png', 'zurafa-icon.png', 'zurafa-mascot.png', 'zurafa-star.png', 'zurafa-workspace.png', 'zurafa-interactive-preview.png', 'zurafa-kitchen.jpg'):
         shutil.copy2(ROOT / 'assets' / name, DIST / 'assets' / name)
     (DIST / 'index.html').write_text(render((ROOT / 'home.html').read_text()), encoding='utf-8')
     (DIST / '404.html').write_text((ROOT / '404.html').read_text(), encoding='utf-8')
+    (DIST / 'download').mkdir(exist_ok=True)
+    (DIST / 'download' / 'index.html').write_text(render((ROOT / 'download.html').read_text()), encoding='utf-8')
     template = render((ROOT / 'docs-template.html').read_text())
     nav = []
     for group, items in GROUPS:
@@ -188,7 +190,7 @@ def main():
         (target / 'index.html').write_text(page, encoding='utf-8')
         search.append({'title': title, 'group': group, 'url': path, 'text': re.sub(r'[`*#|>]', '', source)[:8000]})
     (DIST / 'assets' / 'search.json').write_text(json.dumps(search, ensure_ascii=False), encoding='utf-8')
-    paths = ['/'] + ['/docs/' if slug == 'overview' else f'/docs/{slug}/' for slug, _, _ in PAGES]
+    paths = ['/', '/download/'] + ['/docs/' if slug == 'overview' else f'/docs/{slug}/' for slug, _, _ in PAGES]
     (DIST / 'sitemap.xml').write_text('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + ''.join(f'<url><loc>{ORIGIN}{path}</loc></url>' for path in paths) + '</urlset>', encoding='utf-8')
     (DIST / 'robots.txt').write_text('User-agent: *\nAllow: /\nSitemap: ' + ORIGIN + '/sitemap.xml\n', encoding='utf-8')
     print(f'Built homepage and {len(PAGES)} documentation pages')

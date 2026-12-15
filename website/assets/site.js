@@ -16,6 +16,38 @@
     });
   }
 
+  // The download page: highlight the visitor's platform and offer its file in the box at the top. Every card stays
+  // visible, so a wrong guess costs nothing; without JS the box offers the Mac app.
+  const cards = document.querySelector('.download-cards');
+  if (cards) {
+    const platform = navigator.userAgentData?.platform || navigator.platform || '';
+    const os = /iPhone/.test(navigator.userAgent + platform) ? 'iphone' : /^win/i.test(platform) ? 'windows' : /mac/i.test(platform) ? 'macos'
+      : /linux/i.test(platform) && !/android/i.test(navigator.userAgent) ? 'linux' : '';
+    const hints = navigator.userAgentData?.getHighEntropyValues?.(['architecture']).catch(() => ({})) || Promise.resolve({});
+    hints.then(({ architecture }) => {
+      const card = os && document.getElementById(os);
+      if (!card) return;
+      card.classList.add('mine');
+      const arch = architecture === 'arm' || /arm|aarch/i.test(platform) ? 'arm64' : 'x64'; // Safari and Firefox don't tell: x64
+      const pick = card.querySelector(`[data-rec="${arch}"]`) || card.querySelector('[data-rec]') || card;
+      const link = document.getElementById('rec-link');
+      document.getElementById('rec-title').textContent = pick.dataset.title;
+      document.getElementById('rec-detail').textContent = pick.dataset.detail;
+      link.textContent = pick.dataset.button;
+      link.href = pick.getAttribute('href') || `#${os}`;
+      link.toggleAttribute('download', link.getAttribute('href').startsWith('/'));
+    });
+    if (navigator.clipboard) cards.querySelectorAll('.sum code').forEach(code => {
+      const copy = document.createElement('button');
+      copy.type = 'button'; copy.className = 'copy'; copy.textContent = 'Copy';
+      copy.setAttribute('aria-label', 'Copy the SHA-256');
+      copy.addEventListener('click', () => navigator.clipboard.writeText(code.textContent).then(() => {
+        copy.textContent = 'Copied'; setTimeout(() => { copy.textContent = 'Copy'; }, 1200);
+      }));
+      code.after(copy);
+    });
+  }
+
   const search = document.getElementById('docs-search');
   const results = document.getElementById('search-results');
   if (!search || !results) return;

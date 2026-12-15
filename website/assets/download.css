@@ -1,0 +1,33 @@
+/* /download/: a recommended download, then one card per platform. Colours and buttons come from style.css. */
+.dl-hero{padding:72px 0 28px;max-width:760px}
+.dl-hero h1{font-size:clamp(44px,5vw,68px);line-height:1;letter-spacing:-.065em;margin:18px 0 16px;font-weight:800}
+.dl-hero .lead{color:var(--muted);font-size:18px;margin:0}
+.rec{margin:34px 0 10px;display:flex;flex-wrap:wrap;align-items:center;gap:18px;padding:22px 24px;border:1px solid var(--line-strong);border-radius:22px;background:var(--panel);box-shadow:var(--shadow)}
+.rec .what{flex:1;min-width:240px}.rec .what b{font-size:20px;letter-spacing:-.03em;display:block}.rec .what span{color:var(--muted);font-size:14px}
+#rec-link::after{content:"↓"/""}
+.download-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;padding:26px 0 40px}
+.dl-card{border:1px solid var(--line);border-radius:22px;background:var(--panel);padding:24px;display:flex;flex-direction:column;gap:14px;scroll-margin-top:100px}
+.dl-card.mine{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.dl-card.mine h2::after{content:" · your computer";font-size:11px;font-weight:750;letter-spacing:0;color:var(--accent);vertical-align:middle;white-space:nowrap}
+.dl-card.soon{background:transparent;border-style:dashed}
+.ch{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}.ch svg{width:30px;height:30px;fill:currentColor;flex:none}
+.ch h2{font-size:26px;letter-spacing:-.05em;margin:0;line-height:1}
+.pill{margin-left:auto;font-size:11px;font-weight:750;letter-spacing:.04em;padding:5px 10px;border-radius:999px;border:1px solid var(--line-strong);color:var(--muted);white-space:nowrap}
+.pill.ok{color:var(--green);border-color:color-mix(in srgb,var(--green) 45%,transparent)}
+.pill.pre{color:var(--amber);border-color:color-mix(in srgb,var(--amber) 45%,transparent)}
+.dl-card .meta{display:flex;flex-wrap:wrap;gap:6px 16px;color:var(--muted);font-size:13px}.dl-card .meta a{color:var(--accent)}
+.req{font-size:13px;color:var(--muted);margin:0}.req b{color:var(--ink);font-weight:650}
+.files{border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.file{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 14px;align-items:center;padding:12px 14px;border-top:1px solid var(--line)}.file:first-child{border-top:0}
+.file .t b{font-size:14px}.file .t small{display:block;color:var(--faint);font-size:12px}
+.dlb{display:inline-flex;align-items:center;gap:8px;padding:8px 14px;border-radius:11px;background:var(--button);color:var(--button-ink);font-size:13px;font-weight:750;grid-row:span 2}
+.sum{grid-column:1;display:flex;white-space:nowrap;align-items:center;gap:6px;font:11px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--faint);min-width:0}
+.sum code{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;user-select:all}
+.copy{border:1px solid var(--line);background:none;color:var(--muted);border-radius:6px;font-size:11px;padding:1px 6px;cursor:pointer}
+details.how{border-top:1px solid var(--line);padding-top:10px}details.how summary{cursor:pointer;font-size:14px;font-weight:650}
+details.how ol{color:var(--muted);font-size:14px;margin:10px 0;padding-left:20px}details.how li{margin:4px 0}
+.dl-card pre{background:var(--code-bg);color:var(--code-ink);border-radius:10px;padding:10px 12px;font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-x:auto;margin:8px 0}
+.guide{font-size:13px;color:var(--accent);font-weight:650}.dl-card .links{display:flex;flex-wrap:wrap;gap:6px 18px}
+.soonbody{color:var(--muted);font-size:14px}.soonbody p{margin:0 0 6px}.soonbody ul{padding-left:18px;margin:6px 0 10px}
+.more{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;padding:10px 0 110px;color:var(--muted);font-size:14px}.more b{display:block;color:var(--ink);margin-bottom:4px}.more a{color:var(--accent)}
+@media(max-width:860px){.download-cards,.more{grid-template-columns:minmax(0,1fr)}.dl-hero{padding-top:48px}}
