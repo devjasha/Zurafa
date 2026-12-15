@@ -249,7 +249,8 @@ fn choose_shell(account: Option<&str>, inherited: Option<&str>) -> String {
         .filter(|s| !s.is_empty())
         .or_else(|| inherited.filter(|s| !s.is_empty()))
         .map(str::to_owned)
-        .unwrap_or_else(|| "/bin/zsh".into())
+        // Linux distributions don't all ship zsh; every Unix has /bin/sh.
+        .unwrap_or_else(|| if cfg!(target_os = "macos") { "/bin/zsh" } else { "/bin/sh" }.into())
 }
 
 impl Terminals {
@@ -702,7 +703,8 @@ mod shell_tests {
             "/opt/homebrew/bin/fish"
         );
         assert_eq!(choose_shell(None, Some("/bin/sh")), "/bin/sh");
-        assert_eq!(choose_shell(None, None), "/bin/zsh");
+        assert_eq!(choose_shell(None, None), if cfg!(target_os = "macos") { "/bin/zsh" } else { "/bin/sh" });
+        assert_eq!(choose_shell(Some(""), Some("")), choose_shell(None, None));
     }
 
     #[test]
