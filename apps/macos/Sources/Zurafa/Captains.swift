@@ -489,16 +489,22 @@ struct CaptainsPanel: View {
                     }
                     // On a device this Mac doesn't read: as its lead's machine last saw it.
                     ForEach(team.flatMap { l in Captains.members(of: l, in: list).unlisted.map { (l, $0) } }, id: \.1) { l, spec in
-                        let seen = l.remoteSeen?[spec]
-                        ZurFace(photo: nil, name: spec, size: 26, status: seen?.reachable == false ? "closed" : seen?.status).opacity(0.5)
-                            .help(([spec, seen?.reachable == false ? "Out of reach" : seen?.status.map(Self.status) ?? "Not looked at yet",
-                                    seen?.message ?? ""] + [seen?.error ?? ""]).filter { !$0.isEmpty }.joined(separator: " · "))
+                        unlistedFace(spec, seen: l.remoteSeen?[spec])
                     }
                 }
                 .padding(.vertical, 4).padding(.horizontal, 2) // room for the ring the scroll view would clip
             }
             .scrollBounceBehavior(.basedOnSize)
         }
+    }
+
+    // Split out, with typed parts: inline, Swift on the CI's Xcode gives up type-checking it.
+    private func unlistedFace(_ spec: String, seen: RemoteMemberSeen?) -> some View {
+        let away = seen?.reachable == false
+        let status: String = away ? "Out of reach" : seen?.status.map(Self.status) ?? "Not looked at yet"
+        let help: [String] = [spec, status, seen?.message ?? "", seen?.error ?? ""]
+        return ZurFace(photo: nil, name: spec, size: 26, status: away ? "closed" : seen?.status).opacity(0.5)
+            .help(help.filter { !$0.isEmpty }.joined(separator: " · "))
     }
 
     /// A team worth a dashboard: more than its lead, or anyone with a crew.
