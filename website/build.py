@@ -2,6 +2,7 @@
 """Build Zurafa's static product site and documentation without dependencies."""
 
 from pathlib import Path
+from datetime import date
 import html
 import json
 import re
@@ -10,13 +11,50 @@ import shutil
 ROOT = Path(__file__).parent
 DIST = ROOT / "dist"
 ORIGIN = "https://zurafa-website.vercel.app"
+# What each platform's last release offers, written by scripts/write-downloads.py. A platform with no file has no release yet.
+DOWNLOADS = {path.stem: json.loads(path.read_text(encoding='utf-8')) for path in sorted((ROOT / 'downloads').glob('*.json'))}
+TOKEN = re.compile(r"\{\{([a-z]+(?:\.[a-z0-9]+)+)\}\}")
+BLOCK = re.compile(r"<!--if ([a-z]+)-->(.*?)(?:<!--else-->(.*?))?<!--end-->", re.S)
+# An entry's third field names the platform whose downloads/<platform>.json it needs: without one, it is left out.
 GROUPS = [
     ("Start here", [("overview", "Overview"), ("install", "Install on macOS"), ("windows", "Windows preview"), ("quickstart", "Quick start"), ("agents", "Connect your agents"), ("personal-agent", "Your personal agent")]),
     ("Workspace", [("sessions", "Sessions, tabs & panes"), ("chat", "Agent chats"), ("iphone", "iPhone app"), ("shortcuts", "Commands & shortcuts"), ("previews", "Files & images"), ("ssh", "Remote SSH"), ("remote-access", "Direct over Tailscale")]),
     ("Personalization", [("appearance", "Appearance, config & Ghostty"), ("backgrounds", "Dithered backgrounds")]),
     ("Reference", [("status", "Program status"), ("architecture", "Architecture & events"), ("ipc-reference", "IPC protocol"), ("cli", "CLI"), ("build", "Build from source"), ("troubleshooting", "Troubleshooting & limits"), ("changelog", "Changelog")]),
 ]
+GROUPS = [(group, [item[:2] for item in items if len(item) == 2 or item[2] in DOWNLOADS]) for group, items in GROUPS]
 PAGES = [(slug, title, group) for group, items in GROUPS for slug, title in items]
+
+
+def download_tokens():
+    """downloads/*.json as flat keys: macos.version, windows.x64.setup.url, and macos.dmg.url where a platform has one arch."""
+    tokens = {}
+    for platform, release in DOWNLOADS.items():
+        tokens.update({f'{platform}.{key}': str(value) for key, value in release.items() if key != 'files'})
+        if 'released' in release:
+            day = date.fromisoformat(release['released'])
+            tokens[f'{platform}.date'] = f'{day:%b} {day.day}, {day.year}'
+        files = release.get('files', [])
+        single = len({file['arch'] for file in files}) == 1
+        for file in files:
+            values = {'url': file['url'], 'sha256': file['sha256'], 'size': f"{file['size'] / 1e6:.1f} MB", 'sizebytes': str(file['size'])}
+            for prefix in [f"{platform}.{file['arch']}.{file['kind']}"] + ([f"{platform}.{file['kind']}"] if single else []):
+                tokens.update({f'{prefix}.{key}': value for key, value in values.items()})
+    return tokens
+
+
+TOKENS = download_tokens()
+
+
+def render(text):
+    """Keep or drop <!--if platform-->…<!--else-->…<!--end--> blocks, then fill the download tokens."""
+    text = BLOCK.sub(lambda m: m.group(2) if m.group(1) in DOWNLOADS else m.group(3) or '', text)
+
+    def token(match):
+        if match.group(1) not in TOKENS:
+            raise SystemExit(f'unknown token {match.group(0)}')
+        return TOKENS[match.group(1)]
+    return TOKEN.sub(token, text)
 
 
 def inline(text):
@@ -115,9 +153,9 @@ def main():
     (DIST / 'assets').mkdir(exist_ok=True)
     for name in ('style.css', 'home.css', 'docs.css', 'site.js', 'home.js', 'zurafa-local-vm.png', 'zurafa-icon.png', 'zurafa-mascot.png', 'zurafa-star.png', 'zurafa-workspace.png', 'zurafa-interactive-preview.png', 'zurafa-kitchen.jpg'):
         shutil.copy2(ROOT / 'assets' / name, DIST / 'assets' / name)
-    (DIST / 'index.html').write_text((ROOT / 'home.html').read_text(), encoding='utf-8')
+    (DIST / 'index.html').write_text(render((ROOT / 'home.html').read_text()), encoding='utf-8')
     (DIST / '404.html').write_text((ROOT / '404.html').read_text(), encoding='utf-8')
-    template = (ROOT / 'docs-template.html').read_text()
+    template = render((ROOT / 'docs-template.html').read_text())
     nav = []
     for group, items in GROUPS:
         nav.append('<div class="nav-group"><p>' + html.escape(group) + '</p>')
@@ -127,7 +165,7 @@ def main():
         nav.append('</div>')
     search = []
     for index, (slug, title, group) in enumerate(PAGES):
-        source = (ROOT / 'docs-src' / (slug + '.md')).read_text(encoding='utf-8')
+        source = render((ROOT / 'docs-src' / (slug + '.md')).read_text(encoding='utf-8'))
         summary = next((line.strip() for line in source.splitlines() if line.strip() and not line.startswith('#')), '')
         body, headings = markdown(source)
         toc = ''.join(f'<a href="#{key}">{html.escape(label)}</a>' for key, label in headings)

@@ -4,7 +4,7 @@ The current release supports **Apple silicon and Intel** Macs with **macOS 14 or
 
 ## Download and install
 
-1. Download [Zurafa 0.1.63 for macOS](/releases/Zurafa-0.1.63-macos-universal.dmg).
+1. Download [Zurafa {{macos.version}} for macOS]({{macos.dmg.url}}).
 2. Open the DMG.
 3. Drag `Zurafa.app` into your Applications folder and open it.
 
@@ -15,10 +15,10 @@ Zurafa is signed with Developer ID and notarized by Apple.
 To check the DMG in Terminal, run:
 
 ```sh
-shasum -a 256 Zurafa-0.1.63-macos-universal.dmg
+shasum -a 256 Zurafa-{{macos.version}}-macos-universal.dmg
 ```
 
-The expected SHA-256 is `bf829649a6ab476deae8d80f395bae8586b82f84ecfe67356109935ccea3011c`.
+The expected SHA-256 is `{{macos.dmg.sha256}}`.
 
 ## What starts with the app
 
