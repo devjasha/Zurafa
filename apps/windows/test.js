@@ -310,7 +310,8 @@ test('an AppImage copies its binaries out once per version, and falls back to th
     const to = path.join(home, '.zurafa', 'app', '1.2.3');
     assert.equal(copyOut(mount, home, '1.2.3'), path.join(to, 'bin'));
     assert.equal(fs.readFileSync(path.join(to, 'bin', 'zurafa-daemon'), 'utf8'), 'one');
-    assert.ok(fs.statSync(path.join(to, 'bin', 'zurafa-daemon')).mode & 0o100, 'stays executable');
+    // Windows keeps no exec bit to check; AppImages only run on Linux.
+    if (process.platform !== 'win32') assert.ok(fs.statSync(path.join(to, 'bin', 'zurafa-daemon')).mode & 0o100, 'stays executable');
     // The daemon finds remote binaries at its own ../Resources/remote.
     assert.ok(fs.existsSync(path.join(to, 'bin', '..', 'Resources', 'remote', 'x86_64-unknown-linux-musl', 'zurafa-daemon')));
     assert.deepEqual(fs.readdirSync(path.dirname(to)), ['1.2.3'], 'no temp folder left');
