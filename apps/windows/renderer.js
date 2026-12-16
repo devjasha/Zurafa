@@ -291,7 +291,7 @@ function part(node, what, make) {
 function draw() {
   if (!snap) { part($('bar'), [link.up, link.error, notice], () => [el('span', 'grow'), ...status()]); return; }
   if (!snap.sessions[space]) space = ordered()[0]?.session_id;
-  if (captains.open) drawZurChat(); // the Zur's chat follows its pane's status, as a pane's chat does
+  drawCaptains(); // when open: the Zur's chat follows its pane's status, as a pane's chat does, and where its pane is
   const s = session(), w = tab();
   if (!s) return;
   for (const id of [...panes.keys()]) if (!home(id)) panes.get(id).close();
@@ -559,16 +559,15 @@ const split = (axis, id = focused()) => id && request({ type: 'layout.split', se
 /** Closing ends the programs, so one that runs something other than a shell is asked about. */
 const closePanes = (ids) => closePanesIn(session(), ids);
 function closePanesIn(s, ids) {
-  // A Zur's pane opened here goes home instead; in its own workspace it asks before it stops.
-  const back = ids.filter((id) => zurClosing(id) === 'sendBack');
-  for (const id of back) sendZurBack(id).catch(say);
-  ids = ids.filter((id) => !back.includes(id));
-  if (ids.length === 1 && zurClosing(ids[0]) === 'confirmStop') return stopZur(ids[0]);
-  if (!ids.length) return;
+  // A Zur's pane opened here goes home instead; in its own workspace it asks Stop on its own, after the rest has closed,
+  // so only one dialog shows at a time.
+  const z = Model.zurCloseTab(ids, zurClosing), stop = () => z.stop && stopZur(z.stop);
+  for (const id of z.back) sendZurBack(id).catch(say);
+  ids = z.close;
   const busy = ids.filter((id) => s.blocks[id]?.running && !['', ...Model.shells].includes(Model.base(s.blocks[id].foreground?.name)));
   const close = async () => { for (const id of ids) await request({ type: 'layout.command', command: { op: 'close', session: s.session_id, block: id } }); };
-  if (!busy.length) return close().catch(say);
-  ask('Close and end its programs?', [{ note: busy.map((id) => s.blocks[id].foreground.name).join(', ') + ' will be ended.' }], close, 'Close');
+  if (!busy.length) return close().then(stop, say);
+  ask('Close and end its programs?', [{ note: busy.map((id) => s.blocks[id].foreground.name).join(', ') + ' will be ended.' }], async () => { await close(); $('dialog').addEventListener('close', stop, { once: true }); }, 'Close');
 }
 const cycle = (by) => { const s = session(), n = s?.windows.length; if (n > 1) command({ op: 'focus', session: space, block: s.windows[(s.windows.indexOf(tab()) + by + n) % n].selected_block }); };
 

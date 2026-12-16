@@ -270,13 +270,15 @@ function drawCaptains() {
       open, more, dash, tool('plus', 'New Zur', newCaptain), tool('x', 'Close Zurs (Ctrl+Shift+U)', () => toggleCaptains())), problem];
   });
   // Above the chat: who the Zur is in one line, what it needs from you, and its crew when it has one.
-  part(captains.head, [c, captains.info], () => {
+  // Its pane in the tab in view shows the requests in its Zur bar: not a second time here.
+  const here = c && !captains.info && zurHere(zurPane(c));
+  part(captains.head, [c, captains.info, here], () => {
     if (!c) return [];
     const where = !c.cwd || c.cwd === c.dir ? 'any of the places' : c.cwd; // without a folder it starts in its own
     const status = [zurStatus(c.status), c.agent.split(/[\\/]/).pop(), c.host ? `${c.host.name}: ${where}` : where].join(' · ');
     const info = tool('gear', captains.info ? 'Back to the chat' : 'Digest, wake-ups and settings', () => { captains.info = !captains.info; if (captains.info) loadPlaces(); drawCaptains(); });
     if (captains.info) info.classList.add('on');
-    return [zurBar(c, add(el('div', 'row zur'), el('b', 'ell', c.name), el('span', 'soft small ell grow', status), info))];
+    return [zurBar(c, add(el('div', 'row zur'), el('b', 'ell', c.name), el('span', 'soft small ell grow', status), info), null, here)];
   });
   foldCrew(captains.head.querySelector('.crewline'));
   const room = captains.info && c;
@@ -357,12 +359,15 @@ function drawCaptains() {
   drawZurChat();
 }
 
+/** Whether a Zur's pane `pane` is in the tab in view: see Model.zurInView. */
+const zurHere = (pane) => !!tab() && Model.zurInView(pane, Model.panes(tab()));
+
 /** The Zur's own chat, answered in the panel: its terminal sits in a tab behind, for when you want it. */
 function drawZurChat() {
   const c = captains.open && !captains.info && shownCaptain();
   const pane = c && zurPane(c), m = pane && metaOf(pane);
   // Its pane is in the tab in view: one chat on screen, not two.
-  const here = pane && home(pane)?.session_id === space && tab() && Model.panes(tab()).includes(pane);
+  const here = zurHere(pane);
   const agent = pane && (m.thread?.session || m.program), key = pane && !here && `zur ${pane} ${agent}`;
   if (captains.chat && captains.chat.kept.key !== key) { hideChat(captains.chat); captains.chat = null; }
   if (key && !captains.chat) captains.chat = showChat(key, pane, { ...chatHost(pane), showTerminal: () => showPane(pane) }, agent, captains.chatRoom);
@@ -407,9 +412,10 @@ function placesSection() {
 const crewCandidates = (c) => (c.host ? [] : ordered().filter((x) => !x.remote).flatMap((x) => Object.keys(x.blocks)).filter((id) => metaOf(id).hasChat && id !== c.pane && !c.crew.some((m) => m.pane === id)));
 
 /** What sits above a Zur's chat: who it is, its requests to you and its crew. `who`: the panel's own line; without it
- * the pane's, with its face, status and lead, where "N waiting on you" folds the requests and ⋯ has the Zur's menu. */
-function zurBar(c, who, pane) {
-  const v = Model.zurBar(c, captains.list), folded = !who && captains.folded.has(zurId(c));
+ * the pane's, with its face, status and lead, where "N waiting on you" folds the requests and ⋯ has the Zur's menu.
+ * `away`: the panel's Zur has its pane in view, whose bar shows the requests. */
+function zurBar(c, who, pane, away) {
+  const v = Model.zurBar(c, captains.list), folded = away || (!who && captains.folded.has(zurId(c)));
   if (!who) {
     const pill = v.needs && el('button', 'needpill', `${v.needs} waiting on you`);
     if (pill) {

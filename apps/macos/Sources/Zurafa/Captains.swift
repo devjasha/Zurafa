@@ -145,6 +145,10 @@ enum ZurPaneAction: Equatable { case close, sendBack, confirmStop, move, focus, 
         return inOwnWorkspace ? .confirmStop : .sendBack
     }
 
+    /// The Zur's pane when it is in the tab in view (`tab`), where its Zur bar shows its chat and requests: the panel
+    /// then shows neither a second time.
+    static func inView(_ pane: String?, tab: [String]) -> String? { pane.flatMap { tab.contains($0) ? $0 : nil } }
+
     /// What Open in Pane does from workspace `current`: a pane moves only on this Mac (`remote`: the Zur or the
     /// workspace isn't), and not into another Zur's workspace, which restore would bring back after its crew.
     static func opening(remote: Bool, home: String, current: String, here: Bool) -> ZurPaneAction {
@@ -458,7 +462,7 @@ struct CaptainsPanel: View {
             }
             if let c = shown {
                 header(c)
-                NeedList(captain: c)
+                if Captains.inView(captains.localPane(c, in: ws), tab: ws.tab.panes) == nil { NeedList(captain: c) }
                 CrewStrip(captain: c)
                 Divider().opacity(0.35)
                 chat(c)
@@ -560,7 +564,7 @@ struct CaptainsPanel: View {
 
     /// The Zur's own chat, answered here: a terminal of its own sits in a tab behind, for when you want it.
     @ViewBuilder private func chat(_ c: Captain) -> some View {
-        if let pane = captains.localPane(c, in: ws), ws.tab.panes.contains(pane) {
+        if let pane = Captains.inView(captains.localPane(c, in: ws), tab: ws.tab.panes) {
             // Its pane is in view: one chat on screen, not two.
             VStack(spacing: 12) {
                 captains.face(c, size: 56)

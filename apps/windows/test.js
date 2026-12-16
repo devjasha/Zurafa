@@ -351,6 +351,11 @@ test('a Zur\'s pane goes home rather than ends, and opens here only on this PC a
     assert.equal(home, `zur-${c.name}`);
     assert.equal(M.zurClosing(true, false, false), 'sendBack');
     assert.equal(M.zurClosing(true, true, false), 'confirmStop');
+    const kinds = { t1: 'close', [c.name]: 'confirmStop', t3: 'sendBack', t4: 'close' };
+    assert.deepEqual(M.zurCloseTab(['t1', c.name, 't3', 't4'], (id) => kinds[id]), { back: ['t3'], stop: c.name, close: ['t1', 't4'] }, 'Close Tab in its own workspace: Stop for the Zur, the rest closes');
+    assert.deepEqual(M.zurCloseTab(['t1'], () => 'close'), { back: [], stop: null, close: ['t1'] });
+    assert.ok(M.zurInView('t7', ['t1', 't7']), 'its pane in view: the panel shows "open in the tab" and no requests');
+    assert.ok(!M.zurInView('t7', ['t1']) && !M.zurInView(null, ['t1']), 'elsewhere or not running: the panel shows its chat and requests');
     assert.equal(M.zurOpening(false, home, 'default', false), 'move', 'into a user workspace');
     assert.equal(M.zurOpening(false, home, 'wmj2k3', true), 'focus', 'already here');
     assert.equal(M.zurOpening(false, home, 'zur-victini', false), 'jumpOnly', 'not into another Zur\'s workspace');

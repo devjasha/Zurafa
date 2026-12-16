@@ -152,5 +152,9 @@ final class ZurTests: XCTestCase {
             XCTAssertEqual(Captains.opening(remote: false, home: home, current: home, here: false), .move, "back into its own")
             XCTAssertEqual(Captains.opening(remote: true, home: home, current: "default", here: false), .jumpOnly, "a pane moves only on this Mac")
         }
+        // Its pane in the tab in view shows its chat and requests: the panel shows "open in the tab" and no requests.
+        XCTAssertEqual(Captains.inView("t7", tab: ["t1", "t7"]), "t7")
+        XCTAssertNil(Captains.inView("t7", tab: ["t1"]), "in another tab: the panel shows its chat and requests")
+        XCTAssertNil(Captains.inView(nil, tab: ["t1"]), "not running")
     }
 }

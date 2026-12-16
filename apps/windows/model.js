@@ -223,6 +223,15 @@
   /** What closing a pane does, as the Mac's Captains.closing: 'close', or for a Zur on this PC 'sendBack' (home rather
    *  than end), or in its own workspace 'confirmStop'. A remote Zur's tab here only attaches to it. */
   const zurClosing = (isZur, inOwnWorkspace, remote) => (!isZur || remote ? 'close' : inOwnWorkspace ? 'confirmStop' : 'sendBack');
+  /** Closing several panes (a tab): the Zurs opened here go home (`back`), a Zur in its own workspace asks Stop on its
+   *  own (`stop`), and the rest closes. `closing` is zurClosing per pane id. As the Mac's closeTab. */
+  function zurCloseTab(ids, closing) {
+    const of = (k) => ids.filter((id) => closing(id) === k);
+    return { back: of('sendBack'), stop: of('confirmStop')[0] || null, close: of('close') };
+  }
+  /** Whether a Zur's pane is in the tab in view (`tab`, its pane ids), whose Zur bar shows its chat and requests: the
+   *  panel then shows neither a second time. As the Mac's Captains.inView. */
+  const zurInView = (pane, tab) => !!pane && tab.includes(pane);
   /** What Open in Pane does from workspace `current`: 'focus' when its pane is here, 'move' it here, or 'jumpOnly' to where
    *  it is: a pane moves only on this PC (`remote`), and not into another Zur's workspace, which restore would bring back
    *  after its crew. As the Mac's Captains.opening. */
@@ -341,6 +350,6 @@
     return true;
   }
 
-  root.Model = { chatPages, pagesQuery, pagesEarlier, pagesTake, pagesPrepend, asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurId, zurNews, zurLead, zurTree, zurTeam, zurBar, zurHome, zurClosing, zurOpening, zurRail, zurDashboard, dashboardLead, zurAge, zurHistory, typing, theme, shells, base, staleChats };
+  root.Model = { chatPages, pagesQuery, pagesEarlier, pagesTake, pagesPrepend, asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurId, zurNews, zurLead, zurTree, zurTeam, zurBar, zurHome, zurClosing, zurCloseTab, zurInView, zurOpening, zurRail, zurDashboard, dashboardLead, zurAge, zurHistory, typing, theme, shells, base, staleChats };
   if (typeof module !== 'undefined') module.exports = root.Model;
 })(globalThis);
