@@ -181,13 +181,15 @@ impl Filter {
     }
 }
 /// The kitty keyboard protocol flags the program asked for, so `zurafa key` can encode keys the
-/// way it reads them. Sees all output, so unlike a replay it survives the replay buffer's trimming.
+/// way it reads them, and whether it asked for bracketed paste (mode 2004), so `zurafa send` pastes
+/// the way it reads pastes. Sees all output, so unlike a replay it survives the replay buffer's trimming.
 /// https://sw.kovidgoyal.net/kitty/keyboard-protocol/#progressive-enhancement
 #[derive(Default)]
 pub struct Keyboard {
     /// One stack per screen: main, alternate.
     stacks: [Vec<u8>; 2],
     alternate: bool,
+    bracketed: bool,
     /// The escape sequence being read: ESC and what follows, up to its final byte.
     seq: Vec<u8>,
 }
@@ -196,6 +198,9 @@ impl Keyboard {
     const DEPTH: usize = 8;
     pub fn flags(&self) -> u8 {
         self.stacks[self.alternate as usize].last().copied().unwrap_or(0)
+    }
+    pub fn bracketed(&self) -> bool {
+        self.bracketed
     }
     pub fn feed(&mut self, bytes: &[u8]) {
         for &b in bytes {
@@ -229,6 +234,9 @@ impl Keyboard {
             (Some('?'), b'h' | b'l') => {
                 if nums.iter().any(|n| matches!(n, Some(47 | 1047 | 1049))) {
                     self.alternate = last == b'h';
+                }
+                if nums.contains(&Some(2004)) {
+                    self.bracketed = last == b'h';
                 }
             }
             (Some('>'), b'u') => {
@@ -396,5 +404,28 @@ mod tests {
         let mut pushes = b"\x1b[>2u".repeat(Keyboard::DEPTH);
         pushes.extend(b"\x1b[<7u");
         assert_eq!(flags(&[b"\x1b[>1u".as_slice(), &pushes].concat()), 2);
+    }
+    #[test]
+    fn bracketed_paste_follows_the_program() {
+        let bracketed = |input: &[u8]| {
+            let mut k = Keyboard::default();
+            input.iter().for_each(|b| k.feed(&[*b]));
+            k.bracketed()
+        };
+        assert!(!bracketed(b""));
+        assert!(bracketed(b"\x1b[?2004h"));
+        assert!(!bracketed(b"\x1b[?2004h\x1b[?2004l"));
+        assert!(bracketed(b"\x1b[?1049;2004h"));
+        assert!(!bracketed(b"\x1b[?2004h\x1b[?25;2004l"));
+        assert!(!bracketed(b"\x1b[?2004h\x1bc"));
+        assert!(!bracketed(b"\x1b[2004h"), "not a private mode");
+        // Split across reads, then far more output than the replay buffer keeps.
+        let mut k = Keyboard::default();
+        k.feed(b"\x1b[?20");
+        k.feed(b"04h");
+        let filler = b"output \x1b[31mred\x1b[0m\r\n".repeat(crate::pty::REPLAY_BYTES / 10);
+        assert!(filler.len() > crate::pty::REPLAY_BYTES);
+        k.feed(&filler);
+        assert!(k.bracketed());
     }
 }

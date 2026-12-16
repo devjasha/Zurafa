@@ -126,7 +126,7 @@ Zurafa now includes an early `zurafa` CLI that uses this protocol for daemon adm
 | `{id,type:"ping"}` | `{id,type:"pong"}` |
 | `{id,type:"spawn",cols,rows,cwd?,command?}` | `{id,type:"spawned",terminal}` |
 | `{id,type:"kill",terminal}` | `{id,type:"ok"}` |
-| `{id,type:"attach",terminal,since?}` | `{id,type:"attached",terminal,end,data,gap}` |
+| `{id,type:"attach",terminal,since?}` | `{id,type:"attached",terminal,end,data,gap,cols,rows,keyboard,bracketed}` |
 
 `spawn` creates a new window and block in `default`. Positive `cols`/`rows` are
 u16 values. `command` is a nonempty string array; omission runs `$SHELL` (fallback
@@ -141,7 +141,9 @@ Each `output` event carries `end`, the terminal's total output byte count so far
 The daemon keeps each terminal's last 256 KiB of output. `attach` returns the
 bytes after `since` (an earlier `end`, default 0) and the current `end`; if
 `since` is no longer buffered, `gap` is true and `data` is the whole buffer.
-The reply also carries the PTY's current `cols` and `rows`.
+The reply also carries the PTY's current `cols` and `rows`, and two modes the daemon
+tracks over all output, which a trimmed replay may miss: `keyboard`, the kitty keyboard
+flags in effect, and `bracketed`, whether the program enabled bracketed paste (mode 2004).
 Chunks are published under the same lock `attach` copies under, so a client can
 skip any later `output` whose `end` is not past the attach `end`. Once a
 connection makes a raw spawn or an attach, it only receives output for those

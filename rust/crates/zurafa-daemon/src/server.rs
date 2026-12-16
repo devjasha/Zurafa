@@ -138,7 +138,7 @@ fn reply(msg: Msg, t: &Arc<Terminals>, client: &str) -> Option<Value> {
                 let (cols, rows) = t.size(&terminal).unwrap_or((80, 24));
                 json!({"id":id,"type":"attached","terminal":terminal,
                 "end":end,"data":B64.encode(data),"gap":gap,"cols":cols,"rows":rows,
-                "keyboard":t.keyboard(&terminal)})
+                "keyboard":t.keyboard(&terminal),"bracketed":t.bracketed(&terminal)})
             }
             Err(e) => error(id, e),
         },

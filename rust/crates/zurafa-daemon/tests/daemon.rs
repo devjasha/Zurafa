@@ -545,7 +545,7 @@ fn bridge_starts_detached_daemon_and_attach_replays_raw_output() {
     recv_until(&|v| v["type"] == "hello_ok");
 
     send(json!({"id":2,"type":"spawn","cols":80,"rows":24,"raw":true,
-        "command":["/bin/sh","-c",r"printf 'one\033]7501;state=done\007'; read x; printf two; sleep 5"]}));
+        "command":["/bin/sh","-c",r"printf 'one\033]7501;state=done\007\033[?2004h'; read x; printf two; sleep 5"]}));
     let terminal = recv_until(&|v| v["id"] == 2)["terminal"].as_str().unwrap().to_string();
     let first = recv_until(&|v| v["type"] == "output");
     let first_end = first["end"].as_u64().unwrap();
@@ -562,6 +562,7 @@ fn bridge_starts_detached_daemon_and_attach_replays_raw_output() {
     assert_eq!((caught_up["end"].as_u64(), caught_up["gap"].as_bool()), (Some(end), Some(false)));
     let missed = B64.decode(caught_up["data"].as_str().unwrap()).unwrap();
     assert!(missed.ends_with(b"two") && !String::from_utf8_lossy(&missed).contains("one"));
+    assert_eq!(caught_up["bracketed"], true, "the daemon remembers mode 2004 whatever the replay holds");
 
     send(json!({"id":4,"type":"attach","terminal":terminal,"since":end + 1}));
     let everything = recv_until(&|v| v["id"] == 4);
