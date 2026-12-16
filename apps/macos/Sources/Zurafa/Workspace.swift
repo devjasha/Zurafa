@@ -437,6 +437,8 @@ enum EditorKind: String, Identifiable {
         }
     }
     func toggleChatFocused() { if metas[tab.focus]?.hasChat == true { toggleChat(tab.focus) } }
+    /// Whether the pane shows its agent's chat rather than its terminal.
+    func showsChat(_ id: String) -> Bool { meta(id).hasChat && style.agentChat != switchedPanes.contains(id) }
     /// What the chat of `pane` asks of Zurafa.
     /// `showTerminal`: what Show Terminal does when the chat is not in the pane itself (the Zurs panel).
     func chatHost(_ pane: String, showTerminal: (() -> Void)? = nil) -> ChatHost {
@@ -1060,6 +1062,7 @@ struct Command: Identifiable {
         Command(title: "Zurs", key: "u", mods: [.command, .shift]) { $0.captainsOpen.toggle() },
         Command(title: "New Zur", key: "u", mods: [.command, .shift, .option]) { $0.newCaptainOpen = true },
         Command(title: "Team Dashboard", key: "s", mods: [.command, .shift]) { $0.toggleDashboard() },
+        Command(title: "Open Zur in Pane", key: "i", mods: [.command, .shift]) { ws in ws.shownZur.map(ws.openZur) },
         Command(title: "Hide Pane", key: "h", mods: [.command, .control]) { $0.hideFocused() },
         Command(title: "Show Hidden Pane", key: "h", mods: [.command, .control, .shift]) { $0.showHidden() },
         Command(title: "Next Pane", key: "]") { $0.focusStep(1) },

@@ -833,7 +833,10 @@ struct CommandPicker: View {
             .init(id: "Hide Pane", detail: "It keeps running", shortcut: "⌃⌘H") { ws.hideFocused() },
             .init(id: "Move Pane Forward", detail: "Swap with the next pane", shortcut: "⌥⌘]") { ws.swapStep(1) },
             .init(id: "Move Pane Back", detail: "Swap with the previous pane", shortcut: "⌥⌘[") { ws.swapStep(-1) },
-        ] + ws.hidden(in: ws.currentSession).map { pane in
+        ] + Captains.shared.list.map { c in
+            // shortcut: opens its workspace until a Zur's pane can move here (P5).
+            .init(id: "zur:\(c.id)", title: "Zur Chat: \(c.name)", detail: c.host?.name, shortcut: c.id == ws.shownZur?.id ? "⇧⌘I" : nil) { ws.openZur(c) }
+        } + ws.hidden(in: ws.currentSession).map { pane in
             .init(id: "hidden:\(pane)", title: "Show Hidden Pane: \(ws.meta(pane).title)", detail: ws.meta(pane).cwd, shortcut: nil) { ws.float(pane) }
         }
     }

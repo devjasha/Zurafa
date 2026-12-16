@@ -32,6 +32,7 @@ The command picker is the quickest way to discover an action. Press `⌘K`, type
 | Previous workspace | `⇧⌘[` |
 | Select tab 1–9 (workspace 1–9 while the workspace picker is open) | `⌘1`–`⌘9` |
 | Switch light / dark | `⇧⌘A` |
+| Show the Zurs panel's Zur full size, with its requests and crew (`Ctrl+Shift+I` on Windows and Linux) | `⇧⌘I` |
 
 ## Command picker actions
 

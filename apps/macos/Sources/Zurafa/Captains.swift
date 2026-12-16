@@ -122,7 +122,10 @@ import UniformTypeIdentifiers
     }
 
     /// The Zur whose pane this is: here by its pane, on a remote host by its chat (`host`: the pane's remote host id).
-    func zur(pane: String, thread: String?, host: String?) -> Captain? {
+    func zur(pane: String, thread: String?, host: String?) -> Captain? { Self.zur(pane: pane, thread: thread, host: host, in: list) }
+
+    /// The Zur whose pane this is in `list`; nil for any other pane, which then gets no Zur bar.
+    static func zur(pane: String, thread: String?, host: String?, in list: [Captain]) -> Captain? {
         list.first { c in
             guard c.host?.id == host else { return false }
             return host == nil ? c.pane == pane : c.session != nil && c.session == thread
@@ -404,20 +407,21 @@ struct CaptainsSidebarSection: View {
 struct CaptainsPanel: View {
     @EnvironmentObject var ws: Workspace
     @ObservedObject private var captains = Captains.shared
-    @State private var infoOpen = false
-    @State private var confirmArchive = false
-    @State private var pixelOpen = false
     @State private var starting = false
 
-    private var shown: Captain? {
-        captains.list.first { $0.id == ws.captainShown } ?? captains.list.first
-    }
+    private var shown: Captain? { ws.shownZur }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 if let c = shown { rail(c) }
                 Spacer(minLength: 0)
+                if let c = shown {
+                    // Every Zur's, the lead's included: its chat full size.
+                    let running = captains.localPane(c, in: ws) != nil
+                    IconButton(symbol: "arrow.up.left.and.arrow.down.right", help: running ? "Open in Pane (⇧⌘I)" : "Start \(c.name) first") { ws.openZur(c) }
+                        .disabled(!running)
+                }
                 if let c = shown, hasTeam(c) {
                     IconButton(symbol: "rectangle.3.group", help: "Team Dashboard (⇧⌘S)") { ws.toggleDashboard() }
                 }
@@ -433,22 +437,10 @@ struct CaptainsPanel: View {
             }
             if let c = shown {
                 header(c)
-                if !c.openNeeds.isEmpty {
-                    ScrollView {
-                        VStack(spacing: 8) { ForEach(c.openNeeds) { NeedCard(captain: c, need: $0) } }
-                    }
-                    .scrollBounceBehavior(.basedOnSize)
-                    .frame(maxHeight: 260).fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 12).padding(.bottom, 10)
-                }
+                NeedList(captain: c)
                 CrewStrip(captain: c)
                 Divider().opacity(0.35)
                 chat(c)
-                    .sheet(isPresented: $infoOpen) { ZurInfo(captain: c) }
-                    .sheet(isPresented: $pixelOpen) { ZurPixelSheet(captain: c) }
-                    .confirmationDialog("Archive Zur \(c.name)?", isPresented: $confirmArchive) {
-                        Button("Archive", role: .destructive) { Task { await captains.run(["remove", c.name], on: c.host) } }
-                    } message: { Text("Its folder moves to captains/.archive. Its pane and crew keep running.") }
             } else {
                 VStack(spacing: 10) {
                     Text("A Zur is an agent that leads a crew of agents, keeps its plan in files, and only asks you what needs you.")
@@ -540,34 +532,7 @@ struct CaptainsPanel: View {
                   c.host.map { "\($0.name): \(c.cwd)" } ?? (c.cwd as NSString).abbreviatingWithTildeInPath].joined(separator: " · "))
                 .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 0)
-            IconButton(symbol: "info.circle", help: "Digest, Wake-ups and Rules") { infoOpen = true }
-            Menu {
-                if let pane = captains.localPane(c, in: ws) { Button("Show Terminal") { ws.jump(to: pane) } }
-                Button("Change Picture…") { captains.choosePicture(for: c) }
-                Button("Pixel Avatar…") { pixelOpen = true }
-                if c.host == nil && c.pane != nil {
-                    let candidates = ws.crewCandidates(for: c)
-                    Menu("Add Open Agent to Crew") {
-                        ForEach(candidates, id: \.pane) { a in
-                            Button(a.label) { Task { await captains.run(["adopt", c.name, a.pane]) } }
-                        }
-                    }
-                    .disabled(candidates.isEmpty)
-                }
-                let lead = Captains.lead(of: c, in: captains.list)
-                let leads = captains.list.filter { $0.host == nil && $0.id != c.id }
-                if !leads.isEmpty {
-                    Picker("Team Lead", selection: Binding(get: { lead?.host == nil ? lead?.name ?? "" : "" },
-                                                           set: { l in Task { await captains.setLead(c, to: l.isEmpty ? nil : l) } })) {
-                        Text("None").tag("")
-                        ForEach(leads) { Text($0.name).tag($0.name) }
-                    }
-                }
-                if c.avatar != nil { Button("Remove Picture") { Task { await captains.run(["avatar", c.name, "--clear"], on: c.host) } } }
-                Divider()
-                Button("Archive Zur…", role: .destructive) { confirmArchive = true }
-            } label: { Image(systemName: "ellipsis.circle") }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            ZurMenu(captain: c)
         }
         .padding(.horizontal, 12).frame(height: 40)
     }
@@ -597,6 +562,109 @@ struct CaptainsPanel: View {
             .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
             // A remote Zur that runs needs a tab here to show its chat.
             .task(id: c.id) { if c.pane != nil && c.host != nil { await captains.start(c.name, on: c.host, in: ws) } }
+        }
+    }
+}
+
+/// A Zur's ⓘ and ⋯, with their sheets: in the panel's header and in the Zur bar.
+struct ZurMenu: View {
+    @EnvironmentObject var ws: Workspace
+    @ObservedObject private var captains = Captains.shared
+    let captain: Captain
+    @State private var infoOpen = false
+    @State private var confirmArchive = false
+    @State private var pixelOpen = false
+
+    var body: some View {
+        let c = captain
+        IconButton(symbol: "info.circle", help: "Digest, Wake-ups and Rules") { infoOpen = true }
+        Menu {
+            if let pane = captains.localPane(c, in: ws) {
+                Button("Go to Its Workspace") { ws.jump(to: pane) }
+                Button("Show Terminal") { ws.showTerminal(pane) }
+            }
+            Button("Change Picture…") { captains.choosePicture(for: c) }
+            Button("Pixel Avatar…") { pixelOpen = true }
+            if c.host == nil && c.pane != nil {
+                let candidates = ws.crewCandidates(for: c)
+                Menu("Add Open Agent to Crew") {
+                    ForEach(candidates, id: \.pane) { a in
+                        Button(a.label) { Task { await captains.run(["adopt", c.name, a.pane]) } }
+                    }
+                }
+                .disabled(candidates.isEmpty)
+            }
+            let lead = Captains.lead(of: c, in: captains.list)
+            let leads = captains.list.filter { $0.host == nil && $0.id != c.id }
+            if !leads.isEmpty {
+                Picker("Team Lead", selection: Binding(get: { lead?.host == nil ? lead?.name ?? "" : "" },
+                                                       set: { l in Task { await captains.setLead(c, to: l.isEmpty ? nil : l) } })) {
+                    Text("None").tag("")
+                    ForEach(leads) { Text($0.name).tag($0.name) }
+                }
+            }
+            if c.avatar != nil { Button("Remove Picture") { Task { await captains.run(["avatar", c.name, "--clear"], on: c.host) } } }
+            Divider()
+            Button("Archive Zur…", role: .destructive) { confirmArchive = true }
+        } label: { Image(systemName: "ellipsis.circle") }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .sheet(isPresented: $infoOpen) { ZurInfo(captain: c) }
+        .sheet(isPresented: $pixelOpen) { ZurPixelSheet(captain: c) }
+        .confirmationDialog("Archive Zur \(c.name)?", isPresented: $confirmArchive) {
+            Button("Archive", role: .destructive) { Task { await captains.run(["remove", c.name], on: c.host) } }
+        } message: { Text("Its folder moves to captains/.archive. Its pane and crew keep running.") }
+    }
+}
+
+/// The requests waiting on you from a Zur, as cards.
+struct NeedList: View {
+    let captain: Captain
+    var body: some View {
+        if !captain.openNeeds.isEmpty {
+            ScrollView {
+                VStack(spacing: 8) { ForEach(captain.openNeeds) { NeedCard(captain: captain, need: $0) } }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: 260).fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 12).padding(.bottom, 10)
+        }
+    }
+}
+
+/// On top of any pane that shows a Zur's chat: who it is, what waits on you (folding), and its crew.
+struct ZurBar: View {
+    @ObservedObject private var captains = Captains.shared
+    let captain: Captain
+    @State private var needsOpen = true
+
+    var body: some View {
+        let c = captain, list = captains.list
+        let lead = Captains.lead(of: c, in: list)
+        let members = Captains.members(of: c, in: list).listed.map(\.name)
+        let role = lead.map { "led by \($0.name)" } ?? (members.isEmpty ? nil : "lead of \(members.joined(separator: ", "))")
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                captains.face(c, size: 30, status: true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(c.name).font(.headline).lineLimit(1)
+                    Text(([CaptainsPanel.status(c.status)] + (role.map { [$0] } ?? [])).joined(separator: " · "))
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+                }
+                Spacer(minLength: 0)
+                if !c.openNeeds.isEmpty {
+                    Button { withAnimation(.easeOut(duration: 0.15)) { needsOpen.toggle() } } label: {
+                        Label("\(c.openNeeds.count) waiting on you", systemImage: needsOpen ? "chevron.up" : "chevron.down")
+                            .font(.caption.weight(.semibold)).foregroundStyle(.orange)
+                    }
+                    .buttonStyle(.plain)
+                    .help(needsOpen ? "Hide the requests" : "Show the requests")
+                }
+                ZurMenu(captain: c)
+            }
+            .padding(.horizontal, 12).frame(height: 48)
+            if needsOpen { NeedList(captain: c) }
+            CrewStrip(captain: c)
+            Divider().opacity(0.35)
         }
     }
 }
@@ -776,6 +844,21 @@ extension Workspace {
     func showCrew(_ pane: String) {
         dashboard = nil
         if tabs.contains(where: { $0.panes.contains(pane) }) && !tab.panes.contains(pane) { openPeek(pane) } else { jump(to: pane) }
+    }
+
+    /// The Zur the panel shows: the one picked, else the first (a lead, as the list starts with this Mac's).
+    var shownZur: Captain? { Captains.shared.list.first { $0.id == captainShown } ?? Captains.shared.list.first }
+
+    /// Open in Pane (⤢, ⇧⌘I, the palette, a Dashboard double-click), for any Zur, a lead too.
+    /// shortcut: shows the Zur's own workspace ("Go to Its Workspace") until the daemon can move a pane here (P5).
+    func openZur(_ c: Captain) {
+        if let pane = Captains.shared.localPane(c, in: self) { jump(to: pane) }
+    }
+
+    /// Shows the pane as its terminal, not its chat.
+    func showTerminal(_ pane: String) {
+        jump(to: pane)
+        if showsChat(pane) { toggleChat(pane) }
     }
 
     /// ⇧⌘S: closes the Team dashboard, or opens the shown Zur's team's. Nothing without Zurs.

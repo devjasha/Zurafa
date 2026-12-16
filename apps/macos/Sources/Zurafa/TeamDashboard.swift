@@ -140,7 +140,8 @@ struct TeamDashboard: View {
         }
     }
 
-    /// A row's cell: clicking it shows the Zur in the panel, or a crew member's pane in place of the dashboard.
+    /// A row's cell: clicking it shows the Zur in the panel, or a crew member's pane in place of the dashboard;
+    /// double-clicking a Zur's row (the lead's too) opens its chat full size.
     private func cell(_ r: Row, @ViewBuilder _ content: () -> some View) -> some View {
         Button {
             if let m = r.crew { ws.showCrew(m.pane) } else { ws.captainShown = r.zur.id; ws.captainsOpen = true }
@@ -148,16 +149,20 @@ struct TeamDashboard: View {
             content().frame(maxHeight: .infinity).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .simultaneousGesture(TapGesture(count: 2).onEnded { if r.crew == nil { ws.openZur(r.zur) } })
         .disabled(r.crew != nil && r.zur.host != nil) // a remote crew's panes are the host's
         .contextMenu { menu(r) }
     }
 
     @ViewBuilder private func menu(_ r: Row) -> some View {
         if let m = r.crew {
-            if r.zur.host == nil { Button("Show Terminal") { ws.jump(to: m.pane) } }
+            if r.zur.host == nil { Button("Show Pane") { ws.jump(to: m.pane) } }
             Button("Release from Crew") { Task { await captains.run(["release", m.pane], on: r.zur.host) } }
         } else {
-            if let pane = captains.localPane(r.zur, in: ws) { Button("Show Terminal") { ws.jump(to: pane) } }
+            if let pane = captains.localPane(r.zur, in: ws) {
+                Button("Go to Its Workspace") { ws.jump(to: pane) }
+                Button("Show Terminal") { ws.showTerminal(pane) }
+            }
             if r.zur.host == nil {
                 let candidates = ws.crewCandidates(for: r.zur)
                 Menu("Add Open Agent to Crew") {

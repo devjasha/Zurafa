@@ -985,6 +985,7 @@ struct PaneView: View {
     /// Set for a floating pane: its header moves it, with the drag's translation and whether it ended.
     var move: ((CGSize, Bool) -> Void)?
     @EnvironmentObject var ws: Workspace
+    @ObservedObject private var zurs = Captains.shared
     @State private var shown: Bool
     @State private var dropTarget = false
     @Environment(\.paneBackgroundImage) private var backgroundImage
@@ -1001,7 +1002,8 @@ struct PaneView: View {
 
     var body: some View {
         let m = ws.meta(id), style = ws.style
-        let chat = m.hasChat && style.agentChat != ws.switchedPanes.contains(id)
+        let chat = ws.showsChat(id)
+        let zur = chat ? zurs.zur(pane: id, thread: m.thread?.session, host: ws.currentSession?.remote?.id) : nil
         let focused = peek ? ws.peekFocused : ws.tab.focus == id && !(ws.peekFocused && ws.peek != nil)
         let shape = RoundedRectangle(cornerRadius: style.paneCornerRadius, style: .continuous)
         let dark = scheme == .dark
@@ -1051,14 +1053,17 @@ struct PaneView: View {
                     .allowsHitTesting(!chat)
                 if chat {
                     let feed = PaneFeed.of(PaneFeed.key(id, m))
-                    PaneChat(pane: id, meta: m, host: ws.currentSession?.remote?.id, focused: focused && !ws.paletteOpen && !ws.sessionPickerOpen && ws.editor == nil,
-                             chatHost: ws.chatHost(id), feed: feed)
-                        .onAppear { if ws.currentSession?.remote != nil { feed.start(remotePane: id) } else { feed.start(pane: id) } }
-                        // Clear unless the pane is solid, so the chat shows the pane's wash and image like the terminal does.
-                        .background(style.focusedPaneSolid && backgroundImage == nil ? Theme.paneTint : .clear)
-                        // A tab switch reuses this view for another pane; a new identity starts its feed for that pane.
-                        .id(PaneFeed.key(id, m))
-                        .transition(.opacity)
+                    VStack(spacing: 0) {
+                        if let zur { ZurBar(captain: zur) }
+                        PaneChat(pane: id, meta: m, host: ws.currentSession?.remote?.id, focused: focused && !ws.paletteOpen && !ws.sessionPickerOpen && ws.editor == nil,
+                                 chatHost: ws.chatHost(id), feed: feed)
+                            .onAppear { if ws.currentSession?.remote != nil { feed.start(remotePane: id) } else { feed.start(pane: id) } }
+                            // Clear unless the pane is solid, so the chat shows the pane's wash and image like the terminal does.
+                            .background(style.focusedPaneSolid && backgroundImage == nil ? Theme.paneTint : .clear)
+                            // A tab switch reuses this view for another pane; a new identity starts its feed for that pane.
+                            .id(PaneFeed.key(id, m))
+                    }
+                    .transition(.opacity)
                 }
             }
             .frame(width: g.size.width, height: g.size.height, alignment: .topLeading)

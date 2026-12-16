@@ -108,4 +108,24 @@ final class ZurTests: XCTestCase {
         XCTAssertEqual(team.zurs.map(\.name), ["boss", "api", "ui"], "far's lead is a Zur on its own host")
         XCTAssertEqual([team.working, team.needs], [2, 3])
     }
+
+    /// The Zur bar sits on a Zur's own pane, the lead's too, and on no other agent pane.
+    @MainActor func testTheZurBarIsForAZursPaneOnly() throws {
+        func zur(_ name: String, pane: String, session: String, lead: String? = nil, host: ZurHost? = nil) throws -> Captain {
+            var fields: [String: Any] = ["name": name, "agent": "claude", "cwd": "/", "dir": "/", "status": "idle", "message": "", "digest": "",
+                                         "crew": [] as [Any], "pane": pane, "session": session]
+            if let lead { fields["lead"] = lead }
+            var c = try JSONDecoder().decode(Captain.self, from: JSONSerialization.data(withJSONObject: fields))
+            c.host = host
+            return c
+        }
+        let box = ZurHost(id: "h1", name: "stuart", session: "ws2")
+        let list = [try zur("giratina", pane: "t1", session: "s1"), try zur("reshiram", pane: "t2", session: "s2", lead: "giratina"),
+                    try zur("web", pane: "t1", session: "s3", host: box)]
+        XCTAssertEqual(Captains.zur(pane: "t1", thread: "s1", host: nil, in: list)?.name, "giratina", "the lead's pane")
+        XCTAssertEqual(Captains.zur(pane: "t2", thread: nil, host: nil, in: list)?.name, "reshiram", "a member's, by its pane here")
+        XCTAssertNil(Captains.zur(pane: "t5", thread: "s9", host: nil, in: list), "a plain agent pane")
+        XCTAssertEqual(Captains.zur(pane: "t7", thread: "s3", host: "h1", in: list)?.name, "web", "a remote Zur's tab here, by its chat")
+        XCTAssertNil(Captains.zur(pane: "t1", thread: "s1", host: "h1", in: list), "another host's pane with the same id")
+    }
 }
