@@ -69,10 +69,10 @@ function ticks(h) {
 function rowMenu(e, row, { c, m }) {
   e.preventDefault();
   const show = (pane) => () => { closeDashboard(); showPane(pane); };
-  const pane = m ? !c.host && m.pane : zurPane(c), join = !m && !c.host && crewCandidates(c);
+  const pane = m ? m.pane : zurPane(c), join = !m && !c.host && crewCandidates(c);
   const box = add(el('div', 'col'), ...(pane && !m ? [popRow({ name: 'right', title: 'Open Chat Split Right', click: () => openZur(c, 'horizontal') }),
     popRow({ name: 'down', title: 'Open Chat Split Down', click: () => openZur(c, 'vertical') }), popRow({ name: 'plus', title: 'Open Chat in Tab', click: () => openZur(c, null) })] : []),
-    pane && popRow({ name: m ? 'terminal' : 'window', title: m ? 'Show Pane' : 'Go to Its Workspace', click: show(pane) }),
+    pane && popRow({ name: m ? 'terminal' : 'window', title: m ? 'Show Pane' : 'Go to Its Workspace', click: m ? () => openCrew(c, m) : show(pane) }),
     pane && !m && popRow({ name: 'terminal', title: 'Show Terminal', click: () => { closeDashboard(); showTerminal(pane); } }),
     m && popRow({ name: 'x', title: 'Release from Crew', click: () => captain(['release', m.pane], c.host) }),
     join && el('div', 'group', 'Add Open Agent to Crew'),
@@ -100,8 +100,7 @@ function dashRow(r, lead, v) {
     pressable(row, 'button', `Show ${c.name} in the Zurs panel`, () => toggleCaptains(zurId(c)));
     row.ondblclick = () => openZur(c); // the lead's row too
   }
-  else if (!c.host) pressable(row, 'button', `Show ${name}`, () => { closeDashboard(); showPane(m.pane); }); // a remote crew's panes are the host's
-  else row.classList.add('still');
+  else pressable(row, 'button', `Show ${name}`, () => openCrew(c, m));
   row.oncontextmenu = (e) => rowMenu(e, row, r);
   return row;
 }

@@ -144,19 +144,18 @@ struct TeamDashboard: View {
     /// double-clicking a Zur's row (the lead's too) opens its chat full size.
     private func cell(_ r: Row, @ViewBuilder _ content: () -> some View) -> some View {
         Button {
-            if let m = r.crew { ws.showCrew(m.pane) } else { ws.captainShown = r.zur.id; ws.captainsOpen = true }
+            if let m = r.crew { ws.showCrew(m, of: r.zur) } else { ws.captainShown = r.zur.id; ws.captainsOpen = true }
         } label: {
             content().frame(maxHeight: .infinity).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .simultaneousGesture(TapGesture(count: 2).onEnded { if r.crew == nil { ws.openZur(r.zur, split: .horizontal) } })
-        .disabled(r.crew != nil && r.zur.host != nil) // a remote crew's panes are the host's
         .contextMenu { menu(r) }
     }
 
     @ViewBuilder private func menu(_ r: Row) -> some View {
         if let m = r.crew {
-            if r.zur.host == nil { Button("Show Pane") { ws.jump(to: m.pane) } }
+            Button("Show Pane") { if r.zur.host == nil { ws.jump(to: m.pane) } else { ws.showCrew(m, of: r.zur) } }
             Button("Release from Crew") { Task { await captains.run(["release", m.pane], on: r.zur.host) } }
         } else {
             if let pane = captains.localPane(r.zur, in: ws) {

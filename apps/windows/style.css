@@ -208,7 +208,7 @@ dialog input:not([type=checkbox]):not([type=range]), dialog select, dialog form 
 /* One table: a grid per row with the same fixed and shared columns, so the rows line up. */
 #dashboard .dtable { margin-top: 14px; }
 #dashboard .drow { display: grid; grid-template-columns: 210px 110px minmax(0, 1fr) minmax(230px, 1fr); gap: 16px; align-items: center; height: 40px; border-bottom: 0.5px solid var(--i10); cursor: pointer; }
-#dashboard .drow:not(.dcols, .dfoot, .still):hover { background: var(--i3); } #dashboard .drow.still { cursor: default; }
+#dashboard .drow:not(.dcols, .dfoot):hover { background: var(--i3); }
 #dashboard .dcols { height: auto; padding-bottom: 6px; font: 600 10px var(--ui); letter-spacing: 0.04em; text-transform: uppercase; color: var(--i50); cursor: default; }
 #dashboard .dfoot { height: auto; padding-top: 6px; border: none; align-items: start; font-size: 11px; color: var(--soft); cursor: default; }
 #dashboard .legend { grid-column: 1 / 4; gap: 14px; } #dashboard .legend .row { gap: 5px; } #dashboard .legend .seg { position: static; width: 8px; height: 8px; border-radius: 2px; }

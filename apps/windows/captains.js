@@ -1,7 +1,7 @@
 // Zurs (they were called Captains): long-lived agents that lead a crew of agent panes, as the Mac's Captains.swift.
 // zurafa-orch's `captain` commands keep them (run by the daemon through `ui.orch`, on a remote workspace's host
 // when given its session); this file is the whole Windows side.
-const captains = { list: [], byHost: {}, open: false, shown: null, problem: '', seen: null, readHosts: new Set(), tick: 0, info: false, chat: null, folded: new Set(),
+const captains = { list: [], byHost: {}, open: false, shown: null, problem: '', seen: null, blocked: null, readHosts: new Set(), tick: 0, info: false, chat: null, folded: new Set(),
   top: el('div'), head: el('div', 'zurhead'), room: el('div', 'room scroll'), chatRoom: el('div', 'chatroom'), idle: el('div') };
 captains.chatRoom.append(captains.idle);
 const captainsPanel = add(el('aside'), captains.top, captains.head, captains.room, captains.chatRoom);
@@ -50,6 +50,14 @@ function publishCaptains() {
     else if (!(captains.open && shownCaptain() && zurId(shownCaptain()) === zurId(c))) say(`${title}: ${n.text}`);
   }
   captains.seen = seen;
+  // A remote crew member that got stuck, and nobody here has its tab open (an open one tells of itself).
+  const crew = Model.crewNews(list, captains.blocked, captains.readHosts, (c, m) => Model.remoteTab(ordered(), c.host.id, m.session));
+  for (const { c, m } of crew.news) {
+    const title = `${m.label || m.pane} (${c.name} · ${c.host.name}) needs you`;
+    if (!document.hasFocus()) zurafa.notify({ pane: `crew:${zurId(c)}:${m.pane}`, title, body: m.message });
+    else say(`${title}: ${m.message}`);
+  }
+  captains.blocked = crew.was;
   for (const id of Object.keys(captains.byHost)) captains.readHosts.add(id);
   if (JSON.stringify(list) === JSON.stringify(captains.list)) return;
   captains.list = list;
@@ -78,7 +86,7 @@ async function captain(args, host) {
 function zurPane(c) {
   if (!c.pane) return null;
   if (!c.host) return home(c.pane) ? c.pane : null;
-  return c.session && ordered().filter((s) => s.remote?.id === c.host.id).flatMap((s) => Object.keys(s.blocks)).find((id) => s_resume(id) === c.session) || null;
+  return Model.remoteTab(ordered(), c.host.id, c.session);
 }
 /** The chat session a pane's agent reported. */
 const s_resume = (id) => ordered().map((s) => s.blocks[id]).find(Boolean)?.resume?.session;
@@ -105,13 +113,32 @@ async function startZur(name, host) {
   if (!pane || !host) return !!pane;
   const c = captains.list.find((x) => x.name === name && x.host?.id === host.id);
   if (!c) return false;
-  if (zurPane(c)) return true;
+  return openRemotePane(host, { pane, label: `zur: ${name}`, session: c.session, agent: c.agent }, true);
+}
+/** Shows pane `pane` of remote `host` (a Zur's, or its crew's: pane ids there are the host's) in a tab here attached
+ * to it, the one already open for its chat `session` if any; `background` opens it behind the tab in view. Answers
+ * whether it's there. */
+async function openRemotePane(host, { pane, label, session, agent }, background = false) {
+  let id = Model.remoteTab(ordered(), host.id, session);
   try {
-    const tab = await request({ type: 'layout.tab', session: host.session, label: `zur: ${name}`, cols: 80, rows: 24, attach: pane, background: true });
-    // Tells the tab which chat it shows, so zurPane finds it and the panel shows the Zur's chat at once.
-    if (c.session && tab?.terminal) await request({ type: 'layout.resume', block: tab.terminal, agent: c.agent.split(/[\\/]/).pop(), session: c.session }).catch(() => {});
-    return true;
-  } catch (e) { captains.problem = e.message; drawCaptains(); return false; }
+    if (!id) {
+      id = (await request({ type: 'layout.tab', session: host.session, label, cols: 80, rows: 24, attach: pane, ...(background && { background }) }))?.terminal;
+      // Tells the tab which chat it shows, so it's found again and opens as that chat at once.
+      if (session && agent && id) await request({ type: 'layout.resume', block: id, agent: agent.split(/[\\/]/).pop(), session }).catch(() => {});
+    }
+  } catch (e) { captains.problem = e.message; drawCaptains(); if (!background) say(e.message); return false; }
+  if (background || !id) return true;
+  closeDashboard();
+  // A new tab may not be in the snapshot yet: its workspace is enough to show it.
+  const x = home(id) || ordered().find((s) => s.session_id === host.session);
+  if (x) await reveal(x, id);
+  return true;
+}
+/** Shows crew member `m` of Zur `c`: its pane here, or for a remote Zur a tab here attached to it. */
+function openCrew(c, m) {
+  if (c.host) return openRemotePane(c.host, { pane: m.pane, label: m.label || m.pane, session: m.session, agent: m.agent });
+  closeDashboard();
+  showPane(m.pane);
 }
 const showPane = (id) => { const x = home(id); if (x) reveal(x, id); };
 /** Shows the pane as its terminal, not its chat. */
@@ -449,8 +476,7 @@ function zurMenu(anchor, c, inBar) {
 function crewChip(c, m) {
   const chip = add(el('span', 'chip'), captainDot(m.status), el('span', 'ell', m.label || m.pane));
   chip.title = m.message || m.label || m.pane;
-  // A remote crew's panes are the host's, not this app's.
-  if (!c.host) pressable(chip, 'button', m.label || m.pane, () => { closeDashboard(); showPane(m.pane); });
+  pressable(chip, 'button', m.label || m.pane, () => openCrew(c, m));
   chip.oncontextmenu = (e) => rowMenu(e, chip, { c, m });
   return chip;
 }

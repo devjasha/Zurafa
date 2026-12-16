@@ -178,6 +178,44 @@ pub fn parse(body: &str) -> Option<Report> {
         },
     ))
 }
+/// The body `parse` reads back as `Report::Set(id, r)`, so a bridge can forward a record it got
+/// as an event. `title` and `msg` are cut to `parse`'s limits on a character boundary.
+pub fn body(id: &str, r: &Record) -> String {
+    let b64 = |s: &str, max: usize| {
+        let mut n = s.len().min(max);
+        while !s.is_char_boundary(n) {
+            n -= 1;
+        }
+        STANDARD.encode(&s[..n])
+    };
+    let state = match r.state {
+        State::Idle => "idle",
+        State::Working => "working",
+        State::Done => "done",
+        State::Blocked => "blocked",
+        State::Error => "error",
+    };
+    let mut out = vec![format!("state={state}")];
+    if let Some(k) = &r.kind {
+        out.push(format!("kind={}", match k { Kind::Permission => "permission", Kind::Question => "question", Kind::Auth => "auth" }));
+    }
+    if let Some(p) = r.progress {
+        out.push(format!("progress={p}"));
+    }
+    if let Some(a) = &r.app {
+        out.push(format!("app={a}"));
+    }
+    if let Some(t) = &r.title {
+        out.push(format!("title={}", b64(t, 192)));
+    }
+    if let Some(m) = &r.msg {
+        out.push(format!("msg={}", b64(m, 2048)));
+    }
+    if !id.is_empty() {
+        out.push(format!("id={id}"));
+    }
+    out.join(":")
+}
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Records {
     pub records: BTreeMap<String, Record>,
@@ -323,6 +361,27 @@ impl Records {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn body_is_the_inverse_of_parse() {
+        let full = Record {
+            state: State::Blocked,
+            kind: Some(Kind::Permission),
+            progress: Some(40),
+            app: Some("claude".into()),
+            title: Some("Bash: ls ü".into()),
+            msg: Some("Claude needs your permission".into()),
+        };
+        for id in ["", "agent/a1b2", "x"] {
+            assert_eq!(parse(&body(id, &full)), Some(Report::Set(id.into(), full.clone())));
+        }
+        let idle = Record { state: State::Idle, kind: None, progress: None, app: None, title: None, msg: None };
+        assert_eq!(body("", &idle), "state=idle");
+        assert_eq!(parse(&body("", &idle)), Some(Report::Set(String::new(), idle)));
+        // Too long for a report: cut on a character boundary, still parses.
+        let long = Record { title: Some("é".repeat(200)), msg: Some("ä".repeat(1500)), ..full };
+        let Some(Report::Set(_, r)) = parse(&body("agent/a", &long)) else { panic!("long record did not parse") };
+        assert_eq!((r.title.unwrap().len(), r.msg.unwrap().len()), (192, 2048));
+    }
     #[test]
     fn replacement_hierarchy_and_lifetime() {
         let mut r = Records::default();

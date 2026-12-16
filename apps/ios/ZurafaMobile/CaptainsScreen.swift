@@ -151,16 +151,25 @@ import SwiftUI
         }
         guard let remote = await run(["start", name], on: host), !remote.isEmpty else { return }
         guard let c = list.first(where: { $0.name == name && $0.host == host }), localPane(c) == nil else { return }
+        _ = await attach(remote, on: host, label: "zur: \(name)", session: c.session, agent: c.agent, background: true)
+    }
+
+    /// A tab on the Mac attached to pane `remote` of `host` (a Zur's or its crew's: pane ids there are the host's), the
+    /// one open for its chat `session` if any; `background` opens it behind the Mac's tab in view. Answers its pane.
+    func attach(_ remote: String, on host: ZurHost, label: String, session: String?, agent: String?, background: Bool) async -> String? {
+        let mac = MacClient.shared
+        if let session, let open = mac.sessions.filter({ $0.remote?.id == host.id }).flatMap(\.blocks).first(where: { $0.value.resume?.session == session }) { return open.key }
         do {
-            let tab = try await mac.request(["type": .string("layout.tab"), "session": .string(host.session), "label": .string("zur: \(name)"),
-                                             "cols": .number(80), "rows": .number(24), "attach": .string(remote), "background": .bool(true)])
-            guard let pane = tab.terminal else { return }
-            // Tells the tab which chat it shows, so its chat and picture find the Zur at once.
-            if let session = c.session {
+            let tab = try await mac.request(["type": .string("layout.tab"), "session": .string(host.session), "label": .string(label),
+                                             "cols": .number(80), "rows": .number(24), "attach": .string(remote), "background": .bool(background)])
+            guard let pane = tab.terminal else { return nil }
+            // Tells the tab which chat it shows, so it's found again and its chat and picture show at once.
+            if let session, let agent {
                 _ = try? await mac.request(["type": .string("layout.resume"), "block": .string(pane),
-                                            "agent": .string((c.agent as NSString).lastPathComponent), "session": .string(session)])
+                                            "agent": .string((agent as NSString).lastPathComponent), "session": .string(session)])
             }
-        } catch { problem = error.localizedDescription }
+            return pane
+        } catch { problem = error.localizedDescription; return nil }
     }
 }
 
@@ -446,11 +455,11 @@ private struct PhoneTeamRow: View {
                     }
                     ForEach(captain.crew) { m in
                         let name = m.label.isEmpty ? m.pane : m.label
-                        // A remote crew's panes are the host's, not the Mac's: shown, not opened.
-                        Button { mac.openPane = m.pane; captains.open = false } label: {
+                        // A remote crew's panes are the host's: the Mac gets a tab attached to it, and that opens.
+                        Button { openCrew(m) } label: {
                             avatar(name: name, status: m.status, size: 32, needs: 0) { initial(name, size: 32) }.padding(.top, 4)
                         }
-                        .buttonStyle(.plain).disabled(captain.host != nil)
+                        .buttonStyle(.plain)
                         .contextMenu {
                             copy(m.message)
                             Button("Release from Crew", systemImage: "person.badge.minus") {
@@ -487,6 +496,16 @@ private struct PhoneTeamRow: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(name), \(status == "closed" ? "not running" : status)" + (needs > 0 ? ", \(needs) waiting on you" : ""))
+    }
+
+    /// Opens crew member `m`: its pane on the Mac, or for a remote Zur the Mac's tab attached to it.
+    private func openCrew(_ m: CaptainCrew) {
+        guard let host = captain.host else { mac.openPane = m.pane; captains.open = false; return }
+        Task {
+            guard let pane = await captains.attach(m.pane, on: host, label: m.label.isEmpty ? m.pane : m.label, session: m.session, agent: m.agent, background: false) else { return }
+            mac.openPane = pane
+            captains.open = false
+        }
     }
 
     private func initial(_ name: String, size: CGFloat) -> some View {

@@ -161,6 +161,10 @@ struct CaptainCrew: Decodable, Hashable, Identifiable {
     let label: String
     let status: String
     let message: String
+    /// Its agent and chat, once it reported one (nil from an older zurafa-orch): how a tab attached to a
+    /// remote crew member's pane is found again.
+    var agent: String?
+    var session: String?
     var id: String { pane }
 }
 

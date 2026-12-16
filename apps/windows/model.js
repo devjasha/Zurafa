@@ -185,6 +185,21 @@
     const news = list.flatMap((c) => (read.has(c.host?.id || '') ? (c.needs || []).filter((n) => !seen?.has(key(c, n))).map((n) => ({ c, n })) : []));
     return { news, seen: new Set(list.flatMap((c) => (c.needs || []).map((n) => key(c, n)))) };
   }
+  /** The pane in one of host `hostId`'s workspaces whose agent reported chat `session`: the tab here attached to
+   * a pane of that host (a remote Zur's, or its crew's), or null. `sessions` are the snapshot's workspaces. */
+  const remoteTab = (sessions, hostId, session) => (session && sessions.filter((s) => s.remote?.id === hostId)
+    .flatMap((s) => Object.entries(s.blocks)).find(([, b]) => b.resume?.session === session)?.[0]) || null;
+  /** The remote crew members of `list` to tell of: blocked now, not in `was` (the keys blocked in the list last looked
+   * at), of hosts in `read`, with no tab here (`attached(c, m)`). Answers them and the next `was`. */
+  function crewNews(list, was, read, attached) {
+    const key = (c, m) => `${zurId(c)}:${m.pane}`, now = new Set(), news = [];
+    for (const c of list) for (const m of (c.host && c.crew) || []) {
+      if (m.status !== 'blocked') continue;
+      now.add(key(c, m));
+      if (!was?.has(key(c, m)) && read.has(c.host.id) && !attached(c, m)) news.push({ c, m });
+    }
+    return { news, was: now };
+  }
   const zurSpec = (c) => `${c.name}@${c.host.name}`;
   /** Who leads Zur `x` in `list`: for a remote one, the Zur here that names it a member, else its host's own lead. */
   function zurLead(x, list) {
@@ -350,6 +365,6 @@
     return true;
   }
 
-  root.Model = { chatPages, pagesQuery, pagesEarlier, pagesTake, pagesPrepend, asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurId, zurNews, zurLead, zurTree, zurTeam, zurBar, zurHome, zurClosing, zurCloseTab, zurInView, zurOpening, zurRail, zurDashboard, dashboardLead, zurAge, zurHistory, typing, theme, shells, base, staleChats };
+  root.Model = { chatPages, pagesQuery, pagesEarlier, pagesTake, pagesPrepend, asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurId, zurNews, remoteTab, crewNews, zurLead, zurTree, zurTeam, zurBar, zurHome, zurClosing, zurCloseTab, zurInView, zurOpening, zurRail, zurDashboard, dashboardLead, zurAge, zurHistory, typing, theme, shells, base, staleChats };
   if (typeof module !== 'undefined') module.exports = root.Model;
 })(globalThis);

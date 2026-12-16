@@ -209,6 +209,36 @@ test('each Zur request is told of once, whatever order the hosts answer in', () 
   assert.deepEqual(run([[...first].reverse(), second, second]), want, 'a request still there is not told again');
 });
 
+test('a remote pane\'s tab here is found by its chat, on its own host only', () => {
+  const ws = (id, host, blocks) => ({ session_id: id, remote: host && { id: host }, blocks });
+  const sessions = [ws('default', null, { t1: { resume: { session: 'abc' } } }),
+    ws('r1', 'mac', { t2: { resume: { session: 'zur' } }, t3: {} }), ws('r2', 'mac', { t4: { resume: { session: 'abc' } } }),
+    ws('r3', 'pi', { t5: { resume: { session: 'pi-chat' } } })];
+  assert.equal(M.remoteTab(sessions, 'mac', 'abc'), 't4', 'in a second workspace of the host, not the local t1');
+  assert.equal(M.remoteTab(sessions, 'mac', 'zur'), 't2');
+  assert.equal(M.remoteTab(sessions, 'mac', 'pi-chat'), null, 'another host\'s');
+  assert.equal(M.remoteTab(sessions, 'mac', null), null, 'no session reported yet');
+  assert.equal(M.remoteTab(sessions, 'mac', undefined), null, 'an older orch');
+});
+
+test('a remote crew member that gets stuck is told of once, unless its tab is open here', () => {
+  const mac = { id: 'mac', name: 'Mac' };
+  const zur = (host, ...crew) => ({ name: 'g', host, crew: crew.map(([pane, status]) => ({ pane, status })) });
+  const none = () => false;
+  let r = M.crewNews([zur(mac, ['t43', 'blocked'])], null, new Set(), none);
+  assert.deepEqual(r.news, [], 'a host\'s first answer tells of nothing');
+  r = M.crewNews([zur(mac, ['t43', 'blocked'], ['t44', 'blocked'])], r.was, new Set(['mac']), none);
+  assert.deepEqual(r.news.map(({ m }) => m.pane), ['t44']);
+  r = M.crewNews([zur(mac, ['t43', 'blocked'], ['t44', 'blocked'])], r.was, new Set(['mac']), none);
+  assert.deepEqual(r.news, [], 'still blocked: not again');
+  r = M.crewNews([zur(mac, ['t43', 'working'])], r.was, new Set(['mac']), none);
+  r = M.crewNews([zur(mac, ['t43', 'blocked'])], r.was, new Set(['mac']), none);
+  assert.deepEqual(r.news.map(({ m }) => m.pane), ['t43'], 'blocked again after a turn');
+  r = M.crewNews([zur(mac, ['t45', 'blocked'])], r.was, new Set(['mac']), (c, m) => m.pane === 't45');
+  assert.deepEqual(r.news, [], 'its tab here tells of it');
+  assert.deepEqual(M.crewNews([zur(null, ['t1', 'blocked'])], new Set(), new Set(['']), none).news, [], 'local crew is told of by its own pane');
+});
+
 test('kept chats drop when their pane is gone or past the cap, never while shown', () => {
   const c = (key, pane, held, at) => ({ key, pane, held, at });
   const kept = [c('a', 't1', false, 1), c('b', 't2', false, 3), c('c', 't3', false, 2), c('d', 'gone', false, 9), c('e', 'gone', true, 0), c('f', 't4', true, 0)];

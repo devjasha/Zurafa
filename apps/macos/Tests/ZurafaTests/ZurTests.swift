@@ -33,6 +33,14 @@ final class ZurTests: XCTestCase {
         XCTAssertEqual(here.id, "web@h1")
     }
 
+    func testACrewMemberNamesItsChatOnceKnown() throws {
+        let json = #"[{"pane":"t43","label":"prompt-test","status":"blocked","message":"","agent":"claude","session":"abc"},{"pane":"t44","label":"","status":"working","message":""}]"#
+        let crew = try JSONDecoder().decode([CaptainCrew].self, from: Data(json.utf8))
+        XCTAssertEqual(crew[0].session, "abc")
+        XCTAssertEqual(crew[0].agent, "claude")
+        XCTAssertNil(crew[1].session, "an older zurafa-orch sends neither")
+    }
+
     @MainActor func testATeamIsATreeAcrossDevices() throws {
         func zur(_ name: String, lead: String? = nil, remote: [String]? = nil, host: ZurHost? = nil) throws -> Captain {
             var fields: [String: Any] = ["name": name, "agent": "claude", "cwd": "/", "dir": "/", "status": "idle", "message": "", "digest": "", "crew": [] as [Any]]

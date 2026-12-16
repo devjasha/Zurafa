@@ -544,6 +544,33 @@ fn report_foreground(out: &mut impl Write, process: &Value) {
     let _ = write!(out, "\x1b]7501;fg;{body}\x1b\\").and_then(|_| out.flush());
 }
 
+/// The OSC 7501 reports that carry an attached pane's statuses into the tab: the host's daemon
+/// strips them from a normal pane's output, so they come from its events. Without them the tab
+/// has no blocked record, so no Approve/Deny.
+fn status_reports(frame: &Value, block: &str) -> Vec<String> {
+    use zurafa_events::status::{body, Record};
+    let osc = |b: String| format!("\x1b]7501;{b}\x1b\\");
+    let event = &frame["event"];
+    match frame["type"].as_str() {
+        Some("events.subscribed") => {
+            let b = frame["snapshot"]["sessions"].as_object().into_iter().flatten().map(|(_, s)| &s["blocks"][block]).find(|b| !b.is_null());
+            let records = b.and_then(|b| b["statuses"]["records"].as_object()).into_iter().flatten();
+            records.filter_map(|(id, r)| Some(osc(body(id, &serde_json::from_value::<Record>(r.clone()).ok()?)))).collect()
+        }
+        Some("events.event") if event["block_id"] == block => match event["name"].as_str() {
+            Some("program_status_changed") => {
+                let p = &event["payload"];
+                serde_json::from_value::<Record>(p["record"].clone()).map(|r| vec![osc(body(p["id"].as_str().unwrap_or_default(), &r))]).unwrap_or_default()
+            }
+            Some("program_status_removed") => event["payload"]["ids"].as_array().into_iter().flatten().filter_map(Value::as_str)
+                .map(|id| osc(if id.is_empty() { "state=clear".into() } else { format!("state=clear:id={id}") }))
+                .collect(),
+            _ => vec![],
+        },
+        _ => vec![],
+    }
+}
+
 /// Closes the remote terminal (and its block in the remote layout), then exits with `code`.
 fn finish(writer: &Writer, terminal: &str, code: i32) -> ! {
     if !ATTACHED.load(Ordering::Relaxed) {
@@ -660,8 +687,14 @@ pub fn run(dest: Vec<String>) -> ! {
         };
         if !id.is_empty() {
             *terminal.lock().unwrap() = Some(id.clone());
+            let mut types = vec!["terminal.child_exited", "terminal.process_changed"];
+            // A pane the bridge spawned passes its own OSC 7501 through; only an attached one needs its statuses.
+            let attached = ATTACHED.load(Ordering::Relaxed);
+            if attached {
+                types.extend(["terminal.program_status_changed", "terminal.program_status_removed"]);
+            }
             writer.send(json!({"id":3,"type":"events.subscribe","subscription":"exit",
-                "filter":{"block":id,"types":["terminal.child_exited","terminal.process_changed"]}}));
+                "filter":{"block":id,"types":types}}));
             if !first {
                 notice("Reconnected.");
                 // Nudge full-screen programs into redrawing.
@@ -673,6 +706,11 @@ pub fn run(dest: Vec<String>) -> ! {
             let frames = stash.into_iter().map(Ok).chain(std::iter::from_fn(|| Some(read_frame(&mut from))));
             for frame in frames {
                 let Ok(v) = frame else { break };
+                if attached {
+                    for r in status_reports(&v, &id) {
+                        let _ = out.write_all(r.as_bytes()).and_then(|_| out.flush());
+                    }
+                }
                 match v["type"].as_str() {
                     Some("output") if v["terminal"] == id.as_str() => {
                         let chunk_end = v["end"].as_u64().unwrap_or(0);
@@ -725,6 +763,26 @@ pub fn run(dest: Vec<String>) -> ! {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_attached_panes_statuses_become_reports() {
+        let blocked = json!({"state":"blocked","kind":"permission","msg":"hi"});
+        let subscribed = json!({"type":"events.subscribed","snapshot":{"sessions":{
+            "default":{"blocks":{"t1":{"statuses":{"records":{"":{"state":"done"}}}}}},
+            "zur-g":{"blocks":{"t43":{"statuses":{"records":{"":blocked,"agent/a1":{"state":"working","app":"claude"}}}}}}}}});
+        assert_eq!(status_reports(&subscribed, "t43"), [
+            "\x1b]7501;state=blocked:kind=permission:msg=aGk=\x1b\\",
+            "\x1b]7501;state=working:app=claude:id=agent/a1\x1b\\",
+        ]);
+        let event = |name: &str, block: &str, payload: Value| json!({"type":"events.event","event":{"block_id":block,"name":name,"payload":payload}});
+        let changed = event("program_status_changed", "t43", json!({"id":"agent/a1","record":{"state":"done"},"reason":"report"}));
+        assert_eq!(status_reports(&changed, "t43"), ["\x1b]7501;state=done:id=agent/a1\x1b\\"]);
+        let removed = event("program_status_removed", "t43", json!({"ids":["agent/a1",""],"reason":"clear"}));
+        assert_eq!(status_reports(&removed, "t43"), ["\x1b]7501;state=clear:id=agent/a1\x1b\\", "\x1b]7501;state=clear\x1b\\"]);
+        assert!(status_reports(&changed, "t9").is_empty(), "another block's");
+        assert!(status_reports(&subscribed, "t9").is_empty());
+        assert!(status_reports(&json!({"type":"output","terminal":"t43"}), "t43").is_empty());
+    }
 
     #[test]
     fn remote_scripts_are_single_quoted_posix_sh() {

@@ -918,6 +918,10 @@ zurafa.onLink(async (l) => {
 zurafa.onReveal((id) => {
   if (id.startsWith('hermes:')) return toggleHermes(id.slice(7));
   if (id.startsWith('captain:')) return toggleCaptains(id.slice(8));
+  if (id.startsWith('crew:')) {
+    const [c, m] = captains.list.flatMap((c) => (c.crew || []).map((m) => [c, m])).find(([c, m]) => id === `crew:${zurId(c)}:${m.pane}`) || [];
+    return m && openCrew(c, m);
+  }
   const x = home(id);
   if (x) reveal(x, id);
 });

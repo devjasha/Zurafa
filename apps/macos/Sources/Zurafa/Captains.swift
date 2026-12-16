@@ -160,8 +160,31 @@ enum ZurPaneAction: Equatable { case close, sendBack, confirmStop, move, focus, 
     /// The pane on this Mac that shows the Zur's chat: its own, or for a remote Zur the tab here attached to it.
     func localPane(_ c: Captain, in ws: Workspace) -> String? {
         guard let host = c.host else { return c.pane.flatMap { ws.metas[$0] == nil ? nil : $0 } }
-        guard c.pane != nil, let session = c.session else { return nil }
+        guard c.pane != nil else { return nil }
+        return remoteTab(host, session: c.session, in: ws)
+    }
+
+    /// The tab here attached to a pane of remote `host` whose agent reported chat `session`.
+    func remoteTab(_ host: ZurHost, session: String?, in ws: Workspace) -> String? {
+        guard let session else { return nil }
         return ws.orderedSessions.filter { $0.remote?.id == host.id }.flatMap { $0.blocks.keys }.first { ws.meta($0).thread?.session == session }
+    }
+
+    /// A tab here attached to pane `remote` of `host` (a Zur's or its crew's: pane ids there are the host's), the one
+    /// open for its chat `session` if any; `background` opens it behind the tab in view. Answers its pane here.
+    func attach(_ remote: String, on host: ZurHost, label: String, session: String?, agent: String?, background: Bool, in ws: Workspace) async -> String? {
+        if let open = remoteTab(host, session: session, in: ws) { return open }
+        do {
+            let tab = try await DaemonClient.shared.request(["type": .string("layout.tab"), "session": .string(host.session), "label": .string(label),
+                                                              "cols": .number(80), "rows": .number(24), "attach": .string(remote), "background": .bool(background)])
+            guard let pane = tab.terminal else { return nil }
+            // Tells the tab which chat it shows, so it's found again and its chat view and picture show at once.
+            if let session, let agent {
+                _ = try? await DaemonClient.shared.request(["type": .string("layout.resume"), "block": .string(pane),
+                                                            "agent": .string((agent as NSString).lastPathComponent), "session": .string(session)])
+            }
+            return pane
+        } catch { problem = error.localizedDescription; return nil }
     }
 
     /// Starts the Zur if closed, in a tab behind the one in view, so its chat shows in the panel; a
@@ -172,17 +195,8 @@ enum ZurPaneAction: Equatable { case close, sendBack, confirmStop, move, focus, 
             return
         }
         guard let remote = await run(["start", name], on: host), !remote.isEmpty else { return }
-        guard let c = list.first(where: { $0.name == name && $0.host == host }), localPane(c, in: ws) == nil else { return }
-        do {
-            let tab = try await DaemonClient.shared.request(["type": .string("layout.tab"), "session": .string(host.session), "label": .string("zur: \(name)"),
-                                                              "cols": .number(80), "rows": .number(24), "attach": .string(remote), "background": .bool(true)])
-            guard let pane = tab.terminal else { return }
-            // Tells the tab which chat it shows, so its chat view and picture find the Zur at once.
-            if let session = c.session {
-                _ = try? await DaemonClient.shared.request(["type": .string("layout.resume"), "block": .string(pane),
-                                                            "agent": .string((c.agent as NSString).lastPathComponent), "session": .string(session)])
-            }
-        } catch { problem = error.localizedDescription }
+        guard let c = list.first(where: { $0.name == name && $0.host == host }) else { return }
+        _ = await attach(remote, on: host, label: "zur: \(name)", session: c.session, agent: c.agent, background: true, in: ws)
     }
 
     /// Puts a pane's chat in Zur `name`'s crew: here by its pane, on a remote host by its chat
@@ -862,7 +876,7 @@ struct CrewStrip: View {
     }
 
     private func chip(_ m: CaptainCrew, name: String) -> some View {
-        Button { ws.showCrew(m.pane) } label: {
+        Button { ws.showCrew(m, of: captain) } label: {
             HStack(spacing: 6) {
                 Circle().fill(Color.captainStatus(m.status)).frame(width: 7, height: 7)
                 Text(name).font(.system(size: 12)).lineLimit(1)
@@ -872,10 +886,9 @@ struct CrewStrip: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .disabled(captain.host != nil) // a remote crew's panes are the host's
         .help([name, CaptainsPanel.status(m.status), m.message].filter { !$0.isEmpty }.joined(separator: " · "))
         .contextMenu {
-            if captain.host == nil { Button("Go to Its Tab") { ws.jump(to: m.pane) } }
+            Button("Go to Its Tab") { if captain.host == nil { ws.jump(to: m.pane) } else { ws.showCrew(m, of: captain) } }
             Button("Release from Crew") { Task { await Captains.shared.run(["release", m.pane], on: captain.host) } }
         }
     }
@@ -895,6 +908,16 @@ extension Workspace {
     func showCrew(_ pane: String) {
         dashboard = nil
         if tabs.contains(where: { $0.panes.contains(pane) }) && !tab.panes.contains(pane) { openPeek(pane) } else { jump(to: pane) }
+    }
+
+    /// Shows crew member `m` of Zur `c`: its pane here, or for a remote Zur a tab here attached to it.
+    func showCrew(_ m: CaptainCrew, of c: Captain) {
+        guard let host = c.host else { return showCrew(m.pane) }
+        dashboard = nil
+        Task {
+            let label = m.label.isEmpty ? m.pane : m.label
+            if let pane = await Captains.shared.attach(m.pane, on: host, label: label, session: m.session, agent: m.agent, background: false, in: self) { await revealChat(pane) }
+        }
     }
 
     /// The Zur the panel shows: the one picked, else the first (a lead, as the list starts with this Mac's).
