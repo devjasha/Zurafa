@@ -240,6 +240,14 @@
     const ids = [...x.windows.flatMap(panes), ...(x.hidden || [])].filter((id) => id !== c.pane), st = ids.map(stateOf);
     return { panes: ids, working: st.includes('working'), attention: st.some((s) => s === 'blocked' || s === 'error') };
   }
+  /** Where a Zur's "Go to Its Workspace" goes, as { title, session } or { title, pane }, or null: its own local zur-NAME
+   *  when there is one (`sessions` by id) and its pane isn't in it; else its `pane`, which is in workspace `home`. With
+   *  no zur-NAME, a pane moved into a user workspace is "Show Its Pane": that workspace isn't the Zur's. */
+  function zurGoTo(c, sessions, pane, home) {
+    const x = !c.host && sessions[zurHome(c)];
+    if (x && !x.remote && home !== x.session_id) return { title: 'Go to Its Workspace', session: x.session_id };
+    return pane ? { title: c.host || home === zurHome(c) ? 'Go to Its Workspace' : 'Show Its Pane', pane } : null;
+  }
   /** What closing a pane does, as the Mac's Captains.closing: 'close', or for a Zur on this PC 'sendBack' (home rather
    *  than end), or in its own workspace 'confirmStop'. A remote Zur's tab here only attaches to it. */
   const zurClosing = (isZur, inOwnWorkspace, remote) => (!isZur || remote ? 'close' : inOwnWorkspace ? 'confirmStop' : 'sendBack');
@@ -370,6 +378,6 @@
     return true;
   }
 
-  root.Model = { chatPages, pagesQuery, pagesEarlier, pagesTake, pagesPrepend, asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurId, zurNews, zurLead, zurTree, zurTeam, zurBar, zurHome, zurWorkspace, zurSplit, zurRow, zurClosing, zurCloseTab, zurInView, zurOpening, zurRail, zurDashboard, dashboardLead, zurAge, zurHistory, typing, theme, shells, base, staleChats };
+  root.Model = { chatPages, pagesQuery, pagesEarlier, pagesTake, pagesPrepend, asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurId, zurNews, zurLead, zurTree, zurTeam, zurBar, zurHome, zurWorkspace, zurSplit, zurRow, zurGoTo, zurClosing, zurCloseTab, zurInView, zurOpening, zurRail, zurDashboard, dashboardLead, zurAge, zurHistory, typing, theme, shells, base, staleChats };
   if (typeof module !== 'undefined') module.exports = root.Model;
 })(globalThis);

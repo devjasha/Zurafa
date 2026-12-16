@@ -393,3 +393,14 @@ test('a Zur\'s row folds in the other panes of its workspace', () => {
   assert.deepEqual(M.zurRow(c, { windows: [] }, of), { panes: [], working: false, attention: false }, 'zur-NAME with no tabs');
   assert.deepEqual(M.zurRow({ name: 'api', pane: null }, { windows: [win('t4')] }, of), { panes: ['t4'], working: false, attention: false }, 'not running');
 });
+
+test('a Zur\'s "Go to Its Workspace" selects zur-NAME, else shows its pane moved out', () => {
+  const c = { name: 'api', host: null }, zws = { session_id: 'zur-api', remote: null }, sessions = { 'zur-api': zws, default: { session_id: 'default' } };
+  assert.deepEqual(M.zurGoTo(c, sessions, 't1', 'zur-api'), { title: 'Go to Its Workspace', pane: 't1' }, 'at home: to its pane there');
+  assert.deepEqual(M.zurGoTo(c, sessions, 't1', 'default'), { title: 'Go to Its Workspace', session: 'zur-api' }, 'moved out, zur-NAME still there: to zur-NAME');
+  assert.deepEqual(M.zurGoTo(c, sessions, null, undefined), { title: 'Go to Its Workspace', session: 'zur-api' }, 'not running: still its workspace');
+  assert.deepEqual(M.zurGoTo(c, { default: sessions.default }, 't1', 'default'), { title: 'Show Its Pane', pane: 't1' }, 'moved out, no zur-NAME: to the pane');
+  assert.deepEqual(M.zurGoTo(c, { 'zur-api': { session_id: 'zur-api', remote: { id: 'mac' } } }, 't1', 'default'), { title: 'Show Its Pane', pane: 't1' }, 'a remote zur-NAME isn\'t its');
+  assert.equal(M.zurGoTo(c, {}, null, undefined), null, 'nowhere to go');
+  assert.deepEqual(M.zurGoTo({ name: 'web', host: { id: 'mac' } }, sessions, 't9', 'w1'), { title: 'Go to Its Workspace', pane: 't9' }, 'a remote Zur: its tab here');
+});

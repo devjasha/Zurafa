@@ -116,6 +116,11 @@ async function startZur(name, host) {
   } catch (e) { captains.problem = e.message; drawCaptains(); return false; }
 }
 const showPane = (id) => { const x = home(id); if (x) reveal(x, id); };
+/** A Zur's "Go to Its Workspace" or "Show Its Pane" (Model.zurGoTo), as { title, click }, or null. */
+function zurGo(c, pane = zurPane(c)) {
+  const g = Model.zurGoTo(c, snap?.sessions || {}, pane, pane && home(pane)?.session_id);
+  return g && { title: g.title, click: () => { if (g.pane) showPane(g.pane); else { closePop(); space = g.session; draw(); focus(); } } };
+}
 /** Shows the pane as its terminal, not its chat. */
 function showTerminal(id) { showPane(id); if (metaOf(id).hasChat && !switched.has(id)) toggleChat(id); }
 /** Open in Pane (the panel's tool, Ctrl+Shift+I, the palette, a Dashboard double-click), for any Zur, a lead too: its
@@ -328,8 +333,9 @@ function drawCaptains() {
       return o;
     }));
     const pane = zurPane(c);
-    const go = pane && el('button', 'btn', 'Go to Its Workspace'), show = pane && el('button', 'btn', 'Show Terminal');
-    if (pane) { go.onclick = () => showPane(pane); show.onclick = () => showTerminal(pane); }
+    const g = zurGo(c, pane), go = g && el('button', 'btn', g.title), show = pane && el('button', 'btn', 'Show Terminal');
+    if (go) go.onclick = g.click;
+    if (pane) show.onclick = () => showTerminal(pane);
     const picture = el('button', 'btn', c.avatar ? 'Picture…' : 'Add Picture…');
     picture.onclick = async () => { const p = await pickZurPicture(); if (p) run(['avatar', c.name, p]); };
     // A remote Zur's folder is on its host.
@@ -440,7 +446,7 @@ function zurMenu(anchor, c, inBar) {
   const pane = zurPane(c), stop = pane && localZur(pane);
   pop(anchor, add(el('div', 'col'), ...(pane && !inBar ? [popRow({ name: 'right', title: 'Open Split Right', trailing: 'Ctrl+Shift+I', click: () => openZur(c, 'horizontal') }),
     popRow({ name: 'down', title: 'Open Split Down', click: () => openZur(c, 'vertical') }), popRow({ name: 'plus', title: 'Open in New Tab', click: () => openZur(c, null) })] : []),
-    pane && popRow({ name: 'window', title: 'Go to Its Workspace', click: () => showPane(pane) }),
+    zurGo(c, pane) && popRow({ name: 'window', ...zurGo(c, pane) }),
     pane && popRow({ name: 'terminal', title: 'Show Terminal', click: () => showTerminal(pane) }),
     popRow({ name: 'gear', title: 'Digest, Wake-ups and Settings', click: () => { captains.info = true; toggleCaptains(zurId(c)); loadPlaces(); } }),
     stop && popRow({ name: 'x', title: `Stop ${c.name}…`, click: () => stopZur(pane) })), { width: 240 });
@@ -510,11 +516,12 @@ function zurSidebar() {
     const r = zurRowOf(c), here = r && r.x.session_id === space, unfolded = r?.panes.length && (here || open.has(c.name));
     const n = (c.needs || []).length, b = el('button', `arow zrow${(captains.open && zurId(shownCaptain()) === zurId(c)) || here ? ' on' : ''}`);
     b.dataset.k = `zur ${zurId(c)}`;
-    const crew = c.crew.length && el('span', 'soft', String(c.crew.length));
-    if (crew) crew.title = `${c.crew.length} in the crew`;
     const badge = n && el('i', 'zbadge', String(n));
     if (badge) badge.title = `${n} waiting on you`;
     const attention = r?.attention && el('i', 'dot blocked');
+    // Busy (spinner, dot or badge), the crew count goes, so a long name isn't cut to a few letters.
+    const crew = c.crew.length && !r?.working && !attention && !badge && el('span', 'soft', String(c.crew.length));
+    if (crew) crew.title = `${c.crew.length} in the crew`;
     if (attention) attention.title = 'A pane in its workspace needs you';
     add(b, zurFace(c, 18), captainDot(c.status), el('span', 't', c.host ? `${c.name} · ${c.host.name}` : c.name), r?.working && spinner(10), attention, crew, badge);
     b.onclick = () => toggleCaptains(zurId(c));
