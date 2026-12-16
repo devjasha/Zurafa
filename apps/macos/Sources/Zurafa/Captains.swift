@@ -19,6 +19,8 @@ enum ZurPaneAction: Equatable { case close, sendBack, confirmStop, move, focus, 
     @Published private(set) var hosts: [ZurHost] = []
     /// What the last action said went wrong.
     @Published var problem: String?
+    /// The first read of the list has ended, answered or not.
+    @Published private(set) var read = false
     /// Each Zur's picture by its id, decoded once per change.
     private(set) var photos: [String: NSImage] = [:]
     /// The last list read from each host, "" being this Mac, so a slow host keeps its Zurs between reads.
@@ -48,7 +50,11 @@ enum ZurPaneAction: Equatable { case close, sendBack, confirmStop, move, focus, 
             byHost[""] = fresh
             publish()
         }
+        if !read { read = true }
     }
+
+    /// The list once it has been read; nil before.
+    var known: [Captain]? { read ? list : nil }
 
     /// Reads each remote host's Zurs in the background: one that doesn't answer holds up no other.
     private func readRemotes() {
@@ -137,6 +143,11 @@ enum ZurPaneAction: Equatable { case close, sendBack, confirmStop, move, focus, 
 
     /// The workspace a Zur on this Mac lives in when it isn't opened elsewhere, as zurafa-orch makes it.
     static func home(_ c: Captain) -> String { "zur-\(c.name)" }
+
+    /// The panes of the Zur's own workspace besides its own, which may be there, opened in another workspace, or gone.
+    static func workspacePanes(of c: Captain, in s: SessionSnapshot) -> [String] {
+        (s.windows.flatMap(\.panes) + (s.hidden ?? [])).filter { $0 != c.pane }
+    }
 
     /// What closing a pane does: a Zur on this Mac goes home rather than end, and asks before it ends in its home.
     /// A remote Zur's tab here only attaches to it, so closing it ends nothing.
@@ -392,39 +403,116 @@ struct CaptainsIndicator: View {
     }
 }
 
-/// The vertical sidebar's Zurs, above the workspaces.
+/// The vertical sidebar's Zurs, above the workspaces. With Show Zur Workspaces off, each Zur's own workspace
+/// folds into its row: ▸ opens a line per pane there (not the Zur's own, wherever that is).
 struct CaptainsSidebarSection: View {
     @EnvironmentObject var ws: Workspace
     @ObservedObject private var captains = Captains.shared
+    /// The names of the rows opened with ▸, comma-separated.
+    @AppStorage("zurRowsOpen") private var opened = ""
+
     var body: some View {
         if !captains.list.isEmpty {
-            Text("Zurs")
-                .font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.inkSoft)
-                .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 4)
-            ForEach(Captains.tree(captains.list), id: \.captain.id) { c, depth in
-                let on = ws.captainsOpen && ws.captainShown == c.id
-                Button { ws.openCaptain(c.id) } label: {
-                    HStack(spacing: 8) {
-                        captains.face(c, size: 18, status: true)
-                        Text(c.name).lineLimit(1)
-                        if let host = c.host { Text(host.name).foregroundStyle(Theme.inkSoft).lineLimit(1) }
-                        Spacer(minLength: 0)
-                        if !c.crew.isEmpty { Text("\(c.crew.count)").foregroundStyle(Theme.inkSoft).help("\(c.crew.count) in the crew") }
-                        if !c.openNeeds.isEmpty {
-                            Text("\(c.openNeeds.count)").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
-                                .padding(.horizontal, 5).background(Color.red, in: Capsule())
-                                .help("\(c.openNeeds.count) waiting on you")
-                        }
-                    }
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.ink)
-                    .padding(.horizontal, 12).padding(.leading, CGFloat(depth) * 16).frame(height: 28)
-                    .background(on ? Theme.activeTab.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 8))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
+            let tree = Captains.tree(captains.list)
+            let compact = !ws.style.showZurWorkspaces
+            HStack {
+                Text("Zurs")
+                Spacer(minLength: 0)
+                Text("\(captains.list.count)").fontWeight(.regular)
+            }
+            .font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.inkSoft)
+            .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 4)
+            .contentShape(Rectangle())
+            .contextMenu {
+                Toggle("Show Zur Workspaces", isOn: Binding(get: { ws.style.showZurWorkspaces }, set: { _ in ws.toggleZurWorkspaces() }))
+                Divider()
+                Button("Open All") { opened = tree.map(\.captain.name).joined(separator: ",") }.disabled(!compact)
+                Button("Close All") { opened = "" }.disabled(!compact)
+                Divider()
+                Button("New Zur…") { ws.newCaptainOpen = true }
+            }
+            ForEach(tree, id: \.captain.id) { c, depth in
+                let home = compact && c.host == nil ? ws.sessions.first { $0.sessionID == Captains.home(c) && ws.folded($0) } : nil
+                let panes = home.map { Captains.workspacePanes(of: c, in: $0) } ?? []
+                let here = home?.sessionID == ws.sessionID
+                let open = !panes.isEmpty && (here || opened.split(separator: ",").contains { $0 == c.name })
+                row(c, depth: depth, compact: compact, panes: panes, open: open, here: here)
+                if open, let home { ForEach(panes, id: \.self) { line($0, in: home, here: here, depth: depth) } }
             }
         }
+    }
+
+    private func row(_ c: Captain, depth: Int, compact: Bool, panes: [String], open: Bool, here: Bool) -> some View {
+        let on = here || (ws.captainsOpen && ws.captainShown == c.id)
+        let states = panes.map { ws.meta($0).status }
+        return HStack(spacing: 6) {
+            if compact {
+                Button { toggle(c.name, open: open) } label: {
+                    Image(systemName: open ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.inkSoft)
+                        .frame(width: 10, height: 28).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .opacity(panes.isEmpty ? 0 : 1).disabled(panes.isEmpty)
+                .help(open ? "Hide the panes in its workspace" : "Show the panes in its workspace")
+            }
+            Button { ws.openCaptain(c.id) } label: {
+                HStack(spacing: 8) {
+                    captains.face(c, size: 18, status: true)
+                    Text(c.name).lineLimit(1)
+                    if let host = c.host { Text(host.name).foregroundStyle(Theme.inkSoft).lineLimit(1) }
+                    if states.contains("working") { Spinner().frame(width: 12, height: 12).help("Working in its workspace") }
+                    if states.contains("blocked") {
+                        Circle().fill(StatusDot.colors["blocked"]!).frame(width: 7, height: 7).help("A pane in its workspace needs you")
+                    }
+                    Spacer(minLength: 0)
+                    if !c.crew.isEmpty { Text("\(c.crew.count)").foregroundStyle(Theme.inkSoft).help("\(c.crew.count) in the crew") }
+                    if !c.openNeeds.isEmpty {
+                        Text("\(c.openNeeds.count)").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+                            .padding(.horizontal, 5).background(Color.red, in: Capsule())
+                            .help("\(c.openNeeds.count) waiting on you")
+                    }
+                }
+                .frame(height: 28)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .font(.system(size: 12))
+        .foregroundStyle(Theme.ink)
+        .padding(.horizontal, 12).padding(.leading, CGFloat(depth) * 16 - (compact ? 6 : 0)).frame(height: 28)
+        .background(on ? Theme.activeTab.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 8))
+        .contextMenu {
+            if let pane = captains.localPane(c, in: ws) { Button("Go to Its Workspace") { ws.jump(to: pane) } }
+        }
+    }
+
+    /// One pane of a Zur's workspace: its tile, its tab's name or title, and how it is doing.
+    private func line(_ pane: String, in home: SessionSnapshot, here: Bool, depth: Int) -> some View {
+        let meta = ws.meta(pane)
+        let name = ws.tabs(in: home).first { $0.panes.contains(pane) }?.name ?? meta.title
+        let focused = here && pane == ws.tab.focus
+        return Button { ws.jump(to: pane) } label: {
+            HStack(spacing: 7) {
+                Tile(program: meta.program, size: 14)
+                Text(name).foregroundStyle(Theme.ink).lineLimit(1)
+                Spacer(minLength: 4)
+                if meta.status == "working" { Spinner().frame(width: 10, height: 10) }
+                else { Circle().fill(AgentRow.state(meta).1).frame(width: 6, height: 6) }
+            }
+            .font(.system(size: 12))
+            .padding(.leading, 36 + CGFloat(depth) * 16).padding(.trailing, 12).frame(height: 22)
+            .background(focused ? Theme.activeTab.opacity(0.55) : .clear, in: RoundedRectangle(cornerRadius: 8))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(meta.statusMessage.map { "\(name): \($0)" } ?? name)
+    }
+
+    private func toggle(_ name: String, open: Bool) {
+        var names = opened.split(separator: ",").map(String.init).filter { $0 != name }
+        if !open { names.append(name) }
+        opened = names.joined(separator: ",")
     }
 }
 

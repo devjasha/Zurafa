@@ -517,6 +517,8 @@ struct WorkspacePickerButton: View {
 
 struct VerticalTabSidebar: View {
     @EnvironmentObject var ws: Workspace
+    /// Which workspaces are a Zur's own, which fold into the Zurs list.
+    @ObservedObject private var captains = Captains.shared
     @Namespace private var selection
 
     var body: some View {
@@ -537,7 +539,7 @@ struct VerticalTabSidebar: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     CaptainsSidebarSection()
-                    ForEach(ws.orderedSessions, id: \.sessionID) { session in
+                    ForEach(ws.orderedSessions.filter { !ws.folded($0) }, id: \.sessionID) { session in
                         let current = session.sessionID == ws.sessionID
                         Text(session.remote.map { "\(session.label) · \($0.hostname)" } ?? session.label)
                             .font(.system(size: 12, weight: .semibold))

@@ -97,6 +97,17 @@ struct SessionSnapshot: Codable {
     var hidden: [String]?
     enum CodingKeys: String, CodingKey { case sessionID = "session_id", label, remote, revision, activeWindow = "active_window", windows, blocks, hidden }
 }
+extension SessionSnapshot {
+    /// A Zur's own workspace, which Show Zur Workspaces off folds into its Zur: on the Mac, `zur-NAME` (as zurafa-orch
+    /// makes it), and NAME a Zur there in `list`. Until the list is read (nil), one labelled "zur: NAME" counts, so
+    /// none flashes at launch. A `zur-` workspace an archived Zur left stays a workspace.
+    func isZurWorkspace(in list: [Captain]?) -> Bool {
+        guard remote == nil, sessionID.hasPrefix("zur-") else { return false }
+        let name = sessionID.dropFirst(4)
+        guard let list else { return label == "zur: \(name)" }
+        return list.contains { $0.host == nil && $0.name == name }
+    }
+}
 struct EventSnapshot: Codable {
     var protocolVersion: Int
     var instance: String

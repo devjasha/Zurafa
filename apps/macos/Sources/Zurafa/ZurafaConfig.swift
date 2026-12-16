@@ -34,6 +34,8 @@ struct ZurafaStyle: Equatable {
     var focusedPaneSolid = false
     var sidebarWidth: CGFloat = 194
     var sidebarOnRight = false
+    /// The Zurs' own workspaces show as workspaces; false (the default) folds each into its row in the Zurs list.
+    var showZurWorkspaces = false
     /// Where the other panes' icons peek out from behind a tab's icon: right, left, down or up.
     var tabIconStack = "right"
     /// Agent panes show their conversation as a chat; false shows their terminal. ⌥⌘C flips one pane.
@@ -126,6 +128,12 @@ struct ZurafaConfigLoader {
             case "right": config.style.sidebarOnRight = true
             default: break
             }
+        case "zur-workspaces":
+            switch value.lowercased() {
+            case "hide": config.style.showZurWorkspaces = false
+            case "show": config.style.showZurWorkspaces = true
+            default: break
+            }
         case "agent-chat": bool(value).map { config.style.agentChat = $0 }
         case "tab-icon-stack":
             let direction = value.lowercased()
@@ -215,6 +223,8 @@ struct ZurafaConfigLoader {
     # sidebar-width = 194
     # Side of the window the vertical tab sidebar sits on: left or right.
     # sidebar-position = left
+    # The Zurs' own workspaces: hide folds each into its row in the Zurs list, show lists them as workspaces.
+    # zur-workspaces = hide
     # Where a tab's other pane icons peek out from behind its icon: right, left, down or up.
     # tab-icon-stack = right
     # Agent panes show their conversation as a chat (true) or their terminal (false).

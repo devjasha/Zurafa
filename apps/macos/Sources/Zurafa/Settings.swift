@@ -206,6 +206,8 @@ private struct AppearancePane: View {
                     Text("Left").tag(false)
                     Text("Right").tag(true)
                 }
+                Toggle("Show Zur Workspaces", isOn: Binding(get: { ws.style.showZurWorkspaces },
+                                                            set: { ws.writeConfig("zur-workspaces", $0 ? "show" : "hide") }))
                 Picker("Pane icons stack", selection: Binding(get: { ws.style.tabIconStack },
                                                               set: { ws.writeConfig("tab-icon-stack", $0) })) {
                     Text("Right").tag("right")

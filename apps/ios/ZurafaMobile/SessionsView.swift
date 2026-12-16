@@ -90,12 +90,19 @@ struct SessionsList: View {
     /// Told the panes of a tab once it is closed.
     var closed: (([String]) -> Void)? = nil
     @ObservedObject private var mac = MacClient.shared
+    @ObservedObject private var captains = PhoneCaptains.shared
     @AppStorage("macAddress") private var address = ""
+    /// Off (the default), the Zurs' own workspaces leave the list: their Zurs are under Zurs.
+    @AppStorage("showZurWorkspaces") private var showZurWorkspaces = false
     @State private var error: String?
     @State private var deleting: SessionSnapshot?
     @Environment(\.colorScheme) private var scheme
 
-    private var sessions: [SessionSnapshot] { mac.sessions }
+    /// The workspaces listed: a Zur's own only when shown, or when it holds the pane on screen.
+    private var sessions: [SessionSnapshot] {
+        showZurWorkspaces ? mac.sessions
+            : mac.sessions.filter { s in !s.isZurWorkspace(in: captains.known) || current.map { s.blocks[$0] != nil } == true }
+    }
     /// Rows as a faint wash of the theme's text color, like the Mac's panes on its background.
     private var rowBackground: Color? { mac.appearance.map { Color(hex: $0.colors(scheme).foreground).opacity(0.07) } }
 
@@ -169,6 +176,8 @@ struct SessionsList: View {
             }
         }
         .modifier(MacLook())
+        // Inside a pane nothing else reads the Zurs (the sessions screen's Zurs row does).
+        .task { if current != nil && !showZurWorkspaces { await captains.refresh() } }
         .confirmationDialog("Delete \(deleting?.label ?? "")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                             titleVisibility: .visible, presenting: deleting) { session in
             Button("Delete Workspace", role: .destructive) { run { try await mac.deleteSession(session.sessionID) } }

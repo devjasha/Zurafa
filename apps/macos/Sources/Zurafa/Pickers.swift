@@ -20,6 +20,7 @@ private extension View {
 
 struct SessionPicker: View {
     @EnvironmentObject var ws: Workspace
+    @ObservedObject private var captains = Captains.shared
     @State private var query = ""
     @State private var selection = 0
     @State private var hovered: String?
@@ -80,6 +81,9 @@ struct SessionPicker: View {
                     ForEach(Array(sessions.enumerated()), id: \.element.sessionID) { index, session in
                         if let remote = session.remote, index == 0 || sessions[index - 1].remote?.id != remote.id {
                             header(remote.addressLabel, symbol: "globe", program: remote.isLocalVM ? remote.shellProgram : nil)
+                        }
+                        if ws.folded(session) && (index == 0 || !ws.folded(sessions[index - 1])) {
+                            header("Zur workspaces · \(sessions.filter(ws.folded).count)", symbol: "person.2")
                         }
                         sessionRow(session, highlighted: selection == index)
                     }
@@ -791,7 +795,7 @@ struct CommandPicker: View {
             .init(id: "Change Session", detail: ws.name, shortcut: "›") {
                 DispatchQueue.main.async { ws.sessionPickerOpen = true }
             },
-        ] + ws.sessions.map { session in
+        ] + ws.orderedSessions.map { session in
             .init(id: "session:\(session.sessionID)", title: "Workspace: \(session.label)",
                   detail: session.remote?.addressLabel ?? "This Mac",
                   shortcut: session.sessionID == ws.sessionID ? "Current" : nil) {
@@ -815,6 +819,8 @@ struct CommandPicker: View {
                   detail: nil, shortcut: "⌥⌘T") { ws.toggleTabStripLayout() },
             .init(id: "Toggle Sidebar Position", title: ws.style.sidebarOnRight ? "Move Sidebar to Left" : "Move Sidebar to Right",
                   detail: nil, shortcut: nil) { ws.toggleSidebarPosition() },
+            .init(id: "Toggle Zur Workspaces", title: ws.style.showZurWorkspaces ? "Hide Zur Workspaces" : "Show Zur Workspaces",
+                  detail: nil, shortcut: nil) { ws.toggleZurWorkspaces() },
             .init(id: "Toggle Sidebar", title: ws.sidebarHidden ? "Show Sidebar" : "Hide Sidebar", detail: nil, shortcut: "⌘B") { ws.sidebarHidden.toggle() },
             .init(id: "Toggle File Tree", title: ws.fileTreeOpen ? "Hide File Tree" : "Show File Tree", detail: nil, shortcut: "⌥⌘B") { ws.fileTreeOpen.toggle() },
             .init(id: "Settings…", detail: nil, shortcut: "⌘,") { openWindow(id: "settings") },
