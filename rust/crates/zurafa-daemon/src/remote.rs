@@ -555,7 +555,9 @@ fn status_reports(frame: &Value, block: &str) -> Vec<String> {
         Some("events.subscribed") => {
             let b = frame["snapshot"]["sessions"].as_object().into_iter().flatten().map(|(_, s)| &s["blocks"][block]).find(|b| !b.is_null());
             let records = b.and_then(|b| b["statuses"]["records"].as_object()).into_iter().flatten();
-            records.filter_map(|(id, r)| Some(osc(body(id, &serde_json::from_value::<Record>(r.clone()).ok()?)))).collect()
+            // Replaces the tab's records wholesale: one removed while the bridge was disconnected would otherwise stay.
+            let fresh = records.filter_map(|(id, r)| Some(osc(body(id, &serde_json::from_value::<Record>(r.clone()).ok()?))));
+            std::iter::once(osc("state=clear".into())).chain(fresh).collect()
         }
         Some("events.event") if event["block_id"] == block => match event["name"].as_str() {
             Some("program_status_changed") => {
@@ -771,6 +773,7 @@ mod tests {
             "default":{"blocks":{"t1":{"statuses":{"records":{"":{"state":"done"}}}}}},
             "zur-g":{"blocks":{"t43":{"statuses":{"records":{"":blocked,"agent/a1":{"state":"working","app":"claude"}}}}}}}}});
         assert_eq!(status_reports(&subscribed, "t43"), [
+            "\x1b]7501;state=clear\x1b\\",
             "\x1b]7501;state=blocked:kind=permission:msg=aGk=\x1b\\",
             "\x1b]7501;state=working:app=claude:id=agent/a1\x1b\\",
         ]);
@@ -780,8 +783,22 @@ mod tests {
         let removed = event("program_status_removed", "t43", json!({"ids":["agent/a1",""],"reason":"clear"}));
         assert_eq!(status_reports(&removed, "t43"), ["\x1b]7501;state=clear:id=agent/a1\x1b\\", "\x1b]7501;state=clear\x1b\\"]);
         assert!(status_reports(&changed, "t9").is_empty(), "another block's");
-        assert!(status_reports(&subscribed, "t9").is_empty());
+        assert_eq!(status_reports(&subscribed, "t9"), ["\x1b]7501;state=clear\x1b\\"], "no records left on the host");
         assert!(status_reports(&json!({"type":"output","terminal":"t43"}), "t43").is_empty());
+    }
+
+    #[test]
+    fn a_reconnect_drops_statuses_removed_while_disconnected() {
+        use zurafa_events::status::{parse, Records};
+        let subscribed = |records: Value| json!({"type":"events.subscribed","snapshot":{"sessions":{"default":{"blocks":{"t43":{"statuses":{"records":records}}}}}}});
+        let mut tab = Records::default();
+        let mut feed = |frame: &Value| for r in status_reports(frame, "t43") {
+            tab.apply(parse(r.trim_start_matches("\x1b]7501;").trim_end_matches("\x1b\\")).unwrap());
+        };
+        feed(&subscribed(json!({"":{"state":"working"},"agent/a1":{"state":"working"}})));
+        // Disconnected: the subagent finishes and its record is removed on the host.
+        feed(&subscribed(json!({"":{"state":"working"}})));
+        assert_eq!(tab.records.keys().collect::<Vec<_>>(), [""]);
     }
 
     #[test]
