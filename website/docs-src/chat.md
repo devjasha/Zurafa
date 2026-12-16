@@ -62,13 +62,13 @@ It is a normal pane: zoom, float, hide and swap it like any other. The **Zur bar
 
 Each Zur's own workspace (`zur: NAME`) folds into the Zur's row in the sidebar's Zurs list, so the workspace list keeps only yours.
 
-- **▸** on a row opens a line for each pane in that workspace besides the Zur's own; click one to go to it. A spinner on the row means one of them is working, and a pink dot that one needs you.
+- **▸** on a row opens a line for each pane in that workspace besides the Zur's own; click one to go to it. A spinner on the row means one of them is working, and a pink dot that one needs you or failed.
 - While you're in a Zur's workspace, its row is selected and open, with the pane you're in marked.
-- Right-click a row for **Go to Its Workspace**. Right-click the **Zurs** heading for **Open All**, **Close All** and **New Zur…**.
-- The workspace picker (`⌘K`) lists the Zur workspaces last, under **Zur workspaces**, so `⌘1`–`⌘9` reach yours first.
+- Right-click a row for **Go to Its Workspace**, or **Show Its Pane** when its pane is in one of your workspaces and it has no workspace of its own. Right-click the **Zurs** heading for **Open All**, **Close All** and **New Zur…**.
+- The workspace picker (`⌘K`, `Ctrl+Shift+K` on Windows and Linux) lists the Zur workspaces last, under **Zur workspaces**, so `⌘1`–`⌘9` reach yours first.
 - A `zur-` workspace left by an archived Zur stays in the list.
 
-To list them as workspaces again, turn on **Show Zur Workspaces**: in Settings → Interface → Tabs, the `⇧⌘P` palette, or the Zurs heading's menu. On the iPhone the switch is in Settings → Mac and only changes the phone.
+To list them as workspaces again, turn on **Show Zur Workspaces**: in Settings → Interface → Tabs, the `⇧⌘P` palette (`Ctrl+Shift+P` on Windows and Linux), or the Zurs heading's menu. On the iPhone the switch is in Settings → Mac and only changes the phone.
 
 ## Remote panes
 

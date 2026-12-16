@@ -149,6 +149,17 @@ enum ZurPaneAction: Equatable { case close, sendBack, confirmStop, move, focus, 
         (s.windows.flatMap(\.panes) + (s.hidden ?? [])).filter { $0 != c.pane }
     }
 
+    /// Whether a Zur row shows its pink dot: a pane in its workspace is blocked or failed, as on Windows.
+    static func needsYou(_ states: [String]) -> Bool { states.contains { $0 == "blocked" || $0 == "error" } }
+
+    /// What a Zur row's menu goes to: its `zur-NAME` workspace when there is one, else its pane on this Mac, which
+    /// Open in Pane may have moved into a user workspace (`Show Its Pane`). A remote Zur's tab here is its workspace.
+    static func goTo(_ c: Captain, pane: String?, sessions: [SessionSnapshot]) -> (label: String, workspace: String?, pane: String?)? {
+        if c.host == nil, sessions.contains(where: { $0.remote == nil && $0.sessionID == home(c) }) { return ("Go to Its Workspace", home(c), nil) }
+        guard let pane else { return nil }
+        return (c.host == nil ? "Show Its Pane" : "Go to Its Workspace", nil, pane)
+    }
+
     /// What closing a pane does: a Zur on this Mac goes home rather than end, and asks before it ends in its home.
     /// A remote Zur's tab here only attaches to it, so closing it ends nothing.
     static func closing(isZur: Bool, inOwnWorkspace: Bool, remote: Bool) -> ZurPaneAction {
@@ -462,7 +473,7 @@ struct CaptainsSidebarSection: View {
                     Text(c.name).lineLimit(1)
                     if let host = c.host { Text(host.name).foregroundStyle(Theme.inkSoft).lineLimit(1) }
                     if states.contains("working") { Spinner().frame(width: 12, height: 12).help("Working in its workspace") }
-                    if states.contains("blocked") {
+                    if Captains.needsYou(states.compactMap { $0 }) {
                         Circle().fill(StatusDot.colors["blocked"]!).frame(width: 7, height: 7).help("A pane in its workspace needs you")
                     }
                     Spacer(minLength: 0)
@@ -483,7 +494,7 @@ struct CaptainsSidebarSection: View {
         .padding(.horizontal, 12).padding(.leading, CGFloat(depth) * 16 - (compact ? 6 : 0)).frame(height: 28)
         .background(on ? Theme.activeTab.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 8))
         .contextMenu {
-            if let pane = captains.localPane(c, in: ws) { Button("Go to Its Workspace") { ws.jump(to: pane) } }
+            GoToZur(captain: c, pane: captains.localPane(c, in: ws))
         }
     }
 
@@ -691,6 +702,19 @@ struct CaptainsPanel: View {
     }
 }
 
+/// A Zur's Go to Its Workspace, or Show Its Pane when its pane is in a user workspace and it has no workspace of its own.
+struct GoToZur: View {
+    @EnvironmentObject var ws: Workspace
+    let captain: Captain
+    let pane: String?
+
+    var body: some View {
+        if let go = Captains.goTo(captain, pane: pane, sessions: ws.sessions) {
+            Button(go.label) { if let id = go.workspace { ws.selectSession(id) } else if let p = go.pane { ws.jump(to: p) } }
+        }
+    }
+}
+
 /// A Zur's ⓘ and ⋯, with their sheets: in the panel's header and in the Zur bar (`inBar`).
 struct ZurMenu: View {
     @EnvironmentObject var ws: Workspace
@@ -712,7 +736,7 @@ struct ZurMenu: View {
                     Button("Open in New Tab") { ws.openZur(c, split: nil) }
                     Divider()
                 }
-                Button("Go to Its Workspace") { ws.jump(to: pane) }
+                GoToZur(captain: c, pane: pane)
                 Button("Show Terminal") { ws.showTerminal(pane) }
                 Divider()
             }
