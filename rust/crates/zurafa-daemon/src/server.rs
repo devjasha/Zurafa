@@ -398,9 +398,9 @@ enum Request {
     /// An OSC 7501 report for a pane, from a program that cannot write to the pane's terminal,
     /// like hooks Codex runs in its own background server.
     #[serde(rename = "status.report")]
+    /// Its `session`, the hook's $ZURAFA_SESSION, is ignored: it still names the pane's first workspace after a move.
     StatusReport {
         id: u64,
-        session: String,
         block: String,
         body: String,
     },
@@ -878,10 +878,9 @@ async fn request(
         }
         Request::StatusReport {
             id,
-            session,
             block,
             body,
-        } => match (terms.dispatcher.validate_target(&session, Some(&block)), status::parse(&body)) {
+        } => match (terms.dispatcher.has_block(&block).then_some(()).ok_or("unknown block"), status::parse(&body)) {
             (Err(e), _) => error(id, e),
             (Ok(()), None) => error(id, "not a valid OSC 7501 report"),
             (Ok(()), Some(report)) => {
@@ -1155,6 +1154,22 @@ mod tests {
         let w = s.windows.iter().find(|w| w.floating.iter().any(|f| f.block_id == pane)).expect("pane floats");
         assert!(matches!(&w.layout, zurafa_events::Layout::Block { block_id } if *block_id != pane), "a new shell is docked behind it: {:?}", w.layout);
         for b in s.blocks.keys() { let _ = terms.kill(b); }
+    }
+    #[tokio::test]
+    async fn a_moved_pane_takes_reports_that_name_its_old_workspace() {
+        let terms = Terminals::new();
+        let mut c = Conn::new(&terms);
+        let ok = |v: Option<Value>| assert_eq!(v.as_ref().unwrap()["type"], "ok", "{v:?}");
+        ok(c.send(json!({"id":1,"type":"layout.command","command":{"op":"create_session","session":"zur-x","label":"zur: x"}})).await);
+        let tab = c.send(json!({"id":2,"type":"layout.tab","session":"zur-x","cols":80,"rows":24,"command":["/bin/cat"]})).await.unwrap();
+        let pane = tab["terminal"].as_str().unwrap().to_string();
+        ok(c.send(json!({"id":3,"type":"layout.command","command":{"op":"move","session":"zur-x","block":pane,"to":"default","label":"zur: x"}})).await);
+        ok(c.send(json!({"id":4,"type":"status.report","session":"zur-x","block":pane,"body":"state=working:id=a"})).await);
+        let block = terms.dispatcher.snapshot().sessions["default"].blocks[&pane].clone();
+        assert!(matches!(block.statuses.records["a"].state, zurafa_events::status::State::Working));
+        let gone = c.send(json!({"id":5,"type":"status.report","session":"zur-x","block":"t-gone","body":"state=working"})).await.unwrap();
+        assert_eq!((gone["type"].as_str(), gone["message"].as_str()), (Some("error"), Some("unknown block")));
+        terms.kill(&pane).unwrap();
     }
     #[tokio::test]
     async fn appearance_is_kept_and_broadcast() {

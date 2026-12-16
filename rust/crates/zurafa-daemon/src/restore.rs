@@ -247,6 +247,35 @@ mod tests {
     }
 
     #[test]
+    fn a_moved_zur_comes_back_where_it_was_and_still_leads_its_crew() {
+        // Saved after zur-x's pane z moved into the user's workspace; its crew c stayed home.
+        let d = zurafa_events::Dispatcher::new(64);
+        d.add_block("default", "a", None, Axis::Horizontal, "Shell".into(), None, false).unwrap();
+        d.command(Command::CreateSession { session: "zur-x".into(), label: "zur: x".into(), remote: None }).unwrap();
+        d.add_block("zur-x", "z", None, Axis::Horizontal, "zur: x".into(), None, false).unwrap();
+        d.add_block("zur-x", "c", None, Axis::Horizontal, "crew".into(), Some("z".into()), false).unwrap();
+        d.command(Command::Move { session: "zur-x".into(), block: "z".into(), to: "default".into(), target: Some("a".into()), axis: None, label: None }).unwrap();
+        let dir = std::env::temp_dir().join(format!("zurafa-restore-move-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("layout.json");
+        write(&file, &d.snapshot().sessions).unwrap();
+
+        let terms = Terminals::new();
+        assert_eq!(restore(&terms, &file).unwrap(), 3);
+        let s = terms.dispatcher.snapshot();
+        let (user, home) = (&s.sessions["default"], &s.sessions["zur-x"]);
+        let Layout::Split { second, .. } = &user.windows[0].layout else { panic!("z is not beside a") };
+        let z = first_leaf(second);
+        assert_eq!(home.blocks.len(), 1);
+        let crew = home.blocks.values().next().unwrap();
+        assert_eq!(crew.parent.as_deref(), Some(z.as_str()), "the crew still has its lead");
+        for id in s.sessions.values().flat_map(|s| s.blocks.keys()) {
+            let _ = terms.kill(id);
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn rebuilds_tabs_splits_sizes_and_focus() {
         let terms = Terminals::new();
         let dir = std::env::temp_dir().join(format!("zurafa-restore-{}", std::process::id()));

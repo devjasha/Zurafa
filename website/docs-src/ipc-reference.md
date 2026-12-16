@@ -196,7 +196,9 @@ absolute; the reply is `ok` and subscribers receive `terminal.preview_requested`
 Set a status record on a block for a program that can't write to the block's
 terminal, such as hooks Codex runs in its own background server. `body` is an
 OSC 7501 report body, validated and applied as if the block's program had printed
-it. The reply is `ok`, or an error for an unknown block or an invalid body:
+it. The block is found in whichever session holds it now, so `session` may still
+name the one it started in. The reply is `ok`, or an error for a block that
+exists in no session or an invalid body:
 
 ```json
 {"id":13,"type":"status.report","session":"default","block":"t1","body":"state=working:id=agent/a1:app=codex"}
@@ -213,6 +215,8 @@ and reply with `ok`:
 {"op":"float","session":"default","block":"t1","frame":[0.2,0.2,0.6,0.6]}
 {"op":"dock","session":"default","block":"t1","target":"t2","axis":"vertical"}
 {"op":"hide","session":"default","block":"t1"}
+{"op":"move","session":"zur-x","block":"t1","to":"default","target":"t2","axis":"horizontal"}
+{"op":"move","session":"zur-x","block":"t1","to":"default","label":"zur: x"}
 {"op":"label","session":"default","window":"w1","label":"Build"}
 {"op":"label","session":"default","label":"Work"}
 {"op":"create_session","session":"project","label":"Project"}
@@ -308,6 +312,14 @@ hidden block beside it. `hide` takes a block out of every window and lists it in
 the session's `hidden`. When a window loses its last docked block, its first
 floating block is docked in its place. A window with no blocks left closes.
 Only docked blocks can be split.
+
+`move` takes a running block out of `session` and puts it in `to`, another
+session of the same machine (both local, or both on the same remote host). With
+`target`, a docked block of `to`, it splits that block along `axis` (default
+`horizontal`); without, it opens a new window labelled `label` (default: the
+block's title). The block is selected and its window made active. It keeps its
+id, PTY, statuses, resume and parent, and no `block_closed` is published: both
+sessions publish their window events and `session_view_changed` together.
 
 Validation and mutation are serialized. Rejected commands publish nothing and
 leave state and revisions unchanged. No-op commands also publish nothing.
