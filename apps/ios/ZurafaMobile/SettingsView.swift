@@ -8,20 +8,26 @@ struct SettingsView: View {
     @AppStorage(TerminalScreen.keepAwakeKey) private var keepAwake = false
     @AppStorage(TerminalScreen.chatKey) private var chats = true
     @AppStorage(TerminalScreen.barLeftKey) private var barLeft = false
+    @AppStorage("showZurWorkspaces") private var showZurWorkspaces = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("Mac") {
+                Section {
                     LabeledContent("Address", value: address)
                     LabeledContent("Status", value: status)
+                    Toggle("Show Zur Workspaces", isOn: $showZurWorkspaces)
                     Button("Disconnect", systemImage: "xmark.circle", role: .destructive) {
                         dismiss()
                         mac.disconnect()
                         address = ""
                     }
+                } header: {
+                    Text("Mac")
+                } footer: {
+                    Text("Off: the Zurs' own workspaces leave the list; open a Zur from Zurs.")
                 }
                 if let look = mac.appearance, look.themes != nil {
                     Section {

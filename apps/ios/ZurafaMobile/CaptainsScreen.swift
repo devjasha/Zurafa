@@ -13,6 +13,10 @@ import SwiftUI
     @Published private(set) var list: [Captain] = []
     @Published var open = false
     @Published var problem: String?
+    /// The Mac's Zurs have been read at least once.
+    @Published private(set) var read = false
+    /// The list once the Mac's Zurs are in; nil before, when a workspace's label tells whether it is a Zur's.
+    var known: [Captain]? { read ? list : nil }
     /// Each Zur's picture by its id, decoded once per change.
     private(set) var photos: [String: UIImage] = [:]
     /// The last list read from each host ("" is the Mac), so a slow host keeps its Zurs between reads.
@@ -43,7 +47,12 @@ import SwiftUI
         await withTaskGroup(of: (String, [Captain]?).self) { group in
             group.addTask { ("", await Self.read(nil)) }
             for host in hosts { group.addTask { (host.id, await Self.read(host)) } }
-            for await (id, fresh) in group { if let fresh { byHost[id] = fresh; publish() } }
+            for await (id, fresh) in group {
+                guard let fresh else { continue }
+                byHost[id] = fresh
+                publish()
+                if id.isEmpty && !read { read = true }
+            }
         }
         publish()
     }

@@ -148,11 +148,15 @@ enum EditorKind: String, Identifiable {
     private var configModified: Date?
     private var latestEventSequence: UInt64 = 0
     var sessions: [SessionSnapshot] { (snapshot?.sessions.values ?? Dictionary<String, SessionSnapshot>().values).sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending } }
-    /// Workspace picker order: this Mac first, then remote sessions grouped by host. ⌘1–9 follow it while the picker is open.
+    /// Workspace picker order: this Mac first, then remote sessions grouped by host, then the Zurs' own when they are
+    /// folded into the Zurs list. ⌘1–9 follow it while the picker is open.
     var orderedSessions: [SessionSnapshot] {
-        sessions.filter { $0.remote == nil }
+        let all = sessions.filter { $0.remote == nil }
             + sessions.filter { $0.remote != nil }.sorted { ($0.remote?.hostname ?? "", $0.label) < ($1.remote?.hostname ?? "", $1.label) }
+        return all.filter { !folded($0) } + all.filter(folded)
     }
+    /// A Zur's own workspace while Show Zur Workspaces is off: it leaves the sidebar for its Zur's row.
+    func folded(_ s: SessionSnapshot) -> Bool { !style.showZurWorkspaces && s.isZurWorkspace(in: Captains.shared.known) }
     var currentSession: SessionSnapshot? { snapshot?.sessions[sessionID] }
     var name: String { currentSession?.label ?? "Workspace" }
     var hostLabel: String { currentSession?.remote?.hostname ?? "This Mac" }
@@ -731,6 +735,7 @@ enum EditorKind: String, Identifiable {
     func setTheme(_ name: String) { writeConfig("theme", name) }
 
     func toggleSidebarPosition() { writeConfig("sidebar-position", style.sidebarOnRight ? "left" : "right") }
+    func toggleZurWorkspaces() { writeConfig("zur-workspaces", style.showZurWorkspaces ? "hide" : "show") }
 
     /// Writes `key = value` into config.zurafa, creating it from the template if needed.
     func writeConfig(_ key: String, _ value: String) {

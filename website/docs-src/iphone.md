@@ -86,6 +86,7 @@ The gear on the Sessions screen opens Settings. The look comes from the Mac; the
 | Setting | What it does |
 | --- | --- |
 | **Mac** | The address, connection status, and **Disconnect**, which forgets the Mac |
+| **Show Zur Workspaces** | Off (the default): the Zurs' own workspaces leave the Sessions list; open a Zur from **Zurs**. The Mac's own switch doesn't change it |
 | **Font Size** | 9 to 24 pt; it also grows with the iPhone's Text Size |
 | **Keep Screen On** | Stops the iPhone locking while a terminal is open |
 | **Pane Bar** | **Left** or **Right** |
