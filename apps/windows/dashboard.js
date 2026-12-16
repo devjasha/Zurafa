@@ -64,12 +64,14 @@ function ticks(h) {
   return add(el('div'), add(el('div', 'track ticks'), ...out, at(v.now, 'now')), note);
 }
 
-/** A row's right-click menu, as the Mac's: Show Terminal, Release from Crew, Add Open Agent to Crew. */
+/** A row's right-click menu, as the Mac's: Show Pane and Release from Crew for the crew; Go to Its Workspace,
+ * Show Terminal and Add Open Agent to Crew for a Zur. */
 function rowMenu(e, row, { c, m }) {
   e.preventDefault();
   const show = (pane) => () => { closeDashboard(); showPane(pane); };
   const pane = m ? !c.host && m.pane : zurPane(c), join = !m && !c.host && crewCandidates(c);
-  const box = add(el('div', 'col'), pane && popRow({ name: 'terminal', title: 'Show Terminal', click: show(pane) }),
+  const box = add(el('div', 'col'), pane && popRow({ name: m ? 'terminal' : 'window', title: m ? 'Show Pane' : 'Go to Its Workspace', click: show(pane) }),
+    pane && !m && popRow({ name: 'terminal', title: 'Show Terminal', click: () => { closeDashboard(); showTerminal(pane); } }),
     m && popRow({ name: 'x', title: 'Release from Crew', click: () => captain(['release', m.pane], c.host) }),
     join && el('div', 'group', 'Add Open Agent to Crew'),
     ...(join || []).map((id) => popRow({ name: 'plus', title: metaOf(id).title, click: () => captain(['adopt', c.name, id]) })),
@@ -79,8 +81,8 @@ function rowMenu(e, row, { c, m }) {
   if (p) { p.style.left = `${Math.min(e.clientX, innerWidth - p.offsetWidth - 8)}px`; p.style.top = `${Math.min(e.clientY, innerHeight - p.offsetHeight - 8)}px`; }
 }
 
-/** A row of the table: who, status and its age, latest word, and its last 24 h. A click shows the Zur in the panel,
- * or a crew member's pane in place of the dashboard. */
+/** A row of the table: who, status and its age, latest word, and its last 24 h. A click shows the Zur in the panel
+ * (a double-click opens its chat full size), or a crew member's pane in place of the dashboard. */
 function dashRow(r, lead, v) {
   const { c, m } = r, status = (m || c).status, message = ((m || c).message || '').replace(/[*`]/g, '');
   const name = m ? m.label || m.pane : c.name, dot = (s) => captainDot(s);
@@ -92,7 +94,10 @@ function dashRow(r, lead, v) {
   const latest = el('div', 'soft ell', message);
   latest.title = (m || c).message || '';
   const row = add(el('div', 'drow'), who, state, latest, strip(v, v?.lanes.find((l) => l.key === r.key)));
-  if (!m) pressable(row, 'button', `Show ${c.name} in the Zurs panel`, () => toggleCaptains(zurId(c)));
+  if (!m) {
+    pressable(row, 'button', `Show ${c.name} in the Zurs panel`, () => toggleCaptains(zurId(c)));
+    row.ondblclick = () => openZur(c); // the lead's row too
+  }
   else if (!c.host) pressable(row, 'button', `Show ${name}`, () => { closeDashboard(); showPane(m.pane); }); // a remote crew's panes are the host's
   else row.classList.add('still');
   row.oncontextmenu = (e) => rowMenu(e, row, r);

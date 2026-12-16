@@ -327,3 +327,16 @@ test('an AppImage copies its binaries out once per version, and falls back to th
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('the Zur bar over a Zur\'s pane: status and lead, requests and crew, the lead\'s too', () => {
+  const z = (name, lead, more = {}) => ({ name, lead, host: null, status: 'idle', crew: [], ...more });
+  const giratina = z('giratina', null, { status: 'done' });
+  const reshiram = z('reshiram', 'giratina', { status: 'working', needs: [{ id: 1, kind: 'approval', text: 'Merge?' }],
+    crew: [{ pane: 't7', label: 'rs-chat-pane', status: 'working' }, { pane: 't8', label: '', status: 'done' }] });
+  const victini = z('victini', 'giratina', { status: 'closed' }), solo = z('solo', null);
+  const list = [giratina, reshiram, victini, solo];
+  assert.deepEqual(M.zurBar(reshiram, list), { line: 'Working · led by giratina', needs: 1, crew: ['rs-chat-pane', 't8'] });
+  assert.deepEqual(M.zurBar(giratina, list), { line: 'Done · lead of reshiram, victini', needs: 0, crew: [] });
+  assert.equal(M.zurBar(victini, list).line, 'Not running · led by giratina');
+  assert.equal(M.zurBar(solo, list).line, 'Idle');
+});

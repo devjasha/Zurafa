@@ -1,7 +1,7 @@
 // Zurs (they were called Captains): long-lived agents that lead a crew of agent panes, as the Mac's Captains.swift.
 // zurafa-orch's `captain` commands keep them (run by the daemon through `ui.orch`, on a remote workspace's host
 // when given its session); this file is the whole Windows side.
-const captains = { list: [], byHost: {}, open: false, shown: null, problem: '', seen: null, readHosts: new Set(), tick: 0, info: false, chat: null,
+const captains = { list: [], byHost: {}, open: false, shown: null, problem: '', seen: null, readHosts: new Set(), tick: 0, info: false, chat: null, folded: new Set(),
   top: el('div'), head: el('div', 'zurhead'), room: el('div', 'room scroll'), chatRoom: el('div', 'chatroom'), idle: el('div') };
 captains.chatRoom.append(captains.idle);
 const captainsPanel = add(el('aside'), captains.top, captains.head, captains.room, captains.chatRoom);
@@ -114,6 +114,11 @@ async function startZur(name, host) {
   } catch (e) { captains.problem = e.message; drawCaptains(); return false; }
 }
 const showPane = (id) => { const x = home(id); if (x) reveal(x, id); };
+/** Shows the pane as its terminal, not its chat. */
+function showTerminal(id) { showPane(id); if (metaOf(id).hasChat && !switched.has(id)) toggleChat(id); }
+/** Open in Pane (the panel's tool, Ctrl+Shift+I, the palette, a Dashboard double-click), for any Zur, a lead too.
+ * shortcut: shows the Zur's own workspace ("Go to Its Workspace") until the daemon can move a pane here (P5). */
+function openZur(c) { const pane = c && zurPane(c); if (pane) { closeDashboard(); showPane(pane); } }
 
 /** Ctrl+Shift+U: the Zurs beside the panes. With `id`, opens that one. */
 function toggleCaptains(id) {
@@ -204,7 +209,7 @@ function drawCaptains() {
   // The top bar: the shown Zur's team as a rail of faces, the lead first; a switch to the other teams when there are.
   const rail = c && Model.zurRail(c, captains.list);
   const railKey = rail && [...rail.zurs.map((x) => [x.status, x.message, (x.needs || []).length, x.avatar?.length, x.pixel, x.crew.length]), rail.unseen, rail.tops.map(zurId)];
-  part(captains.top, [captains.list.map((x) => [zurId(x), x.lead, x.remote_members]), c && zurId(c), railKey, captains.problem], () => {
+  part(captains.top, [captains.list.map((x) => [zurId(x), x.lead, x.remote_members]), c && zurId(c), c && !!zurPane(c), railKey, captains.problem], () => {
     const show = (x) => { captains.shown = zurId(x); captains.info = false; drawCaptains(); draw(); };
     // tip: "name · status · latest word"; open: null for a remote member this app doesn't read
     const face = (x, tip, open, n = 0) => {
@@ -221,8 +226,10 @@ function drawCaptains() {
       ...rail.tops.map((x) => popRow({ title: x.host ? `${x.name} · ${x.host.name}` : x.name, on: x === rail.zurs[0], check: true, click: () => show(x) }))), { width: 220 }));
     const dash = rail && (rail.zurs.length > 1 || rail.unseen.length || rail.zurs.some((x) => x.crew.length)) && tool('window', 'Team Dashboard (Ctrl+Shift+S)', toggleDashboard);
     const problem = captains.problem && add(el('div', 'problem'), icon('warn', 13), el('span', '', captains.problem));
+    const running = c && !!zurPane(c), open = c && tool('grow', running ? 'Open in Pane (Ctrl+Shift+I)' : `Start ${c.name} first`, () => openZur(c));
+    if (open) open.disabled = !running;
     return [add(el('div', 'head'), ...(faces ? [teams, add(el('div', 'rail'), ...faces)] : [icon('agents', 14), el('b', '', 'Zurs')]), el('span', 'grow'),
-      dash, tool('plus', 'New Zur', newCaptain), tool('x', 'Close Zurs (Ctrl+Shift+U)', () => toggleCaptains())), problem];
+      open, dash, tool('plus', 'New Zur', newCaptain), tool('x', 'Close Zurs (Ctrl+Shift+U)', () => toggleCaptains())), problem];
   });
   // Above the chat: who the Zur is in one line, what it needs from you, and its crew when it has one.
   part(captains.head, [c, captains.info], () => {
@@ -231,11 +238,7 @@ function drawCaptains() {
     const status = [zurStatus(c.status), c.agent.split(/[\\/]/).pop(), c.host ? `${c.host.name}: ${where}` : where].join(' · ');
     const info = tool('gear', captains.info ? 'Back to the chat' : 'Digest, wake-ups and settings', () => { captains.info = !captains.info; if (captains.info) loadPlaces(); drawCaptains(); });
     if (captains.info) info.classList.add('on');
-    const who = add(el('div', 'row zur'), el('b', 'ell', c.name), el('span', 'soft small ell grow', status), info);
-    const needs = (c.needs || []).map((n) => needCard(c, n));
-    const crew = c.crew.length && add(el('div', 'crewline'), el('span', 'lbl', 'Crew'), ...c.crew.map((m) => crewChip(c, m)));
-    if (crew) crew.firstChild.title = `Agents ${c.name} started for its current tasks. They come and go.`;
-    return [who, needs.length && add(el('div', 'needs'), ...needs), crew];
+    return [zurBar(c, add(el('div', 'row zur'), el('b', 'ell', c.name), el('span', 'soft small ell grow', status), info))];
   });
   foldCrew(captains.head.querySelector('.crewline'));
   const room = captains.info && c;
@@ -283,8 +286,8 @@ function drawCaptains() {
       return o;
     }));
     const pane = zurPane(c);
-    const show = pane && el('button', 'btn', 'Show Terminal');
-    if (show) show.onclick = () => showPane(pane);
+    const go = pane && el('button', 'btn', 'Go to Its Workspace'), show = pane && el('button', 'btn', 'Show Terminal');
+    if (pane) { go.onclick = () => showPane(pane); show.onclick = () => showTerminal(pane); }
     const picture = el('button', 'btn', c.avatar ? 'Picture…' : 'Add Picture…');
     picture.onclick = async () => { const p = await pickZurPicture(); if (p) run(['avatar', c.name, p]); };
     // A remote Zur's folder is on its host.
@@ -304,7 +307,7 @@ function drawCaptains() {
         join && add(el('label', 'row'), el('span', 'grow', 'Add open agent to crew'), join)),
       add(el('div', 'sec'), el('h3', '', 'Pixel Avatar'), pickAvatar, pickColor, el('p', 'soft small', `It sits beside ${c.name}'s picture, and hops onto a prompt that tags it.`)),
       places,
-      add(el('div', 'sec row wrap'), show, picture, folder, archive)];
+      add(el('div', 'sec row wrap'), go, show, picture, folder, archive)];
   });
   if (!c && !captains.info) {
     part(captains.idle, ['none'], () => {
@@ -357,8 +360,36 @@ function placesSection() {
 /** Agent panes that could join Zur `c`'s crew: not in it and not the Zur. Only for a Zur on this PC. */
 const crewCandidates = (c) => (c.host ? [] : ordered().filter((x) => !x.remote).flatMap((x) => Object.keys(x.blocks)).filter((id) => metaOf(id).hasChat && id !== c.pane && !c.crew.some((m) => m.pane === id)));
 
+/** What sits above a Zur's chat: who it is, its requests to you and its crew. `who`: the panel's own line; without it
+ * the pane's, with its face, status and lead, where "N waiting on you" folds the requests and ⋯ has the Zur's menu. */
+function zurBar(c, who) {
+  const v = Model.zurBar(c, captains.list), folded = !who && captains.folded.has(zurId(c));
+  if (!who) {
+    const pill = v.needs && el('button', 'needpill', `${v.needs} waiting on you`);
+    if (pill) {
+      pill.title = folded ? 'Show the requests' : 'Hide the requests';
+      pill.onclick = () => { if (!captains.folded.delete(zurId(c))) captains.folded.add(zurId(c)); draw(); };
+    }
+    who = add(el('div', 'row zur'), add(el('span', 'dface'), zurFace(c, 30), captainDot(c.status || 'closed')),
+      add(el('div', 'zcol'), el('b', 'ell', c.name), el('span', 'soft small ell', v.line)), pill, tool('dots', `${c.name}…`, (e) => zurMenu(e.currentTarget, c)));
+  }
+  const needs = !folded && (c.needs || []).map((n) => needCard(c, n));
+  const crew = c.crew.length && add(el('div', 'crewline'), el('span', 'lbl', 'Crew'), ...c.crew.map((m) => crewChip(c, m)));
+  if (crew) crew.firstChild.title = `Agents ${c.name} started for its current tasks. They come and go.`;
+  return add(el('div', 'zurbar'), who, needs?.length && add(el('div', 'needs'), ...needs), crew);
+}
+/** What a pane's Zur bar shows, so it redraws when that changes. */
+const zurBarKey = (c) => [zurId(c), c.status, c.needs, c.crew, c.avatar?.length, c.pixel, Model.zurBar(c, captains.list).line, captains.folded.has(zurId(c))];
+/** The Zur bar's ⋯: its workspace, its terminal, and its settings in the panel. */
+function zurMenu(anchor, c) {
+  const pane = zurPane(c);
+  pop(anchor, add(el('div', 'col'), pane && popRow({ name: 'window', title: 'Go to Its Workspace', click: () => showPane(pane) }),
+    pane && popRow({ name: 'terminal', title: 'Show Terminal', click: () => showTerminal(pane) }),
+    popRow({ name: 'gear', title: 'Digest, Wake-ups and Settings', click: () => { captains.info = true; toggleCaptains(zurId(c)); loadPlaces(); } })), { width: 240 });
+}
+
 /** A crew member's chip: its status and label, its latest word on hover. A click shows its pane, over the dashboard
- * too; a right-click offers Show Terminal and Release from Crew, as the dashboard's rows. */
+ * too; a right-click offers Show Pane and Release from Crew, as the dashboard's rows. */
 function crewChip(c, m) {
   const chip = add(el('span', 'chip'), captainDot(m.status), el('span', 'ell', m.label || m.pane));
   chip.title = m.message || m.label || m.pane;

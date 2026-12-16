@@ -210,6 +210,14 @@
     return { members, unseen };
   }
 
+  /** What the Zur bar over a Zur's pane says: its status and who leads it (or whom it leads), its requests and its crew. */
+  function zurBar(c, list) {
+    const t = zurTree(list), lead = t.find((x) => x.c === c)?.lead, members = t.filter((x) => x.lead === c).map((x) => x.c.name);
+    const status = !c.status || c.status === 'closed' ? 'Not running' : c.status[0].toUpperCase() + c.status.slice(1);
+    const role = lead ? `led by ${lead.name}` : members.length ? `lead of ${members.join(', ')}` : '';
+    return { line: [status, role].filter(Boolean).join(' · '), needs: (c.needs || []).length, crew: (c.crew || []).map((m) => m.label || m.pane) };
+  }
+
   /** The Zurs panel's team rail for Zur `c`: its top lead's team (the lead, then every Zur under it in tree order, then
    *  remote members the list lacks) and the top-level Zurs, which a switch lists when there are two or more. As the Mac's. */
   function zurRail(c, list) {
@@ -320,6 +328,6 @@
     return true;
   }
 
-  root.Model = { chatPages, pagesQuery, pagesEarlier, pagesTake, pagesPrepend, asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurId, zurNews, zurLead, zurTree, zurTeam, zurRail, zurDashboard, dashboardLead, zurAge, zurHistory, typing, theme, shells, base, staleChats };
+  root.Model = { chatPages, pagesQuery, pagesEarlier, pagesTake, pagesPrepend, asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurId, zurNews, zurLead, zurTree, zurTeam, zurBar, zurRail, zurDashboard, dashboardLead, zurAge, zurHistory, typing, theme, shells, base, staleChats };
   if (typeof module !== 'undefined') module.exports = root.Model;
 })(globalThis);
