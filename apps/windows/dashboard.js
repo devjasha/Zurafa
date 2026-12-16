@@ -64,13 +64,15 @@ function ticks(h) {
   return add(el('div'), add(el('div', 'track ticks'), ...out, at(v.now, 'now')), note);
 }
 
-/** A row's right-click menu, as the Mac's: Show Pane and Release from Crew for the crew; Go to Its Workspace,
- * Show Terminal and Add Open Agent to Crew for a Zur. */
+/** A row's right-click menu, as the Mac's: Show Pane and Release from Crew for the crew; Open Chat (split right,
+ * split down, in a tab), Go to Its Workspace, Show Terminal and Add Open Agent to Crew for a Zur. */
 function rowMenu(e, row, { c, m }) {
   e.preventDefault();
   const show = (pane) => () => { closeDashboard(); showPane(pane); };
   const pane = m ? !c.host && m.pane : zurPane(c), join = !m && !c.host && crewCandidates(c);
-  const box = add(el('div', 'col'), pane && popRow({ name: m ? 'terminal' : 'window', title: m ? 'Show Pane' : 'Go to Its Workspace', click: show(pane) }),
+  const box = add(el('div', 'col'), ...(pane && !m ? [popRow({ name: 'right', title: 'Open Chat Split Right', click: () => openZur(c, 'horizontal') }),
+    popRow({ name: 'down', title: 'Open Chat Split Down', click: () => openZur(c, 'vertical') }), popRow({ name: 'plus', title: 'Open Chat in Tab', click: () => openZur(c, null) })] : []),
+    pane && popRow({ name: m ? 'terminal' : 'window', title: m ? 'Show Pane' : 'Go to Its Workspace', click: show(pane) }),
     pane && !m && popRow({ name: 'terminal', title: 'Show Terminal', click: () => { closeDashboard(); showTerminal(pane); } }),
     m && popRow({ name: 'x', title: 'Release from Crew', click: () => captain(['release', m.pane], c.host) }),
     join && el('div', 'group', 'Add Open Agent to Crew'),

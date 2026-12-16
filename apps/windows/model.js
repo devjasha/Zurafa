@@ -218,6 +218,19 @@
     return { line: [status, role].filter(Boolean).join(' · '), needs: (c.needs || []).length, crew: (c.crew || []).map((m) => m.label || m.pane) };
   }
 
+  /** The workspace a Zur on this PC lives in when it isn't opened elsewhere, as zurafa-orch makes it. */
+  const zurHome = (c) => `zur-${c.name}`;
+  /** What closing a pane does, as the Mac's Captains.closing: 'close', or for a Zur on this PC 'sendBack' (home rather
+   *  than end), or in its own workspace 'confirmStop'. A remote Zur's tab here only attaches to it. */
+  const zurClosing = (isZur, inOwnWorkspace, remote) => (!isZur || remote ? 'close' : inOwnWorkspace ? 'confirmStop' : 'sendBack');
+  /** What Open in Pane does from workspace `current`: 'focus' when its pane is here, 'move' it here, or 'jumpOnly' to where
+   *  it is: a pane moves only on this PC (`remote`), and not into another Zur's workspace, which restore would bring back
+   *  after its crew. As the Mac's Captains.opening. */
+  function zurOpening(remote, home, current, here) {
+    if (here) return 'focus';
+    return remote || (current.startsWith('zur-') && current !== home) ? 'jumpOnly' : 'move';
+  }
+
   /** The Zurs panel's team rail for Zur `c`: its top lead's team (the lead, then every Zur under it in tree order, then
    *  remote members the list lacks) and the top-level Zurs, which a switch lists when there are two or more. As the Mac's. */
   function zurRail(c, list) {
@@ -328,6 +341,6 @@
     return true;
   }
 
-  root.Model = { chatPages, pagesQuery, pagesEarlier, pagesTake, pagesPrepend, asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurId, zurNews, zurLead, zurTree, zurTeam, zurBar, zurRail, zurDashboard, dashboardLead, zurAge, zurHistory, typing, theme, shells, base, staleChats };
+  root.Model = { chatPages, pagesQuery, pagesEarlier, pagesTake, pagesPrepend, asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurId, zurNews, zurLead, zurTree, zurTeam, zurBar, zurHome, zurClosing, zurOpening, zurRail, zurDashboard, dashboardLead, zurAge, zurHistory, typing, theme, shells, base, staleChats };
   if (typeof module !== 'undefined') module.exports = root.Model;
 })(globalThis);

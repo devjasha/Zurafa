@@ -94,14 +94,14 @@ class Pane {
   // ---- header and chat
   drawHead() {
     const m = metaOf(this.id), id = this.id, floating = this.floating, zoomed = !!tab()?.zoomed_block, b = session()?.blocks[id];
-    const now = JSON.stringify([m, floating, zoomed, b?.label, Look.dark, Look.get('theme', '')]);
+    const back = zurClosing(id) === 'sendBack', now = JSON.stringify([m, floating, zoomed, b?.label, back, Look.dark, Look.get('theme', '')]);
     if (this.headed === now) return;
     this.headed = now;
     const title = el('b', '', m.title), cwd = el('span', 'cwd'), acts = el('div', 'acts'), on = (f) => () => { command({ op: 'focus', session: space, block: id }).then(f); };
     title.title = m.title;
     if (!m.title.endsWith(m.cwd)) cwd.append(el('bdi', '', m.cwd));
     if (!floating) acts.append(tool('right', 'Split right (Ctrl+Shift+D)', () => split('horizontal', id)), tool('down', 'Split down (Ctrl+Shift+E)', () => split('vertical', id)), tool(zoomed ? 'shrink' : 'grow', 'Toggle zoom (Ctrl+Shift+Z)', on(toggleZoom)));
-    acts.append(tool(floating ? 'dock' : 'float', floating ? 'Dock pane (Ctrl+Shift+F)' : 'Float pane (Ctrl+Shift+F)', on(toggleFloat)), tool('eyeoff', 'Hide pane (Ctrl+Shift+H)', () => command({ op: 'hide', session: space, block: id })), tool('x', 'Close pane (Ctrl+Shift+W)', () => closePanes([id])));
+    acts.append(tool(floating ? 'dock' : 'float', floating ? 'Dock pane (Ctrl+Shift+F)' : 'Float pane (Ctrl+Shift+F)', on(toggleFloat)), tool('eyeoff', 'Hide pane (Ctrl+Shift+H)', () => command({ op: 'hide', session: space, block: id })), back ? tool('back', 'Send back to its workspace (Ctrl+Shift+W)', () => sendZurBack(id).catch(say)) : tool('x', 'Close pane (Ctrl+Shift+W)', () => closePanes([id])));
     acts.addEventListener('click', () => setTimeout(focus));
     this.head.replaceChildren();
     add(this.head, glyph(m.program, 13), title, cwd, ...m.statuses.map(([k, r]) => statusIcon(k, r, Model.program(m.program).title)), m.ended && el('span', 'ended', m.exit ? `Ended with code ${m.exit}` : 'exited'), el('span', 'grow'), acts);
@@ -116,7 +116,7 @@ class Pane {
     if (this.chat && (!want || this.chat.kept.key !== key)) { hideChat(this.chat); this.chat = null; }
     if (want && !this.chat) { this.chat = showChat(key, this.id, chatHost(this.id), agent, into); if (focused() === this.id) setTimeout(focus); }
     else if (this.chat && this.chat.box.parentNode !== into) into.append(this.chat.box); // the pane became a Zur's, or stopped being one
-    if (zur) { part(this.zbar, zurBarKey(zur), () => [zurBar(zur)]); foldCrew(this.zbar.querySelector('.crewline')); }
+    if (zur) { part(this.zbar, zurBarKey(zur, this.id), () => [zurBar(zur, null, this.id)]); foldCrew(this.zbar.querySelector('.crewline')); }
     this.box.classList.toggle('chatting', !!this.chat);
     this.chat?.update();
   }
@@ -559,6 +559,12 @@ const split = (axis, id = focused()) => id && request({ type: 'layout.split', se
 /** Closing ends the programs, so one that runs something other than a shell is asked about. */
 const closePanes = (ids) => closePanesIn(session(), ids);
 function closePanesIn(s, ids) {
+  // A Zur's pane opened here goes home instead; in its own workspace it asks before it stops.
+  const back = ids.filter((id) => zurClosing(id) === 'sendBack');
+  for (const id of back) sendZurBack(id).catch(say);
+  ids = ids.filter((id) => !back.includes(id));
+  if (ids.length === 1 && zurClosing(ids[0]) === 'confirmStop') return stopZur(ids[0]);
+  if (!ids.length) return;
   const busy = ids.filter((id) => s.blocks[id]?.running && !['', ...Model.shells].includes(Model.base(s.blocks[id].foreground?.name)));
   const close = async () => { for (const id of ids) await request({ type: 'layout.command', command: { op: 'close', session: s.session_id, block: id } }); };
   if (!busy.length) return close().catch(say);
@@ -612,7 +618,7 @@ function keys(e, pane) {
     else if (k === 'z' || k === 'enter') toggleZoom();
     else if (k === 'p') palette(); else if (k === 'k') sessionPicker(); else if (k === 'n') newSpace().catch(say); else if (k === 'o') newChat();
     else if (k === 'l') toggleLayout(); else if (k === 'b') toggleSidebar(); else if (k === 'f') toggleFloat(); else if (k === 'm') toggleChat(focused());
-    else if (k === 'a') toggleDark(); else if (k === 'j') jumpToAttention(); else if (k === 'g') toggleHermes(); else if (k === 'u') toggleCaptains(); else if (k === 's') toggleDashboard(); else if (k === 'i') openZur(shownCaptain());
+    else if (k === 'a') toggleDark(); else if (k === 'j') jumpToAttention(); else if (k === 'g') toggleHermes(); else if (k === 'u') toggleCaptains(); else if (k === 's') toggleDashboard(); else if (k === 'i') toggleZurPane();
     else if (k === 'h') focused() && command({ op: 'hide', session: space, block: focused() });
     else if (k === 'c') pane && zurafa.copy(pane.term.getSelection()); else if (k === 'v') pane?.paste();
     else if (k === 'tab') cycle(-1); else did = false;
@@ -703,7 +709,8 @@ function palette() {
     mode('system', 'Follow System'), mode('light', 'Light'), mode('dark', 'Dark'), [Look.vertical ? 'Switch to Horizontal Tabs' : 'Switch to Vertical Tabs', '', 'Ctrl+Shift+L', toggleLayout], Look.vertical && [sideHidden ? 'Show Sidebar' : 'Hide Sidebar', '', 'Ctrl+Shift+B', toggleSidebar], ['Settings…', '', 'Ctrl+,', () => settings()],
     [null, 'Pane'], ...(w ? [['Split Pane Right', '', 'Ctrl+Shift+D', () => split('horizontal')], ['Split Pane Down', '', 'Ctrl+Shift+E', () => split('vertical')], ['Toggle Pane Zoom', '', 'Ctrl+Shift+Z', toggleZoom], ['Float or Dock Pane', '', 'Ctrl+Shift+F', toggleFloat], m.hasChat && ['Chat or Terminal', '', 'Ctrl+Shift+M', () => toggleChat(focused())], ['Hide Pane', 'It keeps running', 'Ctrl+Shift+H', () => command({ op: 'hide', session: space, block: focused() })], ['Close Pane', '', 'Ctrl+Shift+W', () => closePanes([focused()])]] : []),
     ['New Chat', 'Claude, Codex or Pi', 'Ctrl+Shift+O', newChat], [hermesName(), 'Your personal agent', 'Ctrl+Shift+G', () => toggleHermes()], ['Zurs', 'Agents that lead a crew', 'Ctrl+Shift+U', () => toggleCaptains()], captains.list.length && ['Team Dashboard', 'A lead Zur\'s whole team', 'Ctrl+Shift+S', toggleDashboard],
-    ...captains.list.map((c) => [`Zur Chat: ${c.name}`, c.host?.name || '', c === shownCaptain() ? 'Ctrl+Shift+I' : '', () => openZur(c)]), ['New Zur…', '', '', newCaptain], ['Jump to Pane Needing You', '', 'Ctrl+Shift+J', jumpToAttention], ...(s.hidden || []).map((id) => [`Show Hidden Pane: ${metaOf(id).title}`, metaOf(id).cwd, '', () => command({ op: 'float', session: space, block: id })]),
+    ...captains.list.map((c) => [`Zur Chat: ${c.name}`, c.host?.name || '', c === shownCaptain() ? 'Ctrl+Shift+I' : '', () => openZur(c)]),
+    zurClosing(focused()) === 'sendBack' && ['Send Zur Back', localZur(focused()).name, 'Ctrl+Shift+W', () => sendZurBack(focused()).catch(say)], ['New Zur…', '', '', newCaptain], ['Jump to Pane Needing You', '', 'Ctrl+Shift+J', jumpToAttention], ...(s.hidden || []).map((id) => [`Show Hidden Pane: ${metaOf(id).title}`, metaOf(id).cwd, '', () => command({ op: 'float', session: space, block: id })]),
   ].filter(Boolean);
   const row = (title, detail, short, click) => { const b = el('div', 'item'); add(b, el('span', 't', title), detail && el('small', '', detail), short && el('small', '', short)); b.setAttribute('role', 'option'); b.onclick = click; return b; };
   const show = picker(input, rows, (q) => {
@@ -780,7 +787,8 @@ function addHost() {
   ], async (v) => { await request({ type: 'hosts.add', host: { id: `host-${Date.now().toString(36)}`, label: v.label, hostname: v.hostname, user: v.user || null, port: Number(v.port) } }); }, 'Add');
 }
 const deleteHost = (h) => ask(`Delete ${h.label}?`, [{ note: 'This removes the saved connection. Open terminals stay connected.' }], () => request({ type: 'hosts.remove', host_id: h.id }), 'Delete Host');
-const deleteSpace = (x) => ask(`Delete ${x.label}?`, [{ note: 'This closes every terminal in the workspace.' }], () => request({ type: 'layout.command', command: { op: 'destroy_session', session: x.session_id } }), 'Delete Workspace');
+// A Zur opened in it from elsewhere goes home first; a Zur's own workspace still ends it and its crew.
+const deleteSpace = (x) => ask(`Delete ${x.label}?`, [{ note: 'This closes every terminal in the workspace.' }], async () => { await sendZursHome(x); await request({ type: 'layout.command', command: { op: 'destroy_session', session: x.session_id } }); }, 'Delete Workspace');
 const spaceDialog = (x) => ask('Rename Session', [{ name: 'label', label: 'Name', value: x.label, required: true }], (v) => request({ type: 'layout.command', command: { op: 'label', session: x.session_id, window: null, label: v.label } }));
 
 /** Starts an agent: pick it, its model, effort and access, and the folder, and say what to do. */

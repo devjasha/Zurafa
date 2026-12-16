@@ -116,9 +116,46 @@ async function startZur(name, host) {
 const showPane = (id) => { const x = home(id); if (x) reveal(x, id); };
 /** Shows the pane as its terminal, not its chat. */
 function showTerminal(id) { showPane(id); if (metaOf(id).hasChat && !switched.has(id)) toggleChat(id); }
-/** Open in Pane (the panel's tool, Ctrl+Shift+I, the palette, a Dashboard double-click), for any Zur, a lead too.
- * shortcut: shows the Zur's own workspace ("Go to Its Workspace") until the daemon can move a pane here (P5). */
-function openZur(c) { const pane = c && zurPane(c); if (pane) { closeDashboard(); showPane(pane); } }
+/** Open in Pane (the panel's tool, Ctrl+Shift+I, the palette, a Dashboard double-click), for any Zur, a lead too: its
+ * own pane moves into this workspace, beside the focused pane along `axis` or (null) into a new tab. A remote Zur,
+ * or one asked for from another Zur's workspace, is shown where it is. */
+async function openZur(c, axis = 'horizontal') {
+  const pane = c && zurPane(c), from = pane && home(pane);
+  if (!from) return;
+  closeDashboard();
+  const action = Model.zurOpening(!!c.host || !!session()?.remote, Model.zurHome(c), space, from.session_id === space);
+  if (action !== 'move') return showPane(pane);
+  // Beside the focused pane when it's docked, else the tab's last docked one; a tab with none gets a new tab.
+  const w = tab(), docked = w ? Model.leaves(w.layout) : [], target = docked.includes(w?.selected_block) ? w.selected_block : docked[docked.length - 1];
+  await command({ op: 'move', session: from.session_id, block: pane, to: space, ...(axis && target ? { target, axis } : { label: `zur: ${c.name}` }) });
+}
+/** The Zur on this PC whose own pane this is; none for any other pane, a remote Zur's tab here included. */
+const localZur = (id) => (home(id) && !home(id).remote && captains.list.find((c) => !c.host && c.pane === id)) || null;
+/** What closing pane `id` does: see Model.zurClosing. */
+const zurClosing = (id) => { const c = localZur(id); return Model.zurClosing(!!c, !!c && home(id).session_id === Model.zurHome(c), false); };
+/** Send Back: the Zur's pane goes home to its own workspace, made again if it was deleted. */
+async function sendZurBack(id) {
+  const c = localZur(id), from = home(id), to = c && Model.zurHome(c);
+  if (!c || from.session_id === to) return;
+  if (!snap.sessions[to]) await request({ type: 'layout.command', command: { op: 'create_session', session: to, label: `zur: ${c.name}` } });
+  await request({ type: 'layout.command', command: { op: 'move', session: from.session_id, block: id, to, label: `zur: ${c.name}` } });
+}
+/** Back to Panel: sends the Zur home and shows its chat in the Zurs panel again. */
+function backToPanel(id) {
+  const c = localZur(id);
+  if (!c) return;
+  sendZurBack(id).catch(say);
+  captains.info = false;
+  toggleCaptains(zurId(c));
+}
+/** Ctrl+Shift+I: a focused Zur pane opened here goes back to the panel; else the panel's Zur opens split right. */
+const toggleZurPane = () => (zurClosing(focused()) === 'sendBack' ? backToPanel(focused()) : openZur(shownCaptain()));
+/** Stop, after its confirmation: ends the Zur's agent by closing its pane. */
+const stopZur = (id) => { const c = localZur(id); if (c) ask(`Stop Zur ${c.name}?`, [{ note: 'Its agent ends. Its plan stays, and it picks up where it left off when you start it again.' }], () => request({ type: 'layout.command', command: { op: 'close', session: home(id).session_id, block: id } }), 'Stop'); };
+/** Before Delete Workspace: every Zur opened in it from elsewhere goes home first, so only what lives there ends. */
+async function sendZursHome(x) {
+  for (const id of Object.keys(x.blocks)) { const c = localZur(id); if (c && Model.zurHome(c) !== x.session_id) await sendZurBack(id); }
+}
 
 /** Ctrl+Shift+U: the Zurs beside the panes. With `id`, opens that one. */
 function toggleCaptains(id) {
@@ -228,8 +265,9 @@ function drawCaptains() {
     const problem = captains.problem && add(el('div', 'problem'), icon('warn', 13), el('span', '', captains.problem));
     const running = c && !!zurPane(c), open = c && tool('grow', running ? 'Open in Pane (Ctrl+Shift+I)' : `Start ${c.name} first`, () => openZur(c));
     if (open) open.disabled = !running;
+    const more = c && tool('dots', `${c.name}…`, (e) => zurMenu(e.currentTarget, c));
     return [add(el('div', 'head'), ...(faces ? [teams, add(el('div', 'rail'), ...faces)] : [icon('agents', 14), el('b', '', 'Zurs')]), el('span', 'grow'),
-      open, dash, tool('plus', 'New Zur', newCaptain), tool('x', 'Close Zurs (Ctrl+Shift+U)', () => toggleCaptains())), problem];
+      open, more, dash, tool('plus', 'New Zur', newCaptain), tool('x', 'Close Zurs (Ctrl+Shift+U)', () => toggleCaptains())), problem];
   });
   // Above the chat: who the Zur is in one line, what it needs from you, and its crew when it has one.
   part(captains.head, [c, captains.info], () => {
@@ -323,13 +361,21 @@ function drawCaptains() {
 function drawZurChat() {
   const c = captains.open && !captains.info && shownCaptain();
   const pane = c && zurPane(c), m = pane && metaOf(pane);
-  const agent = pane && (m.thread?.session || m.program), key = pane && `zur ${pane} ${agent}`;
+  // Its pane is in the tab in view: one chat on screen, not two.
+  const here = pane && home(pane)?.session_id === space && tab() && Model.panes(tab()).includes(pane);
+  const agent = pane && (m.thread?.session || m.program), key = pane && !here && `zur ${pane} ${agent}`;
   if (captains.chat && captains.chat.kept.key !== key) { hideChat(captains.chat); captains.chat = null; }
   if (key && !captains.chat) captains.chat = showChat(key, pane, { ...chatHost(pane), showTerminal: () => showPane(pane) }, agent, captains.chatRoom);
   captains.idle.hidden = !!captains.chat;
   captains.chat?.update();
   if (!c || captains.chat) return;
-  part(captains.idle, [zurId(c), !!c.pane, captains.starting], () => {
+  part(captains.idle, [zurId(c), !!c.pane, captains.starting, here && [space, tab().window_id, tabName(tab(), metaOf(pane)), zurClosing(pane)]], () => {
+    if (here) {
+      const show = el('button', 'btn primary', 'Show'), back = zurClosing(pane) === 'sendBack' && el('button', 'btn', 'Send Back');
+      show.onclick = () => showPane(pane);
+      if (back) back.onclick = () => backToPanel(pane);
+      return [add(el('div', 'none'), zurFace(c, 56), el('p', '', `${c.name}'s chat is open in the tab ${tabName(tab(), metaOf(pane))} of this workspace.`), add(el('div', 'row'), show, back))];
+    }
     const start = !c.pane && el('button', 'btn primary', captains.starting ? 'Starting…' : `Start ${c.name}`);
     if (start) {
       start.disabled = !!captains.starting;
@@ -339,7 +385,7 @@ function drawZurChat() {
       start && el('p', 'soft small', 'It picks up its plan and crew where it left off.'))];
   });
   // A remote Zur that runs needs a tab here to show its chat.
-  if (c.pane && c.host && captains.attaching !== zurId(c)) { captains.attaching = zurId(c); startZur(c.name, c.host).then((ok) => { if (!ok) captains.attaching = null; }); }
+  if (!pane && c.pane && c.host && captains.attaching !== zurId(c)) { captains.attaching = zurId(c); startZur(c.name, c.host).then((ok) => { if (!ok) captains.attaching = null; }); }
 }
 
 /** This PC's places, read when a Zur's settings open and after each change. */
@@ -362,7 +408,7 @@ const crewCandidates = (c) => (c.host ? [] : ordered().filter((x) => !x.remote).
 
 /** What sits above a Zur's chat: who it is, its requests to you and its crew. `who`: the panel's own line; without it
  * the pane's, with its face, status and lead, where "N waiting on you" folds the requests and ⋯ has the Zur's menu. */
-function zurBar(c, who) {
+function zurBar(c, who, pane) {
   const v = Model.zurBar(c, captains.list), folded = !who && captains.folded.has(zurId(c));
   if (!who) {
     const pill = v.needs && el('button', 'needpill', `${v.needs} waiting on you`);
@@ -371,7 +417,8 @@ function zurBar(c, who) {
       pill.onclick = () => { if (!captains.folded.delete(zurId(c))) captains.folded.add(zurId(c)); draw(); };
     }
     who = add(el('div', 'row zur'), add(el('span', 'dface'), zurFace(c, 30), captainDot(c.status || 'closed')),
-      add(el('div', 'zcol'), el('b', 'ell', c.name), el('span', 'soft small ell', v.line)), pill, tool('dots', `${c.name}…`, (e) => zurMenu(e.currentTarget, c)));
+      add(el('div', 'zcol'), el('b', 'ell', c.name), el('span', 'soft small ell', v.line)), pill, tool('dots', `${c.name}…`, (e) => zurMenu(e.currentTarget, c, true)),
+      zurClosing(pane) === 'sendBack' && tool('shrink', 'Back to Panel (Ctrl+Shift+I)', () => backToPanel(pane)));
   }
   const needs = !folded && (c.needs || []).map((n) => needCard(c, n));
   const crew = c.crew.length && add(el('div', 'crewline'), el('span', 'lbl', 'Crew'), ...c.crew.map((m) => crewChip(c, m)));
@@ -379,13 +426,16 @@ function zurBar(c, who) {
   return add(el('div', 'zurbar'), who, needs?.length && add(el('div', 'needs'), ...needs), crew);
 }
 /** What a pane's Zur bar shows, so it redraws when that changes. */
-const zurBarKey = (c) => [zurId(c), c.status, c.needs, c.crew, c.avatar?.length, c.pixel, Model.zurBar(c, captains.list).line, captains.folded.has(zurId(c))];
-/** The Zur bar's ⋯: its workspace, its terminal, and its settings in the panel. */
-function zurMenu(anchor, c) {
-  const pane = zurPane(c);
-  pop(anchor, add(el('div', 'col'), pane && popRow({ name: 'window', title: 'Go to Its Workspace', click: () => showPane(pane) }),
+const zurBarKey = (c, pane) => [zurId(c), c.status, c.needs, c.crew, c.avatar?.length, c.pixel, Model.zurBar(c, captains.list).line, captains.folded.has(zurId(c)), zurClosing(pane)];
+/** A Zur's ⋯, in the panel and in the Zur bar (`inBar`): open its chat here, its workspace, its terminal, its settings, Stop. */
+function zurMenu(anchor, c, inBar) {
+  const pane = zurPane(c), stop = pane && localZur(pane);
+  pop(anchor, add(el('div', 'col'), ...(pane && !inBar ? [popRow({ name: 'right', title: 'Open Split Right', trailing: 'Ctrl+Shift+I', click: () => openZur(c, 'horizontal') }),
+    popRow({ name: 'down', title: 'Open Split Down', click: () => openZur(c, 'vertical') }), popRow({ name: 'plus', title: 'Open in New Tab', click: () => openZur(c, null) })] : []),
+    pane && popRow({ name: 'window', title: 'Go to Its Workspace', click: () => showPane(pane) }),
     pane && popRow({ name: 'terminal', title: 'Show Terminal', click: () => showTerminal(pane) }),
-    popRow({ name: 'gear', title: 'Digest, Wake-ups and Settings', click: () => { captains.info = true; toggleCaptains(zurId(c)); loadPlaces(); } })), { width: 240 });
+    popRow({ name: 'gear', title: 'Digest, Wake-ups and Settings', click: () => { captains.info = true; toggleCaptains(zurId(c)); loadPlaces(); } }),
+    stop && popRow({ name: 'x', title: `Stop ${c.name}…`, click: () => stopZur(pane) })), { width: 240 });
 }
 
 /** A crew member's chip: its status and label, its latest word on hover. A click shows its pane, over the dashboard

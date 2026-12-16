@@ -340,3 +340,21 @@ test('the Zur bar over a Zur\'s pane: status and lead, requests and crew, the le
   assert.equal(M.zurBar(victini, list).line, 'Not running · led by giratina');
   assert.equal(M.zurBar(solo, list).line, 'Idle');
 });
+
+test('a Zur\'s pane goes home rather than ends, and opens here only on this PC and outside other Zurs\' workspaces', () => {
+  const lead = { name: 'giratina', lead: null, host: null, crew: [] }, member = { name: 'reshiram', lead: 'giratina', host: null, crew: [] };
+  assert.deepEqual(M.zurTeam(lead, [lead, member]).members, [member]);
+  assert.equal(M.zurClosing(false, false, false), 'close', 'any other pane closes');
+  assert.equal(M.zurClosing(true, false, true), 'close', 'a remote Zur\'s tab here only attaches');
+  for (const c of [lead, member]) { // a lead gets the same as a member
+    const home = M.zurHome(c);
+    assert.equal(home, `zur-${c.name}`);
+    assert.equal(M.zurClosing(true, false, false), 'sendBack');
+    assert.equal(M.zurClosing(true, true, false), 'confirmStop');
+    assert.equal(M.zurOpening(false, home, 'default', false), 'move', 'into a user workspace');
+    assert.equal(M.zurOpening(false, home, 'wmj2k3', true), 'focus', 'already here');
+    assert.equal(M.zurOpening(false, home, 'zur-victini', false), 'jumpOnly', 'not into another Zur\'s workspace');
+    assert.equal(M.zurOpening(false, home, home, false), 'move', 'back into its own');
+    assert.equal(M.zurOpening(true, home, 'default', false), 'jumpOnly', 'a pane moves only on this PC');
+  }
+});
