@@ -8,6 +8,9 @@ import UniformTypeIdentifiers
 // `captain`). Their folders, requests and wake-ups live in zurafa-orch, on this Mac or on the host of a
 // remote workspace, whose daemon this Mac's daemon asks (`ui.orch` with a session); this is the Mac's view.
 
+/// What closing or opening a Zur's pane does.
+enum ZurPaneAction: Equatable { case close, sendBack, confirmStop, move, focus, jumpOnly }
+
 /// Every Zur, here and on the remote hosts, read every few seconds; tells you of each new request.
 @MainActor final class Captains: ObservableObject {
     static let shared = Captains()
@@ -130,6 +133,24 @@ import UniformTypeIdentifiers
             guard c.host?.id == host else { return false }
             return host == nil ? c.pane == pane : c.session != nil && c.session == thread
         }
+    }
+
+    /// The workspace a Zur on this Mac lives in when it isn't opened elsewhere, as zurafa-orch makes it.
+    static func home(_ c: Captain) -> String { "zur-\(c.name)" }
+
+    /// What closing a pane does: a Zur on this Mac goes home rather than end, and asks before it ends in its home.
+    /// A remote Zur's tab here only attaches to it, so closing it ends nothing.
+    static func closing(isZur: Bool, inOwnWorkspace: Bool, remote: Bool) -> ZurPaneAction {
+        guard isZur, !remote else { return .close }
+        return inOwnWorkspace ? .confirmStop : .sendBack
+    }
+
+    /// What Open in Pane does from workspace `current`: a pane moves only on this Mac (`remote`: the Zur or the
+    /// workspace isn't), and not into another Zur's workspace, which restore would bring back after its crew.
+    static func opening(remote: Bool, home: String, current: String, here: Bool) -> ZurPaneAction {
+        if here { return .focus }
+        if remote || (current.hasPrefix("zur-") && current != home) { return .jumpOnly }
+        return .move
     }
 
     /// The pane on this Mac that shows the Zur's chat: its own, or for a remote Zur the tab here attached to it.
@@ -419,7 +440,7 @@ struct CaptainsPanel: View {
                 if let c = shown {
                     // Every Zur's, the lead's included: its chat full size.
                     let running = captains.localPane(c, in: ws) != nil
-                    IconButton(symbol: "arrow.up.left.and.arrow.down.right", help: running ? "Open in Pane (⇧⌘I)" : "Start \(c.name) first") { ws.openZur(c) }
+                    IconButton(symbol: "arrow.up.left.and.arrow.down.right", help: running ? "Open in Pane (⇧⌘I)" : "Start \(c.name) first") { ws.openZur(c, split: .horizontal) }
                         .disabled(!running)
                 }
                 if let c = shown, hasTeam(c) {
@@ -539,7 +560,19 @@ struct CaptainsPanel: View {
 
     /// The Zur's own chat, answered here: a terminal of its own sits in a tab behind, for when you want it.
     @ViewBuilder private func chat(_ c: Captain) -> some View {
-        if let pane = captains.localPane(c, in: ws) {
+        if let pane = captains.localPane(c, in: ws), ws.tab.panes.contains(pane) {
+            // Its pane is in view: one chat on screen, not two.
+            VStack(spacing: 12) {
+                captains.face(c, size: 56)
+                Text("\(c.name)'s chat is open in the tab \(ws.tab.name ?? ws.meta(pane).title) of this workspace.")
+                    .multilineTextAlignment(.center).foregroundStyle(.secondary)
+                HStack {
+                    Button("Show") { ws.focus(pane) }.buttonStyle(.borderedProminent)
+                    if ws.closing(pane) == .sendBack { Button("Send Back") { ws.backToPanel(pane) } }
+                }
+            }
+            .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if let pane = captains.localPane(c, in: ws) {
             let m = ws.meta(pane)
             let feed = PaneFeed.of(PaneFeed.key(pane, m))
             PaneChat(pane: pane, meta: m, host: c.host?.id, focused: false,
@@ -566,11 +599,12 @@ struct CaptainsPanel: View {
     }
 }
 
-/// A Zur's ⓘ and ⋯, with their sheets: in the panel's header and in the Zur bar.
+/// A Zur's ⓘ and ⋯, with their sheets: in the panel's header and in the Zur bar (`inBar`).
 struct ZurMenu: View {
     @EnvironmentObject var ws: Workspace
     @ObservedObject private var captains = Captains.shared
     let captain: Captain
+    var inBar = false
     @State private var infoOpen = false
     @State private var confirmArchive = false
     @State private var pixelOpen = false
@@ -580,8 +614,15 @@ struct ZurMenu: View {
         IconButton(symbol: "info.circle", help: "Digest, Wake-ups and Rules") { infoOpen = true }
         Menu {
             if let pane = captains.localPane(c, in: ws) {
+                if !inBar {
+                    Button("Open Split Right (⇧⌘I)") { ws.openZur(c, split: .horizontal) }
+                    Button("Open Split Down") { ws.openZur(c, split: .vertical) }
+                    Button("Open in New Tab") { ws.openZur(c, split: nil) }
+                    Divider()
+                }
                 Button("Go to Its Workspace") { ws.jump(to: pane) }
                 Button("Show Terminal") { ws.showTerminal(pane) }
+                Divider()
             }
             Button("Change Picture…") { captains.choosePicture(for: c) }
             Button("Pixel Avatar…") { pixelOpen = true }
@@ -605,6 +646,7 @@ struct ZurMenu: View {
             }
             if c.avatar != nil { Button("Remove Picture") { Task { await captains.run(["avatar", c.name, "--clear"], on: c.host) } } }
             Divider()
+            if c.host == nil, let pane = captains.localPane(c, in: ws) { Button("Stop \(c.name)…", role: .destructive) { ws.confirmStopZur = pane } }
             Button("Archive Zur…", role: .destructive) { confirmArchive = true }
         } label: { Image(systemName: "ellipsis.circle") }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
@@ -633,8 +675,10 @@ struct NeedList: View {
 
 /// On top of any pane that shows a Zur's chat: who it is, what waits on you (folding), and its crew.
 struct ZurBar: View {
+    @EnvironmentObject var ws: Workspace
     @ObservedObject private var captains = Captains.shared
     let captain: Captain
+    let pane: String
     @State private var needsOpen = true
 
     var body: some View {
@@ -659,7 +703,10 @@ struct ZurBar: View {
                     .buttonStyle(.plain)
                     .help(needsOpen ? "Hide the requests" : "Show the requests")
                 }
-                ZurMenu(captain: c)
+                ZurMenu(captain: c, inBar: true)
+                if ws.closing(pane) == .sendBack {
+                    IconButton(symbol: "arrow.down.right.and.arrow.up.left", help: "Back to Panel (⇧⌘I)") { ws.backToPanel(pane) }
+                }
             }
             .padding(.horizontal, 12).frame(height: 48)
             if needsOpen { NeedList(captain: c) }
@@ -848,12 +895,6 @@ extension Workspace {
 
     /// The Zur the panel shows: the one picked, else the first (a lead, as the list starts with this Mac's).
     var shownZur: Captain? { Captains.shared.list.first { $0.id == captainShown } ?? Captains.shared.list.first }
-
-    /// Open in Pane (⤢, ⇧⌘I, the palette, a Dashboard double-click), for any Zur, a lead too.
-    /// shortcut: shows the Zur's own workspace ("Go to Its Workspace") until the daemon can move a pane here (P5).
-    func openZur(_ c: Captain) {
-        if let pane = Captains.shared.localPane(c, in: self) { jump(to: pane) }
-    }
 
     /// Shows the pane as its terminal, not its chat.
     func showTerminal(_ pane: String) {

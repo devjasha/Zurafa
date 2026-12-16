@@ -128,4 +128,29 @@ final class ZurTests: XCTestCase {
         XCTAssertEqual(Captains.zur(pane: "t7", thread: "s3", host: "h1", in: list)?.name, "web", "a remote Zur's tab here, by its chat")
         XCTAssertNil(Captains.zur(pane: "t1", thread: "s1", host: "h1", in: list), "another host's pane with the same id")
     }
+
+    /// Closing a Zur's pane sends it home, and asks before it stops in its home; Open in Pane moves it here, but only
+    /// on this Mac and not into another Zur's workspace. A lead gets the same as a member.
+    @MainActor func testAZursPaneGoesHomeRatherThanEnds() throws {
+        func zur(_ name: String, lead: String? = nil) throws -> Captain {
+            var fields: [String: Any] = ["name": name, "agent": "claude", "cwd": "/", "dir": "/", "status": "idle", "message": "", "digest": "", "crew": [] as [Any]]
+            if let lead { fields["lead"] = lead }
+            return try JSONDecoder().decode(Captain.self, from: JSONSerialization.data(withJSONObject: fields))
+        }
+        let lead = try zur("giratina"), member = try zur("reshiram", lead: "giratina")
+        XCTAssertEqual(Captains.members(of: lead, in: [lead, member]).listed.map(\.name), ["reshiram"])
+        XCTAssertEqual(Captains.closing(isZur: false, inOwnWorkspace: false, remote: false), .close, "any other pane closes")
+        XCTAssertEqual(Captains.closing(isZur: true, inOwnWorkspace: false, remote: true), .close, "a remote Zur's tab here only attaches")
+        for c in [lead, member] {
+            let home = Captains.home(c)
+            XCTAssertEqual(home, "zur-\(c.name)")
+            XCTAssertEqual(Captains.closing(isZur: true, inOwnWorkspace: false, remote: false), .sendBack, c.name)
+            XCTAssertEqual(Captains.closing(isZur: true, inOwnWorkspace: true, remote: false), .confirmStop, c.name)
+            XCTAssertEqual(Captains.opening(remote: false, home: home, current: "default", here: false), .move, "into a user workspace")
+            XCTAssertEqual(Captains.opening(remote: false, home: home, current: "3f2a-uuid", here: true), .focus, "already here")
+            XCTAssertEqual(Captains.opening(remote: false, home: home, current: "zur-victini", here: false), .jumpOnly, "not into another Zur's workspace")
+            XCTAssertEqual(Captains.opening(remote: false, home: home, current: home, here: false), .move, "back into its own")
+            XCTAssertEqual(Captains.opening(remote: true, home: home, current: "default", here: false), .jumpOnly, "a pane moves only on this Mac")
+        }
+    }
 }

@@ -324,6 +324,11 @@ struct RootView: View {
         .confirmationDialog("Delete \(ws.name)?", isPresented: $ws.confirmCloseSession) {
             Button("Delete Workspace", role: .destructive) { ws.closeSession() }
         } message: { Text("This closes every terminal in the workspace.") }
+        .confirmationDialog("Stop Zur \(ws.confirmStopZur.flatMap(ws.localZur)?.name ?? "")?",
+                            isPresented: Binding(get: { ws.confirmStopZur != nil }, set: { if !$0 { ws.confirmStopZur = nil } })) {
+            Button("Stop", role: .destructive) { if let pane = ws.confirmStopZur { ws.stopZur(pane) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("Its agent ends. Its plan stays, and it picks up where it left off when you start it again.") }
     }
 
     @ViewBuilder private var terminalContent: some View {
@@ -1031,7 +1036,11 @@ struct PaneView: View {
                     IconButton(symbol: move == nil ? "macwindow.on.rectangle" : "dock.rectangle",
                                help: move == nil ? "Float Pane (⌥⌘F)" : "Dock Pane (⌥⌘F)") { ws.focus(id); ws.toggleFloating() }
                     IconButton(symbol: "eye.slash", help: "Hide Pane (⌃⌘H)") { ws.hide(id) }
-                    IconButton(symbol: "xmark", help: "Close Pane") { ws.close(id) }
+                    if ws.closing(id) == .sendBack {
+                        IconButton(symbol: "arrow.uturn.backward", help: "Send Back to Its Workspace (⌘W)") { ws.sendZurBack(id) }
+                    } else {
+                        IconButton(symbol: "xmark", help: "Close Pane") { ws.close(id) }
+                    }
                 }
                 .opacity(focused && !peek ? 1 : 0)
                 .allowsHitTesting(focused && !peek)
@@ -1054,7 +1063,7 @@ struct PaneView: View {
                 if chat {
                     let feed = PaneFeed.of(PaneFeed.key(id, m))
                     VStack(spacing: 0) {
-                        if let zur { ZurBar(captain: zur) }
+                        if let zur { ZurBar(captain: zur, pane: id) }
                         PaneChat(pane: id, meta: m, host: ws.currentSession?.remote?.id, focused: focused && !ws.paletteOpen && !ws.sessionPickerOpen && ws.editor == nil,
                                  chatHost: ws.chatHost(id), feed: feed)
                             .onAppear { if ws.currentSession?.remote != nil { feed.start(remotePane: id) } else { feed.start(pane: id) } }

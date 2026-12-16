@@ -149,7 +149,7 @@ struct TeamDashboard: View {
             content().frame(maxHeight: .infinity).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .simultaneousGesture(TapGesture(count: 2).onEnded { if r.crew == nil { ws.openZur(r.zur) } })
+        .simultaneousGesture(TapGesture(count: 2).onEnded { if r.crew == nil { ws.openZur(r.zur, split: .horizontal) } })
         .disabled(r.crew != nil && r.zur.host != nil) // a remote crew's panes are the host's
         .contextMenu { menu(r) }
     }
@@ -160,6 +160,10 @@ struct TeamDashboard: View {
             Button("Release from Crew") { Task { await captains.run(["release", m.pane], on: r.zur.host) } }
         } else {
             if let pane = captains.localPane(r.zur, in: ws) {
+                Button("Open Chat Split Right") { ws.openZur(r.zur, split: .horizontal) }
+                Button("Open Chat Split Down") { ws.openZur(r.zur, split: .vertical) }
+                Button("Open Chat in Tab") { ws.openZur(r.zur, split: nil) }
+                Divider()
                 Button("Go to Its Workspace") { ws.jump(to: pane) }
                 Button("Show Terminal") { ws.showTerminal(pane) }
             }

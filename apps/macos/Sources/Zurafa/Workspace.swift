@@ -100,6 +100,8 @@ enum EditorKind: String, Identifiable {
     @Published var editor: EditorKind?
     @Published private(set) var editingHost: RemoteHost?
     @Published var confirmCloseSession = false
+    /// The Zur pane whose Stop waits for its confirmation.
+    @Published var confirmStopZur: String?
     @Published var appearance = AppearanceMode(rawValue: UserDefaults.standard.string(forKey: "appearance") ?? "system") ?? .system
     @Published private(set) var tabStripLayout = TabStripLayout(rawValue: UserDefaults.standard.string(forKey: "tabStripLayout") ?? "horizontal") ?? .horizontal
     @Published private(set) var commandError: String?
@@ -383,7 +385,14 @@ enum EditorKind: String, Identifiable {
     private func command(_ body: [String: JSONValue]) {
         perform(["type": .string("layout.command"), "command": .object(body)])
     }
-    func close(_ id: String) { command(["op": .string("close"), "session": .string(sessionID), "block": .string(id)]) }
+    /// Closes a pane; a Zur's goes home instead, or asks before it stops in its own workspace.
+    func close(_ id: String) {
+        switch closing(id) {
+        case .sendBack: sendZurBack(id)
+        case .confirmStop: confirmStopZur = id
+        default: command(["op": .string("close"), "session": .string(sessionID), "block": .string(id)])
+        }
+    }
     func swap(_ id: String, with other: String) {
         guard id != other else { return }
         command(["op": .string("swap"), "session": .string(sessionID), "block": .string(id), "with": .string(other)])
@@ -973,7 +982,11 @@ enum EditorKind: String, Identifiable {
 
     func closeTab(_ target: Tab? = nil) {
         // Floating panes first, so none is docked in place of a closed one.
-        let ids = (target ?? tab).floating.map(\.blockID) + (target ?? tab).layout.panes
+        var ids = (target ?? tab).floating.map(\.blockID) + (target ?? tab).layout.panes
+        // A Zur's pane goes home, or asks before it stops, as when it closes alone.
+        let zurs = ids.filter { closing($0) != .close }
+        zurs.forEach(close)
+        ids.removeAll(where: zurs.contains)
         let target = sessionID
         Task {
             do {
@@ -989,6 +1002,7 @@ enum EditorKind: String, Identifiable {
         let target = id ?? sessionID
         Task {
             do {
+                try await sendZursHome(from: target)
                 _ = try await daemon.request(["type": .string("layout.command"), "command": .object(["op": .string("destroy_session"), "session": .string(target)])])
                 apply(try await daemon.snapshot())
                 if sessions.isEmpty { createSession(label: "Workspace") }
@@ -1062,7 +1076,7 @@ struct Command: Identifiable {
         Command(title: "Zurs", key: "u", mods: [.command, .shift]) { $0.captainsOpen.toggle() },
         Command(title: "New Zur", key: "u", mods: [.command, .shift, .option]) { $0.newCaptainOpen = true },
         Command(title: "Team Dashboard", key: "s", mods: [.command, .shift]) { $0.toggleDashboard() },
-        Command(title: "Open Zur in Pane", key: "i", mods: [.command, .shift]) { ws in ws.shownZur.map(ws.openZur) },
+        Command(title: "Open Zur in Pane", key: "i", mods: [.command, .shift]) { $0.toggleZurPane() },
         Command(title: "Hide Pane", key: "h", mods: [.command, .control]) { $0.hideFocused() },
         Command(title: "Show Hidden Pane", key: "h", mods: [.command, .control, .shift]) { $0.showHidden() },
         Command(title: "Next Pane", key: "]") { $0.focusStep(1) },
@@ -1082,6 +1096,106 @@ struct Command: Identifiable {
             } else {
                 ws.selectTab(n - 1)
             }
+        }
+    }
+}
+
+/// A Zur's pane opened here and sent home: the daemon's `move` between this Mac's workspaces.
+extension Workspace {
+    /// Open in Pane (⤢, ⇧⌘I, the palette, a Dashboard double-click), for any Zur, a lead too: its own pane moves
+    /// into this workspace, beside the focused pane (`split`) or into a new tab. A remote Zur, or one asked for
+    /// from another Zur's workspace, is shown where it is.
+    func openZur(_ c: Captain, split: Axis? = .horizontal) {
+        guard let pane = Captains.shared.localPane(c, in: self), let from = owner(of: pane) else { return }
+        let action = Captains.opening(remote: c.host != nil || currentSession?.remote != nil, home: Captains.home(c), current: sessionID, here: from == sessionID)
+        switch action {
+        case .focus: jump(to: pane)
+        case .move:
+            var body: [String: JSONValue] = ["op": .string("move"), "session": .string(from), "block": .string(pane), "to": .string(sessionID)]
+            // Beside the focused pane when it's docked, else the tab's last docked one; a tab with none gets a new tab.
+            let target = tab.layout.panes.contains(tab.focus) ? tab.focus : tab.layout.panes.last
+            if let split, let target {
+                body["target"] = .string(target)
+                body["axis"] = .string(split.rawValue)
+            } else {
+                body["label"] = .string("zur: \(c.name)")
+            }
+            dashboard = nil
+            Task {
+                do {
+                    try await layoutCommand(body)
+                    apply(try await daemon.snapshot())
+                    focus(pane)
+                } catch { commandError = error.localizedDescription }
+            }
+        default: jump(to: pane)
+        }
+    }
+
+    /// The workspace that holds `pane` now.
+    func owner(of pane: String) -> String? { snapshot?.sessions.first { $0.value.blocks[pane] != nil }?.key }
+
+    /// The Zur on this Mac whose own pane this is; nil for any other pane, a remote Zur's tab here included.
+    func localZur(_ pane: String) -> Captain? {
+        guard let s = owner(of: pane).flatMap({ snapshot?.sessions[$0] }), s.remote == nil else { return nil }
+        return Captains.shared.zur(pane: pane, thread: meta(pane).thread?.session, host: nil)
+    }
+
+    /// What closing `pane` does: see `Captains.closing`.
+    func closing(_ pane: String) -> ZurPaneAction {
+        let c = localZur(pane)
+        return Captains.closing(isZur: c != nil, inOwnWorkspace: c.map { owner(of: pane) == Captains.home($0) } ?? false, remote: false)
+    }
+
+    /// ⤺ Send Back: the Zur's pane goes home to its own workspace, made again if it was deleted.
+    func sendZurBack(_ pane: String) {
+        guard let c = localZur(pane) else { return }
+        Task {
+            do {
+                try await moveHome(pane, of: c)
+                apply(try await daemon.snapshot())
+            } catch { commandError = error.localizedDescription }
+        }
+    }
+
+    private func moveHome(_ pane: String, of c: Captain) async throws {
+        let home = Captains.home(c)
+        guard let from = owner(of: pane), from != home else { return }
+        if snapshot?.sessions[home] == nil {
+            try await layoutCommand(["op": .string("create_session"), "session": .string(home), "label": .string("zur: \(c.name)")])
+        }
+        try await layoutCommand(["op": .string("move"), "session": .string(from), "block": .string(pane), "to": .string(home), "label": .string("zur: \(c.name)")])
+    }
+
+    private func layoutCommand(_ body: [String: JSONValue]) async throws {
+        _ = try await daemon.request(["type": .string("layout.command"), "command": .object(body)])
+    }
+
+    /// ⤡ Back to Panel: sends the Zur home and shows its chat in the Zurs panel again.
+    func backToPanel(_ pane: String) {
+        guard let c = localZur(pane) else { return }
+        sendZurBack(pane)
+        captainShown = c.id
+        captainsOpen = true
+    }
+
+    /// ⇧⌘I: a focused Zur pane opened here goes back to the panel; else the panel's Zur opens split right.
+    func toggleZurPane() {
+        if closing(tab.focus) == .sendBack { backToPanel(tab.focus) } else if let c = shownZur { openZur(c) }
+    }
+
+    /// Before Delete Workspace: every Zur opened in it from elsewhere goes home first, so only what lives there ends.
+    func sendZursHome(from session: String) async throws {
+        for pane in snapshot?.sessions[session]?.blocks.keys.sorted() ?? [] {
+            if let c = localZur(pane), Captains.home(c) != session { try await moveHome(pane, of: c) }
+        }
+    }
+
+    /// Stop, after its confirmation: ends the Zur's agent by closing its pane.
+    func stopZur(_ pane: String) {
+        Task {
+            do { try await layoutCommand(["op": .string("close"), "session": .string(owner(of: pane) ?? sessionID), "block": .string(pane)]) }
+            catch { commandError = error.localizedDescription }
         }
     }
 }

@@ -834,9 +834,10 @@ struct CommandPicker: View {
             .init(id: "Move Pane Forward", detail: "Swap with the next pane", shortcut: "⌥⌘]") { ws.swapStep(1) },
             .init(id: "Move Pane Back", detail: "Swap with the previous pane", shortcut: "⌥⌘[") { ws.swapStep(-1) },
         ] + Captains.shared.list.map { c in
-            // shortcut: opens its workspace until a Zur's pane can move here (P5).
-            .init(id: "zur:\(c.id)", title: "Zur Chat: \(c.name)", detail: c.host?.name, shortcut: c.id == ws.shownZur?.id ? "⇧⌘I" : nil) { ws.openZur(c) }
-        } + ws.hidden(in: ws.currentSession).map { pane in
+            .init(id: "zur:\(c.id)", title: "Zur Chat: \(c.name)", detail: c.host?.name, shortcut: c.id == ws.shownZur?.id ? "⇧⌘I" : nil) { ws.openZur(c, split: .horizontal) }
+        } + (ws.closing(ws.tab.focus) == .sendBack ? [
+            .init(id: "Send Zur Back", detail: ws.localZur(ws.tab.focus)?.name, shortcut: "⌘W") { ws.sendZurBack(ws.tab.focus) },
+        ] : []) + ws.hidden(in: ws.currentSession).map { pane in
             .init(id: "hidden:\(pane)", title: "Show Hidden Pane: \(ws.meta(pane).title)", detail: ws.meta(pane).cwd, shortcut: nil) { ws.float(pane) }
         }
     }
