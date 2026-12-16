@@ -14,6 +14,7 @@ use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use std::{env, thread};
@@ -546,8 +547,8 @@ fn report_foreground(out: &mut impl Write, process: &Value) {
 
 /// The OSC 7501 reports that carry an attached pane's statuses into the tab: the host's daemon
 /// strips them from a normal pane's output, so they come from its events. Without them the tab
-/// has no blocked record, so no Approve/Deny.
-fn status_reports(frame: &Value, block: &str) -> Vec<String> {
+/// has no blocked record, so no Approve/Deny. `sent` holds the ids the tab has from the bridge.
+fn status_reports(frame: &Value, block: &str, sent: &mut BTreeSet<String>) -> Vec<String> {
     use zurafa_events::status::{body, Record};
     let osc = |b: String| format!("\x1b]7501;{b}\x1b\\");
     let event = &frame["event"];
@@ -555,17 +556,38 @@ fn status_reports(frame: &Value, block: &str) -> Vec<String> {
         Some("events.subscribed") => {
             let b = frame["snapshot"]["sessions"].as_object().into_iter().flatten().map(|(_, s)| &s["blocks"][block]).find(|b| !b.is_null());
             let records = b.and_then(|b| b["statuses"]["records"].as_object()).into_iter().flatten();
-            // Replaces the tab's records wholesale: one removed while the bridge was disconnected would otherwise stay.
-            let fresh = records.filter_map(|(id, r)| Some(osc(body(id, &serde_json::from_value::<Record>(r.clone()).ok()?))));
-            std::iter::once(osc("state=clear".into())).chain(fresh).collect()
+            let fresh: BTreeMap<_, _> = records.filter_map(|(id, r)| Some((id.clone(), osc(body(id, &serde_json::from_value::<Record>(r.clone()).ok()?))))).collect();
+            // A reconnect clears only what the host dropped meanwhile; rewriting a live record with
+            // its own value changes nothing, so a blocked pane is not announced again.
+            let gone: Vec<_> = sent.iter().filter(|id| !fresh.contains_key(*id)).collect();
+            let clears = if gone.iter().any(|id| id.is_empty()) {
+                vec![osc("state=clear".into())] // the root's clear takes its whole subtree; the fresh records follow
+            } else {
+                gone.iter().map(|id| osc(format!("state=clear:id={id}"))).collect()
+            };
+            *sent = fresh.keys().cloned().collect();
+            clears.into_iter().chain(fresh.into_values()).collect()
         }
         Some("events.event") if event["block_id"] == block => match event["name"].as_str() {
             Some("program_status_changed") => {
                 let p = &event["payload"];
-                serde_json::from_value::<Record>(p["record"].clone()).map(|r| vec![osc(body(p["id"].as_str().unwrap_or_default(), &r))]).unwrap_or_default()
+                let id = p["id"].as_str().unwrap_or_default();
+                serde_json::from_value::<Record>(p["record"].clone()).map(|r| {
+                    sent.insert(id.into());
+                    vec![osc(body(id, &r))]
+                }).unwrap_or_default()
             }
             Some("program_status_removed") => event["payload"]["ids"].as_array().into_iter().flatten().filter_map(Value::as_str)
-                .map(|id| osc(if id.is_empty() { "state=clear".into() } else { format!("state=clear:id={id}") }))
+                .map(|id| {
+                    if id.is_empty() {
+                        sent.clear(); // the bare clear below drops every record in the tab
+                        "state=clear".into()
+                    } else {
+                        sent.remove(id);
+                        format!("state=clear:id={id}")
+                    }
+                })
+                .map(osc)
                 .collect(),
             _ => vec![],
         },
@@ -643,6 +665,7 @@ pub fn run(dest: Vec<String>) -> ! {
 
     let mut end = 0u64;
     let mut first = true;
+    let mut sent = BTreeSet::new();
     loop {
         // Set up: start (or re-find) the remote terminal, catching up on what we missed.
         let (cols, rows) = window_size();
@@ -709,7 +732,7 @@ pub fn run(dest: Vec<String>) -> ! {
             for frame in frames {
                 let Ok(v) = frame else { break };
                 if attached {
-                    for r in status_reports(&v, &id) {
+                    for r in status_reports(&v, &id, &mut sent) {
                         let _ = out.write_all(r.as_bytes()).and_then(|_| out.flush());
                     }
                 }
@@ -772,33 +795,65 @@ mod tests {
         let subscribed = json!({"type":"events.subscribed","snapshot":{"sessions":{
             "default":{"blocks":{"t1":{"statuses":{"records":{"":{"state":"done"}}}}}},
             "zur-g":{"blocks":{"t43":{"statuses":{"records":{"":blocked,"agent/a1":{"state":"working","app":"claude"}}}}}}}}});
-        assert_eq!(status_reports(&subscribed, "t43"), [
-            "\x1b]7501;state=clear\x1b\\",
+        let sent = &mut BTreeSet::new();
+        assert_eq!(status_reports(&subscribed, "t43", sent), [
             "\x1b]7501;state=blocked:kind=permission:msg=aGk=\x1b\\",
             "\x1b]7501;state=working:app=claude:id=agent/a1\x1b\\",
         ]);
         let event = |name: &str, block: &str, payload: Value| json!({"type":"events.event","event":{"block_id":block,"name":name,"payload":payload}});
         let changed = event("program_status_changed", "t43", json!({"id":"agent/a1","record":{"state":"done"},"reason":"report"}));
-        assert_eq!(status_reports(&changed, "t43"), ["\x1b]7501;state=done:id=agent/a1\x1b\\"]);
+        assert_eq!(status_reports(&changed, "t43", sent), ["\x1b]7501;state=done:id=agent/a1\x1b\\"]);
         let removed = event("program_status_removed", "t43", json!({"ids":["agent/a1",""],"reason":"clear"}));
-        assert_eq!(status_reports(&removed, "t43"), ["\x1b]7501;state=clear:id=agent/a1\x1b\\", "\x1b]7501;state=clear\x1b\\"]);
-        assert!(status_reports(&changed, "t9").is_empty(), "another block's");
-        assert_eq!(status_reports(&subscribed, "t9"), ["\x1b]7501;state=clear\x1b\\"], "no records left on the host");
-        assert!(status_reports(&json!({"type":"output","terminal":"t43"}), "t43").is_empty());
+        assert_eq!(status_reports(&removed, "t43", sent), ["\x1b]7501;state=clear:id=agent/a1\x1b\\", "\x1b]7501;state=clear\x1b\\"]);
+        assert!(sent.is_empty());
+        assert!(status_reports(&changed, "t9", sent).is_empty(), "another block's");
+        assert!(status_reports(&subscribed, "t9", sent).is_empty(), "nothing sent, nothing to clear");
+        assert!(status_reports(&json!({"type":"output","terminal":"t43"}), "t43", sent).is_empty());
+    }
+
+    /// Feeds the bridge's reports to a tab's records as the local daemon does; returns the reports and the events they caused.
+    fn reconnect(before: Value, after: Value) -> (Vec<String>, Vec<zurafa_events::TerminalEvent>, zurafa_events::status::Records) {
+        use zurafa_events::status::{parse, Records};
+        let subscribed = |records: Value| json!({"type":"events.subscribed","snapshot":{"sessions":{"default":{"blocks":{"t43":{"statuses":{"records":records}}}}}}});
+        let (mut tab, sent) = (Records::default(), &mut BTreeSet::new());
+        let mut feed = |records: Value| {
+            let reports = status_reports(&subscribed(records), "t43", sent);
+            let events = reports.iter().flat_map(|r| tab.apply(parse(r.trim_start_matches("\x1b]7501;").trim_end_matches("\x1b\\")).unwrap())).collect();
+            (reports, events)
+        };
+        feed(before);
+        let (reports, events) = feed(after);
+        (reports, events, tab)
     }
 
     #[test]
-    fn a_reconnect_drops_statuses_removed_while_disconnected() {
-        use zurafa_events::status::{parse, Records};
-        let subscribed = |records: Value| json!({"type":"events.subscribed","snapshot":{"sessions":{"default":{"blocks":{"t43":{"statuses":{"records":records}}}}}}});
-        let mut tab = Records::default();
-        let mut feed = |frame: &Value| for r in status_reports(frame, "t43") {
-            tab.apply(parse(r.trim_start_matches("\x1b]7501;").trim_end_matches("\x1b\\")).unwrap());
-        };
-        feed(&subscribed(json!({"":{"state":"working"},"agent/a1":{"state":"working"}})));
-        // Disconnected: the subagent finishes and its record is removed on the host.
-        feed(&subscribed(json!({"":{"state":"working"}})));
-        assert_eq!(tab.records.keys().collect::<Vec<_>>(), [""]);
+    fn a_reconnect_leaves_an_unchanged_blocked_pane_alone() {
+        let records = json!({"":{"state":"blocked","kind":"permission","msg":"hi"},"agent/a1":{"state":"working"}});
+        let (reports, events, tab) = reconnect(records.clone(), records);
+        assert!(reports.iter().all(|r| !r.contains("state=clear")), "{reports:?}");
+        assert!(events.is_empty(), "no state change, so no notice: {events:?}");
+        assert_eq!(tab.turn, 0);
+    }
+
+    #[test]
+    fn a_reconnect_clears_only_a_subagent_gone_meanwhile() {
+        let (reports, events, tab) = reconnect(
+            json!({"":{"state":"blocked"},"agent/a1":{"state":"working"},"agent/a2":{"state":"working"}}),
+            json!({"":{"state":"blocked"},"agent/a2":{"state":"working"}}),
+        );
+        assert_eq!(reports.iter().filter(|r| r.contains("state=clear")).collect::<Vec<_>>(), ["\x1b]7501;state=clear:id=agent/a1\x1b\\"]);
+        assert!(matches!(&events[..], [zurafa_events::TerminalEvent::ProgramStatusRemoved { ids, .. }] if ids == &["agent/a1"]), "{events:?}");
+        assert_eq!(tab.records.keys().collect::<Vec<_>>(), ["", "agent/a2"]);
+    }
+
+    #[test]
+    fn a_reconnect_without_the_root_status_clears_everything_first() {
+        let (reports, _, tab) = reconnect(
+            json!({"":{"state":"working"},"agent/a1":{"state":"working"}}),
+            json!({"agent/a1":{"state":"working"}}),
+        );
+        assert_eq!(reports, ["\x1b]7501;state=clear\x1b\\", "\x1b]7501;state=working:id=agent/a1\x1b\\"]);
+        assert_eq!(tab.records.keys().collect::<Vec<_>>(), ["agent/a1"]);
     }
 
     #[test]
