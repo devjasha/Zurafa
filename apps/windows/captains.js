@@ -50,8 +50,10 @@ function publishCaptains() {
     else if (!(captains.open && shownCaptain() && zurId(shownCaptain()) === zurId(c))) say(`${title}: ${n.text}`);
   }
   captains.seen = seen;
+  // The first answer here settles which workspaces are Zurs', even when it lists none.
+  const first = '' in captains.byHost && !captains.readHosts.has('');
   for (const id of Object.keys(captains.byHost)) captains.readHosts.add(id);
-  if (JSON.stringify(list) === JSON.stringify(captains.list)) return;
+  if (!first && JSON.stringify(list) === JSON.stringify(captains.list)) return;
   captains.list = list;
   drawCaptains();
   draw();
@@ -482,24 +484,61 @@ function needCard(c, n) {
     el('p', '', n.text), answer, add(el('div', 'row'), el('span', 'grow'), approve, send, drop));
 }
 
-/** The vertical sidebar's Zurs, above the workspaces, as the Mac's: a click opens that Zur's chat beside the panes. */
+/** "Show Zur Workspaces", kept on this PC; off (hidden), they fold into the sidebar's Zur rows and come last in the pickers. */
+const showZurWorkspaces = () => Look.get('zurWorkspaces', 'hide') === 'show';
+const toggleZurWorkspaces = () => Look.set('zurWorkspaces', showZurWorkspaces() ? 'hide' : 'show');
+/** This PC's Zurs once read, else null: see Model.zurWorkspace. */
+const zursRead = () => (captains.readHosts.has('') ? captains.list : null);
+/** The workspaces for the sidebar and pickers, the Zur workspaces apart when hidden. */
+const spaces = () => Model.zurSplit(ordered(), zursRead(), showZurWorkspaces());
+/** The Zur rows opened with ▸, by name. */
+const zurRowsOpen = () => new Set(Look.get('zurRowsOpen', '').split(',').filter(Boolean));
+const setZurRowsOpen = (names) => Look.set('zurRowsOpen', [...names].join(','));
+/** What Zur `c`'s row folds in when Zur workspaces are hidden: its workspace `x` and Model.zurRow; else null. */
+function zurRowOf(c) {
+  const x = !c.host && !showZurWorkspaces() && snap?.sessions[Model.zurHome(c)];
+  return x && !x.remote ? { x, ...Model.zurRow(c, x, (id) => metaOf(id).state) } : null;
+}
+
+/** The vertical sidebar's Zurs, above the workspaces, as the Mac's: a click opens that Zur's chat beside the panes. With
+ *  Zur workspaces hidden, ▸ opens a row to the other panes of its workspace, which opens by itself while you're in it. */
 function zurSidebar() {
   if (!captains.list.length) return [];
-  return [el('h2', '', 'Zurs'), ...Model.zurTree(captains.list).map(({ c, depth }) => {
-    const n = (c.needs || []).length, b = el('button', `arow zrow${captains.open && zurId(shownCaptain()) === zurId(c) ? ' on' : ''}`);
+  const open = zurRowsOpen(), head = add(el('h2', 'zurs'), el('span', 'grow', 'Zurs'), el('span', 'n', String(captains.list.length)));
+  head.oncontextmenu = (e) => { e.preventDefault(); zursMenu(head); };
+  return [head, ...Model.zurTree(captains.list).flatMap(({ c, depth }) => {
+    const r = zurRowOf(c), here = r && r.x.session_id === space, unfolded = r?.panes.length && (here || open.has(c.name));
+    const n = (c.needs || []).length, b = el('button', `arow zrow${(captains.open && zurId(shownCaptain()) === zurId(c)) || here ? ' on' : ''}`);
     b.dataset.k = `zur ${zurId(c)}`;
     const crew = c.crew.length && el('span', 'soft', String(c.crew.length));
     if (crew) crew.title = `${c.crew.length} in the crew`;
     const badge = n && el('i', 'zbadge', String(n));
     if (badge) badge.title = `${n} waiting on you`;
-    add(b, zurFace(c, 18), captainDot(c.status), el('span', 't', c.host ? `${c.name} · ${c.host.name}` : c.name), crew, badge);
+    const attention = r?.attention && el('i', 'dot blocked');
+    if (attention) attention.title = 'A pane in its workspace needs you';
+    add(b, zurFace(c, 18), captainDot(c.status), el('span', 't', c.host ? `${c.name} · ${c.host.name}` : c.name), r?.working && spinner(10), attention, crew, badge);
     b.onclick = () => toggleCaptains(zurId(c));
-    if (depth) b.style.paddingLeft = `${6 + depth * 14}px`;
-    return b;
+    b.oncontextmenu = (e) => { e.preventDefault(); zurMenu(b, c); };
+    const fold = () => { if (!open.delete(c.name)) open.add(c.name); setZurRowsOpen(open); };
+    const chev = r?.panes.length ? tool(unfolded ? 'chevdown' : 'chev', `${unfolded ? 'Fold' : 'Show'} the other panes of ${c.name}'s workspace`, fold, 10) : r && el('span', 'chev');
+    if (chev && here) chev.disabled = true; // open while you're in it
+    const line = add(el('div', 'zline'), chev, b);
+    if (depth) line.style.paddingLeft = `${depth * 14}px`;
+    return [line, ...(unfolded ? r.panes.map((id) => add(el('div', 'zsub'), agentRow(r.x, id))) : [])];
   })];
 }
-/** What the sidebar's Zurs show, so it redraws when one changes. */
-const zurSidebarKey = () => [captains.open, captains.shown, captains.list.map((c) => [zurId(c), c.lead, c.remote_members, c.status, c.crew.length, (c.needs || []).length, c.avatar?.length])];
+/** The "Zurs" heading's menu: the switch, open or fold every row, a new Zur. */
+function zursMenu(anchor) {
+  const folds = captains.list.filter((c) => zurRowOf(c)?.panes.length).map((c) => c.name);
+  pop(anchor, add(el('div', 'col'), popRow({ title: 'Show Zur Workspaces', on: showZurWorkspaces(), check: true, click: toggleZurWorkspaces }),
+    popRow({ title: 'Open All', disabled: !folds.length, click: () => setZurRowsOpen(folds) }),
+    popRow({ title: 'Close All', disabled: !folds.length, click: () => setZurRowsOpen([]) }),
+    popRow({ name: 'plus', title: 'New Zur…', click: newCaptain })), { width: 220 });
+}
+/** What the sidebar's Zurs show, so it redraws when one changes: with Zur workspaces hidden, also what their rows fold in. */
+const zurSidebarKey = () => [captains.open, captains.shown, space, focused(), Look.get('zurRowsOpen', ''), showZurWorkspaces(),
+  captains.list.map((c) => { const r = zurRowOf(c); return [zurId(c), c.lead, c.remote_members, c.status, c.crew.length, (c.needs || []).length, c.avatar?.length,
+    r && r.panes.map((id) => { const m = metaOf(id); return [id, m.title, m.state, m.program, r.x.windows.find((w) => Model.panes(w).includes(id))?.label]; })]; })];
 
 /** The bar's button for the Zurs, with the number of requests waiting on you; hidden until there is a Zur. */
 /** Who the top bar shows: the Zurs at work, else the leads (Zurs no one leads), as the Mac's barFaces. */

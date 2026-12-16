@@ -363,3 +363,33 @@ test('a Zur\'s pane goes home rather than ends, and opens here only on this PC a
     assert.equal(M.zurOpening(true, home, 'default', false), 'jumpOnly', 'a pane moves only on this PC');
   }
 });
+
+test('which workspaces are Zurs\' own, and where they go when hidden', () => {
+  const ws = (id, label, remote = null) => ({ session_id: id, label, remote, windows: [], blocks: {} });
+  const mac = { id: 'mac', name: 'mac-mini' };
+  const list = [{ name: 'api', host: null }, { name: 'web', host: mac }];
+  const api = ws('zur-api', 'zur: api'), old = ws('zur-old', 'zur: old'), def = ws('default', 'Zurafa'), far = ws('zur-api', 'zur: api', { id: 'mac' }), web = ws('zur-web', 'zur: web');
+  assert.equal(M.zurWorkspace(api, list), list[0], 'a Zur on this PC');
+  assert.equal(M.zurWorkspace(old, list), null, 'an archived Zur\'s stays a normal workspace');
+  assert.equal(M.zurWorkspace(far, list), null, 'a remote workspace');
+  assert.equal(M.zurWorkspace(def, list), null, 'the default workspace');
+  assert.equal(M.zurWorkspace(web, list), null, 'a remote Zur has no workspace here');
+  assert.ok(M.zurWorkspace(old, null), 'before the Zurs are read, zur-NAME labelled "zur: NAME" counts');
+  assert.equal(M.zurWorkspace(ws('zur-x', 'Mine'), null), null, 'but not one the user renamed');
+  assert.equal(M.zurWorkspace(far, null), null);
+  const all = [def, api, old, web];
+  assert.deepEqual(M.zurSplit(all, list, false), { mine: [def, old, web], zurs: [api] });
+  assert.deepEqual(M.zurSplit(all, list, true), { mine: all, zurs: [] }, 'shown: the order stays');
+});
+
+test('a Zur\'s row folds in the other panes of its workspace', () => {
+  const leaf = (id) => ({ type: 'block', block_id: id });
+  const win = (...ids) => ({ layout: ids.length === 1 ? leaf(ids[0]) : { type: 'split', first: leaf(ids[0]), second: leaf(ids[1]) }, floating: [] });
+  const states = { t1: 'idle', t2: 'working', t3: 'blocked', t4: 'done' }, of = (id) => states[id];
+  const c = { name: 'api', pane: 't1' };
+  assert.deepEqual(M.zurRow(c, { windows: [win('t1'), win('t2', 't3')], hidden: ['t4'] }, of), { panes: ['t2', 't3', 't4'], working: true, attention: true }, 'at home: all but its own');
+  assert.deepEqual(M.zurRow(c, { windows: [win('t1')] }, of), { panes: [], working: false, attention: false }, 'alone: nothing to fold');
+  assert.deepEqual(M.zurRow(c, { windows: [win('t2')] }, of), { panes: ['t2'], working: true, attention: false }, 'its pane open in another workspace: only the crew left');
+  assert.deepEqual(M.zurRow(c, { windows: [] }, of), { panes: [], working: false, attention: false }, 'zur-NAME with no tabs');
+  assert.deepEqual(M.zurRow({ name: 'api', pane: null }, { windows: [win('t4')] }, of), { panes: ['t4'], working: false, attention: false }, 'not running');
+});

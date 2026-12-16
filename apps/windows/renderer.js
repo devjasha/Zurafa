@@ -290,7 +290,7 @@ function part(node, what, make) {
 
 function draw() {
   if (!snap) { part($('bar'), [link.up, link.error, notice], () => [el('span', 'grow'), ...status()]); return; }
-  if (!snap.sessions[space]) space = ordered()[0]?.session_id;
+  if (!snap.sessions[space]) space = (spaces().mine[0] || ordered()[0])?.session_id;
   drawCaptains(); // when open: the Zur's chat follows its pane's status, as a pane's chat does, and where its pane is
   const s = session(), w = tab();
   if (!s) return;
@@ -366,7 +366,7 @@ function drawBar(s, w) {
     if (shownTab !== `${space} ${w?.window_id}`) $('bar').querySelector('.tab.on')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
   }
   if (!side.hidden) {
-    const all = ordered().map((x) => ({ x, tabs: info(x).filter((t) => !Model.nested(x.windows, x.blocks, t.w)) }));
+    const all = spaces().mine.map((x) => ({ x, tabs: info(x).filter((t) => !Model.nested(x.windows, x.blocks, t.w)) }));
     const agentsOf = (t) => t.agents.map((id) => { const m = metaOf(id); return [id, m.title, m.state, m.program]; });
     const records = (t) => Model.panes(t.w).flatMap((id) => metaOf(id).statuses.filter(([k, r]) => k || r.title || ['blocked', 'error'].includes(r.state)).map(([k, r]) => [k, r, metaOf(id).program]));
     part(side, [common, zurSidebarKey(), all.map(({ x, tabs }) => [x.session_id, x.label, x.hidden, (x.hidden || []).map((id) => metaOf(id).title), tabs.map((t) => [{ ...t, m: 0, w: t.w.selected_block }, agentsOf(t), records(t)])])], () => {
@@ -668,9 +668,11 @@ async function sessionPicker() {
   const show = picker(input, rows, (q) => {
     const has = (...t) => !q || t.some((x) => x?.toLowerCase().includes(q.toLowerCase())), out = [];
     let last;
-    for (const s of ordered().filter((x) => has(x.label, x.remote?.hostname))) {
-      const at = s.remote?.id || '';
-      if (at !== last) { out.push(group(hostLabel(s), icon(s.remote ? 'globe' : 'laptop', 14))); last = at; }
+    // Hidden Zur workspaces come last, under their own heading.
+    const { mine, zurs } = spaces();
+    for (const s of [...mine, ...zurs].filter((x) => has(x.label, x.remote?.hostname))) {
+      const at = zurs.includes(s) ? 'zurs' : s.remote?.id || '';
+      if (at !== last) { out.push(at === 'zurs' ? group(`Zur workspaces · ${zurs.length}`, icon('agents', 14)) : group(hostLabel(s), icon(s.remote ? 'globe' : 'laptop', 14))); last = at; }
       const hov = [tool('pencil', `Rename ${s.label}`, () => { closePop(); spaceDialog(s); }, 12)];
       if (ordered().length > 1) hov.push(tool('trash', `Delete ${s.label}`, () => { closePop(); deleteSpace(s); }, 12));
       out.push(item(s.label, { on: s.session_id === space, hov, click: () => { closePop(); space = s.session_id; draw(); focus(); } }));
@@ -701,11 +703,13 @@ function palette() {
   veil.onmousedown = (e) => { if (e.target === veil) closePalette(); };
   const run = (f) => () => { closePalette(); f(); }, mode = (n, t) => ['' + `Appearance: ${t}`, Look.mode === n ? 'Current' : '', '', () => Look.set('appearance', n)];
   const themeMode = () => { themes = true; mark.replaceChildren(el('span', 'badge', 'Theme')); input.value = ''; input.placeholder = 'Select Theme…'; show(Math.max(0, ['', ...Object.keys(Look.themes)].indexOf(Look.get('theme', '')))); input.focus(); };
+  const { mine, zurs } = spaces(), spaceRow = (x) => [`Workspace: ${x.label}`, hostLabel(x), x.session_id === space ? 'Current' : '', () => { space = x.session_id; draw(); focus(); }];
   const entries = [
-    [null, 'Workspaces'], ...ordered().map((x) => [`Workspace: ${x.label}`, hostLabel(x), x.session_id === space ? 'Current' : '', () => { space = x.session_id; draw(); focus(); }]),
+    [null, 'Workspaces'], ...mine.map(spaceRow), ...(zurs.length ? [[null, `Zur workspaces · ${zurs.length}`], ...zurs.map(spaceRow)] : []),
     [null, 'Commands'], w && ['Rename Tab', tabName(w, m), '', () => renameTab(s, w)], ['Rename Session', s.label, '', () => spaceDialog(s)], ['Add Remote Host…', '', '', addHost], ['New Session', '', 'Ctrl+Shift+N', () => newSpace().catch(say)], ['New Tab', '', 'Ctrl+Shift+T', newTab],
     w && ['Close Tab', '', '', () => closePanes(Model.panes(w))], ordered().length > 1 && ['Delete Workspace', s.label, '', () => deleteSpace(s)], ['Change Theme…', Look.get('theme', '') || 'Default', '›', themeMode, true],
-    mode('system', 'Follow System'), mode('light', 'Light'), mode('dark', 'Dark'), [Look.vertical ? 'Switch to Horizontal Tabs' : 'Switch to Vertical Tabs', '', 'Ctrl+Shift+L', toggleLayout], Look.vertical && [sideHidden ? 'Show Sidebar' : 'Hide Sidebar', '', 'Ctrl+Shift+B', toggleSidebar], ['Settings…', '', 'Ctrl+,', () => settings()],
+    mode('system', 'Follow System'), mode('light', 'Light'), mode('dark', 'Dark'), [Look.vertical ? 'Switch to Horizontal Tabs' : 'Switch to Vertical Tabs', '', 'Ctrl+Shift+L', toggleLayout], Look.vertical && [sideHidden ? 'Show Sidebar' : 'Hide Sidebar', '', 'Ctrl+Shift+B', toggleSidebar],
+    [showZurWorkspaces() ? 'Hide Zur Workspaces' : 'Show Zur Workspaces', 'Tabs', '', toggleZurWorkspaces], ['Settings…', '', 'Ctrl+,', () => settings()],
     [null, 'Pane'], ...(w ? [['Split Pane Right', '', 'Ctrl+Shift+D', () => split('horizontal')], ['Split Pane Down', '', 'Ctrl+Shift+E', () => split('vertical')], ['Toggle Pane Zoom', '', 'Ctrl+Shift+Z', toggleZoom], ['Float or Dock Pane', '', 'Ctrl+Shift+F', toggleFloat], m.hasChat && ['Chat or Terminal', '', 'Ctrl+Shift+M', () => toggleChat(focused())], ['Hide Pane', 'It keeps running', 'Ctrl+Shift+H', () => command({ op: 'hide', session: space, block: focused() })], ['Close Pane', '', 'Ctrl+Shift+W', () => closePanes([focused()])]] : []),
     ['New Chat', 'Claude, Codex or Pi', 'Ctrl+Shift+O', newChat], [hermesName(), 'Your personal agent', 'Ctrl+Shift+G', () => toggleHermes()], ['Zurs', 'Agents that lead a crew', 'Ctrl+Shift+U', () => toggleCaptains()], captains.list.length && ['Team Dashboard', 'A lead Zur\'s whole team', 'Ctrl+Shift+S', toggleDashboard],
     ...captains.list.map((c) => [`Zur Chat: ${c.name}`, c.host?.name || '', c === shownCaptain() ? 'Ctrl+Shift+I' : '', () => openZur(c)]),
@@ -876,7 +880,8 @@ async function settings(pane = settings.pane || 'General') {
     const { hosts } = await request({ type: 'hosts.list' });
     page.append(box(...hosts.map((h) => row(`${h.label} (${h.user ? `${h.user}@` : ''}${h.hostname})`, btn('Remove', () => request({ type: 'hosts.remove', host_id: h.id }).then(again, fail)))), row(hosts.length ? '' : 'No SSH hosts saved', btn('Add SSH host…', addHost))));
   } else if (pane === 'Hermes') await hermesSettings(page, { box, row, btn, check, fail, again });
-  else if (pane === 'Interface') page.append(box(select('Appearance', Look.mode, [['system', 'Follow System'], ['light', 'Light'], ['dark', 'Dark']], (v) => Look.set('appearance', v))), el('h3', '', 'Window'), box(select('Focused pane background', Look.solid ? 'solid' : 'transparent', [['solid', 'Solid'], ['transparent', 'Transparent']], (v) => Look.set('focusedPane', v))), el('h3', '', 'Tabs'), box(select('Layout', Look.get('tabs', 'horizontal'), [['horizontal', 'Horizontal'], ['vertical', 'Vertical']], (v) => { sideHidden = false; Look.set('tabs', v); })));
+  else if (pane === 'Interface') page.append(box(select('Appearance', Look.mode, [['system', 'Follow System'], ['light', 'Light'], ['dark', 'Dark']], (v) => Look.set('appearance', v))), el('h3', '', 'Window'), box(select('Focused pane background', Look.solid ? 'solid' : 'transparent', [['solid', 'Solid'], ['transparent', 'Transparent']], (v) => Look.set('focusedPane', v))), el('h3', '', 'Tabs'), box(select('Layout', Look.get('tabs', 'horizontal'), [['horizontal', 'Horizontal'], ['vertical', 'Vertical']], (v) => { sideHidden = false; Look.set('tabs', v); }), check('Show Zur Workspaces', showZurWorkspaces(), (on) => Look.set('zurWorkspaces', on ? 'show' : 'hide'))),
+    el('p', '', 'Off: each Zur\'s own workspace folds into its row in the sidebar\'s Zurs, and comes last in the workspace picker.'));
   else if (pane === 'Themes') page.append(box(select('Theme', Look.get('theme', ''), [['', 'Default'], ...Object.keys(Look.themes).map((n) => [n, n])], (v) => Look.set('theme', v))), el('p', '', 'A theme decides light or dark for the whole window.'));
   else if (pane === 'Terminal') page.append(box(select('Font size', String(Look.fontSize), [...new Set([10, 11, 12, 13, 14, 15, 16, 18, 20, 24, Look.fontSize])].sort((a, b) => a - b).map((n) => [String(n), String(n)]), (v) => Look.set('fontSize', v))), el('h3', '', 'Panes'), box(slider('Gap', 'gap', Look.number('gap', 8, 64), 64), slider('Padding', 'padding', Look.number('padding', 12, 64), 64), slider('Corner radius', 'radius', Look.number('radius', 10, 40), 40)));
   else page.append(box(...SHORTCUTS.map(([t, k]) => row(t, el('kbd', '', `Ctrl+Shift+${k}`))), row('Next tab', el('kbd', '', 'Ctrl+Tab')), row('Settings', el('kbd', '', 'Ctrl+,'))));
