@@ -235,6 +235,34 @@
 
   /** The workspace a Zur on this PC lives in when it isn't opened elsewhere, as zurafa-orch makes it. */
   const zurHome = (c) => `zur-${c.name}`;
+  /** The Zur whose own workspace `s` is: local, its id zur-NAME, and a Zur NAME on this PC in `list`. One left by an
+   *  archived Zur stays a normal workspace. Before the Zurs are read (`list` null) one labelled "zur: NAME" counts, so
+   *  nothing flashes at launch. */
+  function zurWorkspace(s, list) {
+    const name = !s.remote && s.session_id.startsWith('zur-') && s.session_id.slice(4);
+    if (!name) return null;
+    if (!list) return s.label === `zur: ${name}` ? { name } : null;
+    return list.find((c) => !c.host && c.name === name) || null;
+  }
+  /** The workspaces in their order, for the sidebar and pickers: hidden (`show` false), the Zur workspaces leave `mine` for `zurs`. */
+  function zurSplit(sessions, list, show) {
+    const zurs = show ? [] : sessions.filter((s) => zurWorkspace(s, list));
+    return { mine: sessions.filter((s) => !zurs.includes(s)), zurs };
+  }
+  /** What Zur `c`'s sidebar row folds in of its workspace `x`: every pane there but its own (its pane may be open in
+   *  another workspace, leaving only crew, or nothing), whether one works and whether one needs you. `stateOf`: a pane's state. */
+  function zurRow(c, x, stateOf) {
+    const ids = [...x.windows.flatMap(panes), ...(x.hidden || [])].filter((id) => id !== c.pane), st = ids.map(stateOf);
+    return { panes: ids, working: st.includes('working'), attention: st.some((s) => s === 'blocked' || s === 'error') };
+  }
+  /** Where a Zur's "Go to Its Workspace" goes, as { title, session } or { title, pane }, or null: its own local zur-NAME
+   *  when there is one (`sessions` by id) and its pane isn't in it; else its `pane`, which is in workspace `home`. With
+   *  no zur-NAME, a pane moved into a user workspace is "Show Its Pane": that workspace isn't the Zur's. */
+  function zurGoTo(c, sessions, pane, home) {
+    const x = !c.host && sessions[zurHome(c)];
+    if (x && !x.remote && home !== x.session_id) return { title: 'Go to Its Workspace', session: x.session_id };
+    return pane ? { title: c.host || home === zurHome(c) ? 'Go to Its Workspace' : 'Show Its Pane', pane } : null;
+  }
   /** What closing a pane does, as the Mac's Captains.closing: 'close', or for a Zur on this PC 'sendBack' (home rather
    *  than end), or in its own workspace 'confirmStop'. A remote Zur's tab here only attaches to it. */
   const zurClosing = (isZur, inOwnWorkspace, remote) => (!isZur || remote ? 'close' : inOwnWorkspace ? 'confirmStop' : 'sendBack');
@@ -365,6 +393,6 @@
     return true;
   }
 
-  root.Model = { chatPages, pagesQuery, pagesEarlier, pagesTake, pagesPrepend, asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurId, zurNews, remoteTab, crewNews, zurLead, zurTree, zurTeam, zurBar, zurHome, zurClosing, zurCloseTab, zurInView, zurOpening, zurRail, zurDashboard, dashboardLead, zurAge, zurHistory, typing, theme, shells, base, staleChats };
+  root.Model = { chatPages, pagesQuery, pagesEarlier, pagesTake, pagesPrepend, asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurId, zurNews, remoteTab, crewNews, zurLead, zurTree, zurTeam, zurBar, zurHome, zurWorkspace, zurSplit, zurRow, zurGoTo, zurClosing, zurCloseTab, zurInView, zurOpening, zurRail, zurDashboard, dashboardLead, zurAge, zurHistory, typing, theme, shells, base, staleChats };
   if (typeof module !== 'undefined') module.exports = root.Model;
 })(globalThis);
