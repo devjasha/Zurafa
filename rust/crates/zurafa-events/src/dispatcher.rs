@@ -376,6 +376,18 @@ pub enum Command {
     DestroySession {
         session: String,
     },
+    /// Moves a running pane to another workspace of the same machine: beside `target` there, or into a new tab labelled `label`.
+    Move {
+        session: String,
+        block: String,
+        to: String,
+        #[serde(default)]
+        target: Option<String>,
+        #[serde(default)]
+        axis: Option<Axis>,
+        #[serde(default)]
+        label: Option<String>,
+    },
 }
 struct Inner {
     snapshot: Snapshot,
@@ -407,6 +419,54 @@ impl Inner {
         s.revision += 1;
         let revision = s.revision;
         self.session_event(id, SessionEvent::SessionViewChanged { revision });
+    }
+    /// Works on copies of both workspaces and commits them together, so clients never see the pane in both or neither.
+    /// Never a `BlockClosed`: the pane keeps running, and clients would drop its state.
+    fn move_block(&mut self, from: String, block: String, to: String, target: Option<String>, axis: Option<Axis>, label: Option<String>) -> Result<(), String> {
+        if from == to {
+            return Err("the pane is already in that workspace; use dock".into());
+        }
+        let sessions = &self.snapshot.sessions;
+        let mut src = sessions.get(&from).ok_or("unknown session")?.clone();
+        let mut dst = sessions.get(&to).ok_or("unknown session")?.clone();
+        if src.remote.as_ref().map(|r| &r.id) != dst.remote.as_ref().map(|r| &r.id) {
+            return Err("a pane moves only between workspaces of the same machine".into());
+        }
+        let record = src.blocks.remove(&block).ok_or("unknown block")?;
+        if target.as_ref().is_some_and(|t| !dst.windows.iter().any(|w| w.layout.contains(t))) {
+            return Err("target pane is not docked in that workspace".into());
+        }
+        let (mut left, mut came) = (vec![], vec![]);
+        src.detach(&block, &mut left)?;
+        let title = record.title.clone();
+        dst.blocks.insert(block.clone(), record);
+        let window = if let Some(target) = target {
+            let w = dst.windows.iter_mut().find(|w| w.layout.contains(&target)).unwrap();
+            w.layout.split(&target, &block, axis.unwrap_or(Axis::Horizontal));
+            w.selected_block = block;
+            w.zoomed_block = None;
+            w.window_id.clone()
+        } else {
+            self.next_window += 1;
+            let window_id = format!("w{}", self.next_window);
+            let label = label.or(title).unwrap_or_else(|| "Terminal".into());
+            dst.windows.push(Window { window_id: window_id.clone(), label: label.clone(), layout: Layout::Block { block_id: block.clone() }, selected_block: block, zoomed_block: None, floating: vec![] });
+            came.push(SessionEvent::WindowCreated { window_id: window_id.clone(), label });
+            window_id
+        };
+        if dst.active_window.as_ref() != Some(&window) {
+            came.push(SessionEvent::ActiveWindowChanged { window_id: window.clone() });
+            dst.active_window = Some(window);
+        }
+        self.snapshot.sessions.insert(from.clone(), src);
+        self.snapshot.sessions.insert(to.clone(), dst);
+        for (sid, events) in [(&from, left), (&to, came)] {
+            for event in events {
+                self.session_event(sid, event);
+            }
+            self.changed(sid);
+        }
+        Ok(())
     }
     fn terminal(&mut self, id: &str, block: &str, event: TerminalEvent) {
         self.emit(Event::Terminal {
@@ -508,6 +568,10 @@ impl Dispatcher {
     pub fn subscribe(&self) -> (Snapshot, broadcast::Receiver<Envelope>) {
         let i = self.inner.lock().unwrap();
         (i.snapshot.clone(), i.tx.subscribe())
+    }
+    /// Whether some workspace holds `block`, wherever it has moved since it started.
+    pub fn has_block(&self, block: &str) -> bool {
+        self.inner.lock().unwrap().snapshot.sessions.values().any(|s| s.blocks.contains_key(block))
     }
     pub fn validate_target(&self, session: &str, split: Option<&str>) -> Result<(), String> {
         let i = self.inner.lock().unwrap();
@@ -668,6 +732,10 @@ impl Dispatcher {
                     session_id: session,
                 },
             });
+            return Ok(killed);
+        }
+        if let Command::Move { session, block, to, target, axis, label } = command {
+            i.move_block(session, block, to, target, axis, label)?;
             return Ok(killed);
         }
         let sid = match &command {
@@ -1099,6 +1167,110 @@ mod tests {
         assert!(v.get("floating").is_none());
     }
 
+    fn leaves(l: &Layout) -> Vec<String> {
+        match l {
+            Layout::Block { block_id } => vec![block_id.clone()],
+            Layout::Split { first, second, .. } => [leaves(first), leaves(second)].concat(),
+        }
+    }
+    /// `default` with a, b split, and a Zur's own workspace with z alone in a tab and its crew c.
+    fn zur_and_user() -> Dispatcher {
+        let d = Dispatcher::new(256);
+        add(&d, "a", None);
+        add(&d, "b", Some("a"));
+        d.command(Command::CreateSession { session: "zur-x".into(), label: "zur: x".into(), remote: None }).unwrap();
+        d.add_block("zur-x", "z", None, Axis::Horizontal, "zur: x".into(), None, false).unwrap();
+        d.add_block("zur-x", "c", None, Axis::Horizontal, "crew".into(), Some("z".into()), false).unwrap();
+        d
+    }
+    fn mv(d: &Dispatcher, block: &str, from: &str, to: &str, target: Option<&str>, axis: Option<Axis>, label: Option<&str>) -> Result<Vec<String>, String> {
+        d.command(Command::Move { session: from.into(), block: block.into(), to: to.into(), target: target.map(Into::into), axis, label: label.map(Into::into) })
+    }
+    #[test]
+    fn a_pane_moves_into_a_new_tab_of_another_workspace() {
+        let d = zur_and_user();
+        let (_, mut rx) = d.subscribe();
+        mv(&d, "z", "zur-x", "default", None, None, Some("zur: x")).unwrap();
+        let s = d.snapshot();
+        let (home, user) = (&s.sessions["zur-x"], &s.sessions["default"]);
+        assert!(!home.blocks.contains_key("z"));
+        assert_eq!(home.windows.len(), 1, "z's tab closed, the crew's stays");
+        let w = user.windows.last().unwrap();
+        assert_eq!((w.label.as_str(), w.layout.clone(), w.selected_block.as_str()), ("zur: x", Layout::Block { block_id: "z".into() }, "z"));
+        assert_eq!(user.active_window.as_ref(), Some(&w.window_id));
+        assert!(user.blocks["z"].running);
+        let mut events = vec![];
+        while let Ok(e) = rx.try_recv() {
+            events.push(e.event.name());
+        }
+        assert!(!events.iter().any(|e| e.contains("block_closed")), "{events:?}");
+        assert_eq!(events.iter().filter(|e| e.contains("session_view_changed")).count(), 2, "{events:?}");
+        assert!(events.iter().any(|e| e.contains("window_closed")) && events.iter().any(|e| e.contains("window_created")), "{events:?}");
+        // Without a label the tab takes the pane's title.
+        d.terminal_event("c", TerminalEvent::TitleChanged { title: "crew c".into(), owner: None });
+        mv(&d, "c", "zur-x", "default", None, None, None).unwrap();
+        assert_eq!(d.snapshot().sessions["default"].windows.last().unwrap().label, "crew c");
+    }
+    #[test]
+    fn a_pane_moves_beside_a_target_on_either_axis() {
+        for axis in [Axis::Horizontal, Axis::Vertical] {
+            let d = zur_and_user();
+            d.command(Command::Zoom { session: "default".into(), block: "b".into(), enabled: true }).unwrap();
+            d.add_block("zur-x", "y", Some("z"), Axis::Horizontal, "".into(), None, false).unwrap();
+            mv(&d, "z", "zur-x", "default", Some("b"), Some(axis.clone()), None).unwrap();
+            let s = d.snapshot();
+            let w = &s.sessions["default"].windows[0];
+            assert_eq!(leaves(&w.layout), ["a", "b", "z"]);
+            let Layout::Split { second, .. } = &w.layout else { panic!() };
+            if axis == Axis::Vertical {
+                assert!(matches!(second.as_ref(), Layout::Split { axis: Axis::Vertical, .. }));
+            }
+            assert_eq!((w.selected_block.as_str(), w.zoomed_block.clone()), ("z", None));
+            assert_eq!(s.sessions["zur-x"].windows[0].layout, Layout::Block { block_id: "y".into() }, "the source keeps its other pane");
+        }
+    }
+    #[test]
+    fn a_bad_move_changes_nothing() {
+        let d = zur_and_user();
+        d.command(Command::CreateSession { session: "far".into(), label: "far".into(), remote: Some(RemoteHost { id: "h".into(), label: "h".into(), hostname: "h".into(), user: None, port: 22 }) }).unwrap();
+        d.command(Command::Hide { session: "default".into(), block: "b".into() }).unwrap();
+        let (before, mut rx) = d.subscribe();
+        for (block, from, to, target) in [
+            ("z", "nowhere", "default", None),
+            ("z", "zur-x", "nowhere", None),
+            ("a", "zur-x", "default", None),
+            ("z", "zur-x", "zur-x", None),
+            ("z", "zur-x", "far", None),
+            ("z", "zur-x", "default", Some("c")),
+            ("z", "zur-x", "default", Some("b")),
+        ] {
+            assert!(mv(&d, block, from, to, target, None, None).is_err(), "{block} {from} -> {to} {target:?}");
+        }
+        assert_eq!(serde_json::to_value(before).unwrap(), serde_json::to_value(d.snapshot()).unwrap());
+        assert!(rx.try_recv().is_err());
+    }
+    #[test]
+    fn a_moved_pane_keeps_its_status_resume_crew_and_record() {
+        let d = zur_and_user();
+        d.report("z", status::parse("state=working:id=a").unwrap());
+        // There and back: the record is what it was.
+        let record = |s: &str| serde_json::to_value(&d.snapshot().sessions[s].blocks["z"]).unwrap();
+        let original = record("zur-x");
+        mv(&d, "z", "zur-x", "default", None, None, None).unwrap();
+        mv(&d, "z", "default", "zur-x", None, None, Some("zur: x")).unwrap();
+        assert_eq!(record("zur-x"), original);
+        mv(&d, "z", "zur-x", "default", Some("a"), None, None).unwrap();
+        d.report("z", status::parse("state=done:id=a").unwrap());
+        d.set_resume("z", Resume::new("claude", "abc").unwrap()).unwrap();
+        let s = d.snapshot();
+        let z = &s.sessions["default"].blocks["z"];
+        assert!(matches!(z.statuses.records["a"].state, status::State::Done));
+        assert_eq!(z.resume.as_ref().map(|r| r.session.as_str()), Some("abc"));
+        assert_eq!(s.sessions["zur-x"].blocks["c"].parent.as_deref(), Some("z"));
+        assert!(d.has_block("z") && !d.has_block("gone"));
+        // A crew pane can still be led by the moved one; the loop check finds it in its new workspace.
+        assert!(d.command(Command::Parent { session: "default".into(), block: "z".into(), parent: Some("c".into()) }).is_err());
+    }
     #[test]
     fn spawned_panes_remember_a_parent_that_exists() {
         let d = Dispatcher::new(32);

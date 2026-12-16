@@ -251,7 +251,7 @@ fn cmd_session_inspect(
     let snapshot = client.snapshot().map_err(|e| (1, e))?;
     let target = option_value(args, &["-s", "--session"])
         .or_else(|| first_positional(args))
-        .or_else(|| env::var("ZURAFA_SESSION").ok())
+        .or_else(|| here_session(&snapshot))
         .unwrap_or_else(|| "default".into());
     let session = resolve_session(&snapshot, &target)?;
     if as_json {
@@ -269,7 +269,7 @@ fn cmd_pane_inspect(
 ) -> Result<(), (i32, String)> {
     let snapshot = client.snapshot().map_err(|e| (1, e))?;
     let session_target = option_value(args, &["-s", "--session"])
-        .or_else(|| env::var("ZURAFA_SESSION").ok())
+        .or_else(|| here_session(&snapshot))
         .unwrap_or_else(|| "default".into());
     let pane_target = option_value(args, &["-b", "--pane", "--block"])
         .or_else(|| first_positional(args))
@@ -302,7 +302,7 @@ fn cmd_pane_inspect(
 
 fn cmd_tab(client: &mut Client, args: &[String]) -> Result<(), (i32, String)> {
     let session = option_value(args, &["-s", "--session"])
-        .or_else(|| env::var("ZURAFA_SESSION").ok())
+        .or_else(|| here_session(&client.snapshot().ok()?))
         .unwrap_or_else(|| "default".into());
     let label = option_value(args, &["-l", "--label"]).unwrap_or_else(|| "Terminal".into());
     let cwd = option_value(args, &["--cwd"]);
@@ -315,7 +315,7 @@ fn cmd_tab(client: &mut Client, args: &[String]) -> Result<(), (i32, String)> {
 fn cmd_split(client: &mut Client, args: &[String]) -> Result<(), (i32, String)> {
     let snapshot = client.snapshot().map_err(|e| (1, e))?;
     let session_target = option_value(args, &["-s", "--session"])
-        .or_else(|| env::var("ZURAFA_SESSION").ok())
+        .or_else(|| here_session(&snapshot))
         .unwrap_or_else(|| "default".into());
     let pane_target = option_value(args, &["-b", "--pane", "--block"])
         .or_else(|| env::var("ZURAFA_PANE").ok())
@@ -392,7 +392,7 @@ fn cmd_preview(client: &mut Client, args: &[String]) -> Result<(), (i32, String)
     let path = std::fs::canonicalize(&file).map_err(|e| (2, format!("{file}: {e}")))?;
     let snapshot = client.snapshot().map_err(|e| (1, e))?;
     let session_target = option_value(args, &["-s", "--session"])
-        .or_else(|| env::var("ZURAFA_SESSION").ok())
+        .or_else(|| here_session(&snapshot))
         .unwrap_or_else(|| "default".into());
     let session = resolve_session(&snapshot, &session_target)?;
     // Callers outside Zurafa have no ZURAFA_PANE, so fall back to the focused pane of the active tab.
@@ -2184,6 +2184,14 @@ fn target_matches(target: &str, position: usize, id: &str, label: Option<&str>) 
         || target.parse::<usize>().ok() == Some(position)
         || (target.len() >= 4 && id.ends_with(target))
 }
+/// This pane's workspace: the one that holds $ZURAFA_PANE now, since a Zur's pane can move, else $ZURAFA_SESSION.
+fn here_session(snapshot: &Value) -> Option<String> {
+    pane_session(snapshot, env::var("ZURAFA_PANE").ok().as_deref()).or_else(|| env::var("ZURAFA_SESSION").ok())
+}
+fn pane_session(snapshot: &Value, pane: Option<&str>) -> Option<String> {
+    let pane = pane?;
+    sessions(snapshot).into_iter().find(|s| s["blocks"].get(pane).is_some()).map(|s| strv(&s["session_id"]))
+}
 fn sessions(snapshot: &Value) -> Vec<Value> {
     snapshot["sessions"]
         .as_object()
@@ -2289,6 +2297,15 @@ mod tests {
         assert_eq!(kitty("ctrl+a", 31), "\x1b[97;5u");
         assert_eq!(kitty("left", 31), "\x1b[D");
         assert_eq!(kitty("tab", 2), "\t");
+    }
+
+    #[test]
+    fn a_moved_pane_defaults_to_the_workspace_it_is_in_now() {
+        // A Zur's pane t5 moved from zur-x into default; its $ZURAFA_SESSION still says zur-x.
+        let snap = json!({"sessions":{"default":{"session_id":"default","blocks":{"t1":{},"t5":{}}},"zur-x":{"session_id":"zur-x","blocks":{"t6":{}}}}});
+        assert_eq!(pane_session(&snap, Some("t5")).as_deref(), Some("default"));
+        assert_eq!(pane_session(&snap, Some("t9")), None, "a pane in no workspace falls back to $ZURAFA_SESSION");
+        assert_eq!(pane_session(&snap, None), None);
     }
 
     #[test]
