@@ -48,6 +48,16 @@ Only a running Claude Code takes model, effort and access changes, and it keeps 
 
 `⇧⌘O` opens **What should we work on?** Pick the agent from the model panel's rail, its model, effort and access, and the folder, and choose the Zurafa session to work in. Type what to do and send: the agent starts in a new tab of that session and the pane shows it as a chat.
 
+## Open a Zur's chat as a pane
+
+The Zurs panel (`⇧⌘U`) shows a Zur's chat in a narrow column. To give it the whole window, press **⤢** in the panel or `⇧⌘I` (`Ctrl+Shift+I` on Windows and Linux): the Zur's own pane moves into the workspace you're in, as a split right of the focused pane. Its **⋯** menu also offers **Open Split Down** and **Open in New Tab**, and the Team Dashboard's row menu has the same (a double-click on a Zur's row opens it split right). This works for every Zur, the lead included.
+
+It is a normal pane: zoom, float, hide and swap it like any other. The **Zur bar** on top shows the Zur's status and lead, the requests waiting on you (click **N waiting on you** to fold them) and its crew.
+
+- **Send Back** (⤺ in the pane's header, or `⌘W`) returns the Zur to its own workspace. **⤡ Back to Panel** in the Zur bar, or `⇧⌘I` again, also shows its chat in the panel. Closing the tab, or deleting the workspace it's in, sends it back too, so the Zur keeps running.
+- To end a Zur, choose **Stop NAME…** in its **⋯** menu. Closing a Zur's pane in its own workspace asks first, too.
+- A Zur on another machine, or one you open while you're in another Zur's workspace, is shown in its own workspace instead.
+
 ## Remote panes
 
 A chat works in a pane on an [SSH](/docs/ssh/) or [direct](/docs/remote-access/) host too. The agent writes its transcript on that host; the daemon follows it there and the chat reads its lines, so you see the whole chat, not just the answers.
