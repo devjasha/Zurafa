@@ -478,7 +478,7 @@
 			repositoryURL = "https://github.com/devjasha/zurafa-chat";
 			requirement = {
 				kind = revision;
-				revision = 0d9ba0181c3da85780706ec63b950a22da4c11c0;
+				revision = c18ca6ba1ea1282cd820dc5edef50354ec803b42;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */

@@ -16,7 +16,7 @@ struct ZurafaMobileApp: App {
     var body: some Scene {
         WindowGroup {
             #if DEBUG
-            if UserDefaults.standard.bool(forKey: "sampleZurs") { SampleZurs() } else { app }
+            if UserDefaults.standard.bool(forKey: "sampleNotes") { SampleNotes() } else if UserDefaults.standard.bool(forKey: "sampleZurs") { SampleZurs() } else { app }
             #else
             app
             #endif

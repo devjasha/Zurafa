@@ -626,34 +626,21 @@ struct AgentMenus: View {
     }
 }
 
-/// A note another Zur or a crew agent sent, which Zurafa typed in as a user message: a quiet row with the
-/// sender's face (a dot for crew), two lines of it; a tap shows it all.
+/// A note another Zur or a crew agent sent (NoteCard), with the sender's picture and its pixel avatar as a badge;
+/// else a dot. "NAME@HOST" is the Zur on that host, else any of that name, this machine's first.
 private struct PhoneNoteRow: View {
     let note: UserNote
-    @State private var open = false
+    let to: String
+    let at: Date?
     @ObservedObject private var captains = PhoneCaptains.shared
 
     var body: some View {
-        Button { withAnimation(.snappy) { open.toggle() } } label: {
-            HStack(alignment: .top, spacing: 8) {
-                Group {
-                    if let zur = captains.list.first(where: { $0.name == note.from }) {
-                        PhoneZurFace(photo: captains.photos[zur.id], name: zur.name, size: 20, pixel: zur.pixel)
-                    } else {
-                        Circle().fill(.secondary).frame(width: 6, height: 6)
-                    }
-                }
-                .frame(width: 20, height: 20)
-                Text("\(Text("from \(note.from)").fontWeight(.semibold).foregroundStyle(.primary)) · \(note.text)")
-                    .lineLimit(open ? nil : 2).multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .font(.subheadline).foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
+        let s = noteSender(note.from)
+        let zur = captains.list.first { $0.name == s.name && $0.host?.name == s.host } ?? captains.list.first { $0.name == s.name }
+        NoteCard(note: note, color: zur?.pixel.color, to: to, at: at, size: 15) {
+            if let zur { PhoneZurFace(photo: captains.photos[zur.id], name: zur.name, size: 30, pixel: zur.pixel) }
+            else { NoteDot(color: nil) }
         }
-        .buttonStyle(.plain)
-        .accessibilityHint(open ? "Shows less" : "Shows the whole note")
     }
 }
 
@@ -699,7 +686,7 @@ struct PhoneTurn: View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(Array(turn.notes.enumerated()), id: \.offset) { _, note in
                 switch note.kind {
-                case .note: PhoneNoteRow(note: note)
+                case .note: PhoneNoteRow(note: note, to: name, at: turn.start)
                 case .summary: PhoneSummaryLine(text: note.text)
                 case .user:
                     HStack {
@@ -1223,3 +1210,40 @@ struct PhoneNewChat: View {
         }
     }
 }
+
+#if DEBUG
+/// Notes in a Zur's chat, for screenshots without a Mac: launched with `-sampleNotes YES`, and `-samplePhotos DIR`
+/// for NAME.jpg pictures. Nothing connects to a Mac.
+struct SampleNotes: View {
+    static let lines = [
+        #"{"kind":"user","id":"u1","text":"Is the approval card fix through review?","at":"2026-12-17T14:05:00Z"}"#,
+        #"{"kind":"assistant","id":"a1","text":"Reshiram is on the second fix; Victini rechecks it next.","at":"2026-12-17T14:05:40Z"}"#,
+        #"{"kind":"user","id":"u2","text":"<zurafa from=\"captain reshiram\">P8 fix 2 is in: 0d9ba01 on rs-approval-chat, not pushed. The keyboard now belongs to one specific prompt; if it changes, the card lets go and focus returns to the message box.</zurafa>\n<zurafa from=\"t6 zur: reshiram\">finished its turn: The second chat card fix is in…</zurafa>\n<zurafa from=\"captain victini\">Recheck of 0d9ba01: OK. The chat card's keyboard is now tied to one prompt on both the Mac and the web.</zurafa>\n<zurafa from=\"t45 fix-paste\">48 tests pass</zurafa>","at":"2026-12-17T14:09:00Z"}"#,
+        #"{"kind":"assistant","id":"a2","text":"Both are done: the fix is in and Victini says OK. Want me to merge it?","at":"2026-12-17T14:09:20Z"}"#,
+    ]
+
+    var body: some View {
+        var log = ChatLog()
+        log.add(Self.lines.map { Data($0.utf8) })
+        return NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(log.turns(live: false)) { PhoneTurn(turn: $0, name: "giratina", program: .claude, live: false, record: nil, dir: nil) }
+                }
+                .padding()
+            }
+            .navigationTitle("giratina").navigationBarTitleDisplayMode(.inline)
+        }
+        .modifier(MacLook())
+        .onAppear {
+            let dir = UserDefaults.standard.string(forKey: "samplePhotos")
+            PhoneCaptains.shared.preview([("giratina", "owl", "purple"), ("reshiram", "fox", "orange"), ("victini", "cat", "red")].map { name, avatar, color in
+                var fields: [String: Any] = ["name": name, "pane": "t1", "status": "done", "message": "", "agent": "claude", "cwd": "/", "dir": "/", "digest": "", "crew": [] as [Any],
+                                             "pixel": ["avatar": avatar, "color": color]]
+                if let data = dir.flatMap({ FileManager.default.contents(atPath: "\($0)/\(name).jpg") }) { fields["avatar"] = data.base64EncodedString() }
+                return try! JSONDecoder().decode(Captain.self, from: JSONSerialization.data(withJSONObject: fields))
+            })
+        }
+    }
+}
+#endif

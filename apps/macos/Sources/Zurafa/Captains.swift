@@ -301,6 +301,13 @@ extension Captains {
     /// A Zur as a chat's composer may tag it, with the pixel avatar that perches there.
     static func chatZur(_ c: Captain) -> ChatZur { ChatZur(name: c.name, avatar: c.pixel.avatar, color: c.pixel.color) }
 
+    /// A Zur as its notes in a chat show it: with its picture, and its host for a note from "NAME@HOST".
+    func chatFace(_ c: Captain) -> ChatZur {
+        var z = Self.chatZur(c)
+        (z.photo, z.host) = (photos[c.id], c.host?.name)
+        return z
+    }
+
     /// Who the top bar shows: the Zurs at work, else the leads (Zurs no one leads).
     static func barFaces(_ list: [Captain]) -> (zurs: [Captain], working: Bool) {
         let working = list.filter { $0.status == "working" }
@@ -388,7 +395,7 @@ struct PaneChat: View {
             // "@NAME" puts the chat in a Zur's crew on its machine; a Zur's own chat leads, so it tags none.
             .environment(\.chatZurs, zur == nil ? zurs.list.filter { $0.host?.id == host }.map(Captains.chatZur) : [])
             // Notes from other Zurs show their faces, in a Zur's own chat too.
-            .environment(\.chatFaces, zurs.list.map(Captains.chatZur))
+            .environment(\.chatFaces, zurs.list.map(zurs.chatFace))
     }
 }
 

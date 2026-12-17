@@ -260,6 +260,14 @@ function zurPerchFace(name, host) {
   return pixelCanvas(c ? pixelOf(c) : zurPixel(name));
 }
 
+/** A note's sender, for the chat's note card: its picture with its pixel avatar as a badge (else the pixel avatar) and
+ *  its colour. "NAME@HOST" is the Zur on that host, else any of that name, this machine's first. Null for a crew pane. */
+function noteZur(from) {
+  const at = from.lastIndexOf('@'), name = at > 0 ? from.slice(0, at) : from, host = at > 0 ? from.slice(at + 1) : null;
+  const c = captains.list.find((x) => x.name === name && (x.host?.name || null) === host) || captains.list.find((x) => x.name === name);
+  return c ? { face: zurFace(c, 24), color: `#${pixelOf(c).rgb.toString(16).padStart(6, '0')}` } : null;
+}
+
 /** A picture file shrunk as the Mac does it: the middle square at 128 px, JPEG, in base64. */
 async function pickZurPicture() {
   const input = el('input');
