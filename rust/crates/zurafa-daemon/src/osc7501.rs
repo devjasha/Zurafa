@@ -10,6 +10,8 @@ pub enum Action {
     Event(TerminalEvent),
     /// An OSC 7577 body, not yet checked against the pane's token.
     Resume(String),
+    /// A remote tab's bridge copied a preview into the cache; not yet checked (`preview::opened`).
+    Preview { path: String, nonce: String, skipped: Vec<String> },
 }
 #[derive(Default)]
 pub struct Filter {
@@ -86,6 +88,15 @@ impl Filter {
                                     foreground,
                                     ancestors: Vec::new(),
                                 }));
+                            }
+                        } else if let Some(json) = body.strip_prefix("preview;") {
+                            if let Ok(v) = serde_json::from_str::<serde_json::Value>(json) {
+                                let text = |v: &serde_json::Value| v.as_str().unwrap_or_default().to_owned();
+                                actions.push(Action::Preview {
+                                    path: text(&v["path"]),
+                                    nonce: text(&v["nonce"]),
+                                    skipped: v["skipped"].as_array().into_iter().flatten().map(text).collect(),
+                                });
                             }
                         } else if let Some(report) = status::parse(body) {
                             actions.push(Action::Report(report));

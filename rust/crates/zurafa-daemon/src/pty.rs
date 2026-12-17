@@ -358,6 +358,14 @@ impl Terminals {
             }
             Action::Lifecycle(reason) => self.dispatcher.lifecycle(terminal, reason),
             Action::Event(event) => self.dispatcher.terminal_event(terminal, event),
+            Action::Preview { path, nonce, skipped } => {
+                let snap = self.dispatcher.snapshot();
+                let host = snap.sessions.values().find(|s| s.blocks.contains_key(terminal)).and_then(|s| s.remote.as_ref()).map(|r| r.hostname.as_str());
+                let cache = crate::preview::cache_root();
+                if let Some(event) = cache.and_then(|c| crate::preview::opened(&c, host, &path, &nonce, skipped)) {
+                    self.dispatcher.terminal_event(terminal, event);
+                }
+            }
             Action::Resume(body) => {
                 let Some(session) = self.get(terminal).and_then(|t| crate::osc7501::hermes_session(&body, &t.token)) else { return };
                 let _ = match session {

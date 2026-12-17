@@ -1,10 +1,14 @@
-//! Previews in remote tabs. The host bundles a page with the files it uses (`preview.bundle`).
+//! Previews in remote tabs. The host bundles a page with the files it uses (`preview.bundle`), the
+//! bridge writes them into a cache on this machine, and the local daemon opens only those copies.
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::collections::{HashMap, VecDeque};
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use zurafa_events::TerminalEvent;
 
 const KEEP: usize = 20;
 const MAX_FILES: usize = 200;
@@ -51,6 +55,11 @@ pub fn safe_part(p: &str) -> bool {
 /// A relative path, split on `/` only, every part safe; absolute and drive paths fail on their first part.
 pub fn safe_name(rel: &str) -> bool {
     rel.split('/').all(safe_part)
+}
+
+/// The cache folder's name for a page on the host.
+pub fn hash(host_path: &str) -> String {
+    Sha256::digest(host_path.as_bytes()).iter().take(6).map(|b| format!("{b:02x}")).collect()
 }
 
 fn home() -> Option<PathBuf> {
@@ -173,6 +182,127 @@ pub fn bundle(recent: &Recent, pane: &str, path: &str) -> Result<Value, String> 
     Ok(json!({"type":"preview.bundle","page":name,"files":files,"skipped":skipped}))
 }
 
+/// Where the bridge keeps the copies it fetched.
+pub fn cache_root() -> Option<PathBuf> {
+    let var = |k| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+    if cfg!(windows) {
+        var("LOCALAPPDATA").map(|d| d.join("Zurafa").join("previews"))
+    } else if cfg!(target_os = "macos") {
+        var("HOME").map(|d| d.join("Library/Caches/Zurafa/previews"))
+    } else {
+        var("XDG_CACHE_HOME").or_else(|| var("HOME").map(|h| h.join(".cache"))).map(|d| d.join("zurafa/previews"))
+    }
+}
+
+/// A copy written by `store`: the page, the files left out, and the nonce that opens it once.
+#[derive(Debug)]
+pub struct Stored {
+    pub page: PathBuf,
+    pub skipped: Vec<String>,
+    pub nonce: String,
+}
+
+/// Writes a `preview.bundle` reply for `host_path` into `<cache>/<host>/<hash>/`, checking every name.
+pub fn store(cache: &Path, host: &str, host_path: &str, reply: &Value) -> Result<Stored, String> {
+    let e = |e: std::io::Error| e.to_string();
+    if !safe_part(host) {
+        return Err("unsafe host name".into());
+    }
+    let page = reply["page"].as_str().filter(|p| safe_name(p)).ok_or("unsafe page name")?;
+    fs::create_dir_all(cache.join(host)).map_err(e)?;
+    let base = cache.join(host).canonicalize().map_err(e)?;
+    if !base.starts_with(cache.canonicalize().map_err(e)?) {
+        return Err("the host's cache folder leads out of the cache".into());
+    }
+    let nonce = crate::mcp::new_token()?[..32].to_owned();
+    let tmp = base.join(format!(".new-{nonce}"));
+    fs::create_dir(&tmp).map_err(e)?;
+    let mut skipped: Vec<String> = reply["skipped"].as_array().into_iter().flatten().filter_map(|s| s.as_str().map(str::to_owned)).collect();
+    for f in reply["files"].as_array().into_iter().flatten() {
+        let rel = f["path"].as_str().unwrap_or_default();
+        let written = (safe_name(rel) && !rel.split('/').any(|p| p.starts_with('.')))
+            .then(|| B64.decode(f["data"].as_str().unwrap_or_default()).ok())
+            .flatten()
+            .and_then(|data| {
+                let target = tmp.join(rel);
+                let parent = target.parent()?;
+                fs::create_dir_all(parent).ok()?;
+                // Follows links and junctions, so a folder that leads out is caught before the open.
+                parent.canonicalize().ok().filter(|p| p.starts_with(&tmp))?;
+                fs::OpenOptions::new().write(true).create_new(true).open(&target).and_then(|mut f| f.write_all(&data)).ok()
+            });
+        if written.is_none() {
+            skipped.push(rel.to_owned());
+        }
+    }
+    if !tmp.join(page).is_file() {
+        let _ = fs::remove_dir_all(&tmp);
+        return Err("the page itself was not sent".into());
+    }
+    fs::write(tmp.join(".nonce"), &nonce).map_err(e)?;
+    let folder = base.join(hash(host_path));
+    let old = base.join(format!(".old-{nonce}"));
+    let _ = fs::rename(&folder, &old); // Windows renames no folder over another
+    fs::rename(&tmp, &folder).map_err(e)?;
+    let _ = fs::remove_dir_all(&old);
+    prune(&base);
+    Ok(Stored { page: folder.join(page), skipped, nonce })
+}
+
+/// Keeps the host's newest `KEEP` copies, and drops what an interrupted `store` left behind.
+fn prune(base: &Path) {
+    let mut dirs: Vec<_> = fs::read_dir(base).into_iter().flatten().flatten()
+        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path(), e.file_name().to_string_lossy().starts_with('.'))))
+        .collect();
+    dirs.sort();
+    let kept = dirs.iter().filter(|d| !d.2).count();
+    let mut drop = kept.saturating_sub(KEEP);
+    for (time, path, dot) in &dirs {
+        let stale = *dot && time.elapsed().is_ok_and(|a| a.as_secs() > 600);
+        if stale || (!dot && drop > 0) {
+            drop -= usize::from(!dot);
+            let _ = fs::remove_dir_all(path);
+        }
+    }
+}
+
+/// The OSC 7501 line that tells the local daemon to open the copy, fitting its 4 KiB limit.
+pub fn osc(stored: &Stored) -> String {
+    let mut skipped = vec![];
+    let mut room = 2000usize;
+    for s in &stored.skipped {
+        let s: String = s.chars().take(120).collect();
+        if s.len() + 4 > room {
+            break;
+        }
+        room -= s.len() + 4;
+        skipped.push(s);
+    }
+    let body = json!({"path":stored.page.to_string_lossy(),"nonce":stored.nonce,"skipped":skipped});
+    format!("\x1b]7501;preview;{body}\x1b\\")
+}
+
+/// The event for a pane's `preview;` line: only in a remote tab (`host` from its session), only
+/// for a copy in that host's cache whose nonce matches, and only once.
+pub fn opened(cache: &Path, host: Option<&str>, path: &str, nonce: &str, skipped: Vec<String>) -> Option<TerminalEvent> {
+    let host = host.filter(|h| safe_part(h))?;
+    let base = cache.join(host).canonicalize().ok()?;
+    let page = Path::new(path).canonicalize().ok()?;
+    let mut parts = page.strip_prefix(&base).ok()?.components();
+    let folder = base.join(parts.next()?);
+    parts.next()?;
+    let file = folder.join(".nonce");
+    let want = fs::read_to_string(&file).ok()?;
+    if nonce.len() != 32 || want != nonce {
+        return None;
+    }
+    fs::remove_file(&file).ok()?;
+    // Windows' canonical form starts with \\?\, which the app's file handling does not expect.
+    let path = page.to_string_lossy();
+    let path = path.strip_prefix(r"\\?\").filter(|p| p.as_bytes().get(1) == Some(&b':')).unwrap_or(&path).into();
+    Some(TerminalEvent::PreviewRequested { path, host: Some(host.into()), skipped })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -196,6 +326,7 @@ mod tests {
         for good in ["a.png", "img/b.svg", "COM0", "console.js", "mermaid.min.js", "con-x.txt"] {
             assert!(safe_name(good), "{good:?}");
         }
+        assert_eq!(hash("/Users/a/x.html").len(), 12);
     }
 
     #[test]
@@ -261,5 +392,81 @@ mod tests {
         recent.remember("t1", p.to_str().unwrap());
         assert!(bundle(&recent, "t1", p.to_str().unwrap()).unwrap_err().contains("200"));
         fs::remove_dir_all(&d).unwrap();
+    }
+
+    fn reply(files: &[&str]) -> Value {
+        json!({"type":"preview.bundle","page":"p.html","skipped":["far.bin"],
+            "files":files.iter().map(|f| json!({"path":f,"data":B64.encode(f)})).collect::<Vec<_>>()})
+    }
+
+    #[test]
+    fn stores_safe_names_only_and_opens_once_with_the_nonce() {
+        let cache = dir("cache");
+        let bad = ["..\\x", "a/../../x", "C:x", "x:stream", "CON", "con.txt", "a.", "a ", ".nonce"];
+        let mut all = vec!["p.html", "img/a.png"];
+        all.extend(bad);
+        let s = store(&cache, "mac", "/Users/a/p.html", &reply(&all)).unwrap();
+        let folder = cache.join("mac").join(hash("/Users/a/p.html"));
+        assert_eq!(s.page, folder.join("p.html"));
+        assert_eq!(fs::read_to_string(folder.join("img/a.png")).unwrap(), "img/a.png");
+        let mut want = vec!["far.bin"];
+        want.extend(bad);
+        assert_eq!(s.skipped, want);
+        let mut tree = vec![];
+        let mut walk = vec![cache.clone()];
+        while let Some(d) = walk.pop() {
+            for e in fs::read_dir(d).unwrap().flatten() {
+                tree.push(e.path().strip_prefix(&cache).unwrap().to_string_lossy().into_owned());
+                if e.path().is_dir() {
+                    walk.push(e.path());
+                }
+            }
+        }
+        tree.sort();
+        let h = hash("/Users/a/p.html");
+        assert_eq!(tree, ["mac".into(), format!("mac/{h}"), format!("mac/{h}/.nonce"), format!("mac/{h}/img"), format!("mac/{h}/img/a.png"), format!("mac/{h}/p.html")]);
+        let page = s.page.to_str().unwrap();
+        let open = |host: Option<&str>, path: &str, nonce: &str| opened(&cache, host, path, nonce, vec![]);
+        assert!(open(None, page, &s.nonce).is_none(), "not a remote tab");
+        assert!(open(Some("other"), page, &s.nonce).is_none(), "another host's tab");
+        assert!(open(Some("mac"), page, &"0".repeat(32)).is_none(), "wrong nonce");
+        assert!(open(Some("mac"), "/etc/hosts", &s.nonce).is_none(), "outside the cache");
+        assert!(matches!(open(Some("mac"), page, &s.nonce), Some(TerminalEvent::PreviewRequested { host: Some(h), .. }) if h == "mac"));
+        assert!(open(Some("mac"), page, &s.nonce).is_none(), "a nonce works once");
+        // A second fetch replaces the copy.
+        let again = store(&cache, "mac", "/Users/a/p.html", &reply(&["p.html"])).unwrap();
+        assert!(!folder.join("img").exists() && again.nonce != s.nonce);
+        assert!(store(&cache, "..", "/x", &reply(&["p.html"])).is_err());
+        assert!(store(&cache, "mac", "/x", &reply(&["other.html"])).is_err(), "no page");
+        fs::remove_dir_all(&cache).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_inside_the_cache_that_leads_out_is_refused() {
+        let cache = dir("cache-link");
+        let outside = dir("cache-out");
+        std::os::unix::fs::symlink(&outside, cache.join("mac")).unwrap();
+        assert!(store(&cache, "mac", "/p.html", &reply(&["p.html"])).is_err());
+        assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
+        fs::remove_dir_all(&cache).unwrap();
+        fs::remove_dir_all(&outside).unwrap();
+    }
+
+    #[test]
+    fn keeps_twenty_copies_per_host() {
+        let cache = dir("keep");
+        for i in 0..23 {
+            store(&cache, "mac", &format!("/p{i}.html"), &reply(&["p.html"])).unwrap();
+        }
+        assert_eq!(fs::read_dir(cache.join("mac")).unwrap().count(), KEEP);
+        fs::remove_dir_all(&cache).unwrap();
+    }
+
+    #[test]
+    fn the_line_fits_the_filter() {
+        let s = Stored { page: "/c/p.html".into(), skipped: vec!["x".repeat(500); 100], nonce: "n".into() };
+        let line = osc(&s);
+        assert!(line.len() < 4096 && line.starts_with("\x1b]7501;preview;{"));
     }
 }

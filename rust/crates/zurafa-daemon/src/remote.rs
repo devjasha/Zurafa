@@ -556,6 +556,21 @@ fn report_foreground(out: &mut impl Write, process: &Value) {
     let _ = write!(out, "\x1b]7501;fg;{body}\x1b\\").and_then(|_| out.flush());
 }
 
+/// Stores the host's `preview.bundle` reply for `path` in the cache, then tells the local daemon to
+/// open that copy, as `report_foreground` does for the program. A host too old to bundle gets one notice.
+fn preview_reply(reply: &Value, cache: Option<PathBuf>, host: &str, path: &str, out: &mut impl Write, too_old: &mut bool) {
+    if reply["type"] == "error" {
+        if reply["message"].as_str().is_some_and(|m| m.contains("unknown variant")) && !std::mem::replace(too_old, true) {
+            notice("This host's Zurafa is too old to send previews; update it to see them here.");
+        }
+        return;
+    }
+    let stored = cache.ok_or("no cache folder".to_owned()).and_then(|c| crate::preview::store(&c, host, path, reply));
+    if let Ok(s) = stored {
+        let _ = out.write_all(crate::preview::osc(&s).as_bytes()).and_then(|_| out.flush());
+    }
+}
+
 /// The OSC 7501 reports that carry an attached pane's statuses into the tab: the host's daemon
 /// strips them from a normal pane's output, so they come from its events. Without them the tab
 /// has no blocked record, so no Approve/Deny. `sent` holds the ids the tab has from the bridge.
@@ -719,6 +734,7 @@ pub fn run(dest: Vec<String>) -> ! {
     let mut end = 0u64;
     let mut first = true;
     let mut sent = BTreeSet::new();
+    let (mut asked, mut too_old) = (std::collections::VecDeque::<String>::new(), false);
     loop {
         // Set up: start (or re-find) the remote terminal, catching up on what we missed.
         let (cols, rows) = window_size();
@@ -728,6 +744,7 @@ pub fn run(dest: Vec<String>) -> ! {
             Some(t) => json!({"id":2,"type":"attach","terminal":t,"since":end}),
         });
         let mut stash = Vec::new();
+        asked.clear(); // a lost connection took their answers with it
         let ready = loop {
             match read_frame(&mut from) {
                 Ok(v) if v["id"] == 2 => break Some(v),
@@ -765,7 +782,7 @@ pub fn run(dest: Vec<String>) -> ! {
         };
         if !id.is_empty() {
             *terminal.lock().unwrap() = Some(id.clone());
-            let mut types = vec!["terminal.child_exited", "terminal.process_changed"];
+            let mut types = vec!["terminal.child_exited", "terminal.process_changed", "terminal.preview_requested"];
             // A pane the bridge spawned passes its own OSC 7501 through; only an attached one needs its statuses.
             let attached = ATTACHED.load(Ordering::Relaxed);
             if attached {
@@ -794,6 +811,15 @@ pub fn run(dest: Vec<String>) -> ! {
                     continue;
                 }
                 match v["type"].as_str() {
+                    _ if v["id"] == 5 => {
+                        let path = asked.pop_front().unwrap_or_default();
+                        preview_reply(&v, crate::preview::cache_root(), host, &path, &mut out, &mut too_old);
+                    }
+                    Some("events.event") if v["event"]["name"] == "preview_requested" => {
+                        let path = v["event"]["payload"]["path"].as_str().unwrap_or_default().to_owned();
+                        writer.send(json!({"id":5,"type":"preview.bundle","session":v["event"]["session_id"],"block":id,"path":path}));
+                        asked.push_back(path);
+                    }
                     Some("output") if v["terminal"] == id.as_str() => {
                         let chunk_end = v["end"].as_u64().unwrap_or(0);
                         if chunk_end > end {
@@ -961,6 +987,42 @@ mod tests {
             }
         });
         addr
+    }
+
+    #[test]
+    fn a_hosts_preview_lands_in_the_cache_then_opens_once() {
+        let dir = |n: &str| {
+            let d = env::temp_dir().join(format!("zurafa-bridge-{n}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&d);
+            std::fs::create_dir_all(&d).unwrap();
+            d.canonicalize().unwrap()
+        };
+        let (host_dir, cache) = (dir("host"), dir("cache"));
+        let page = host_dir.join("p.html");
+        std::fs::write(&page, r#"<img src="a.png">"#).unwrap();
+        std::fs::write(host_dir.join("a.png"), "png").unwrap();
+        let page = page.to_str().unwrap();
+        // The host daemon's side: the pane previewed the page, and the bridge asks for it.
+        let recent = crate::preview::Recent::default();
+        recent.remember("t5", page);
+        let reply = crate::preview::bundle(&recent, "t5", page).unwrap();
+        let mut out = Vec::new();
+        preview_reply(&reply, Some(cache.clone()), "mac", page, &mut out, &mut false);
+        let folder = cache.join("mac").join(crate::preview::hash(page));
+        assert_eq!(std::fs::read_to_string(folder.join("a.png")).unwrap(), "png", "written before the line");
+        // The local daemon's side: the line is filtered out of the pane and checked.
+        let (shown, actions) = crate::osc7501::Filter::default().feed(&out);
+        assert!(shown.is_empty());
+        let [crate::osc7501::Action::Preview { path, nonce, skipped }] = &actions[..] else { panic!("{actions:?}") };
+        let open = || crate::preview::opened(&cache, Some("mac"), path, nonce, skipped.clone());
+        assert!(open().is_some());
+        assert!(open().is_none(), "the same line again");
+        // A host without `preview.bundle` writes nothing.
+        let (mut out, mut too_old) = (Vec::new(), false);
+        preview_reply(&json!({"id":5,"type":"error","message":"unknown variant `preview.bundle`"}), Some(cache.clone()), "mac", page, &mut out, &mut too_old);
+        assert!(out.is_empty() && too_old);
+        std::fs::remove_dir_all(&host_dir).unwrap();
+        std::fs::remove_dir_all(&cache).unwrap();
     }
 
     #[test]
