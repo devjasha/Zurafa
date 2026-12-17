@@ -36,6 +36,8 @@ struct Replay {
     buf: VecDeque<u8>,
     /// Total bytes ever output; `buf` holds the last `buf.len()` of them.
     end: u64,
+    /// `end` when input last went to the pane: keys typed but not yet read leave no output.
+    typed: Option<u64>,
 }
 
 /// Read the foreground process from the PTY's process group. This comes from
@@ -669,14 +671,13 @@ impl Terminals {
         if self.dispatcher.shown_status(id).is_some_and(|(_, remote)| remote) {
             return Ok(self.forward_answer(id, prompt, hash, key));
         }
-        let replay = t.replay.lock().unwrap();
+        let mut replay = t.replay.lock().unwrap();
         let record = self.dispatcher.shown_status(id).and_then(|(r, _)| r);
-        let Some(keys) = record.and_then(|r| zurafa_events::status::answer_keys(&r, prompt, hash, key, replay.end)) else {
+        let Some(keys) = record.and_then(|r| zurafa_events::status::answer_keys(&r, prompt, hash, key, replay.end, replay.typed)) else {
             return Ok(false);
         };
-        let typed = t.input.try_send(keys).is_ok();
-        drop(replay);
-        Ok(typed)
+        replay.typed = Some(replay.end);
+        Ok(t.input.try_send(keys).is_ok())
     }
 
     /// Hands the answer to the remote tab's bridge, which asks the host's daemon and sends back its
@@ -713,6 +714,9 @@ impl Terminals {
     pub fn input(&self, id: &str, data: &[u8]) {
         if let Some(t) = self.get(id) {
             if data.len() <= 1024 * 1024 {
+                // Noted under the output lock, so a permission answer sees every key sent before it.
+                let mut replay = t.replay.lock().unwrap();
+                replay.typed = Some(replay.end);
                 let _ = t.input.try_send(data.to_vec());
             }
         }

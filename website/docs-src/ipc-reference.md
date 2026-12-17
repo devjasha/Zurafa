@@ -213,7 +213,7 @@ Answer a pane's permission prompt with `permission.answer`. `prompt` is the
 record's prompt id, `options_hash` the hash of the menu the app showed, and `key` a
 digit (an option's number), `"yes"` (Enter) or `"no"` (Esc). The daemon types only
 while the pane's shown record is that prompt, with that menu, confirmed with nothing
-printed since (`seen` equals the pane's output end), and for `"yes"` with the
+printed since (`seen` equals the pane's output end) and no input sent to the pane since, and for `"yes"` with the
 marker on option 1. The check and the typing hold the pane's output, so nothing
 can be printed in between. The reply is `ok` when it typed and `stale` when it
 didn't: open the pane instead. For a tab on another machine, the daemon hands the

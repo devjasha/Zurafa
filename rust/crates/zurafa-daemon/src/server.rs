@@ -1199,7 +1199,7 @@ mod tests {
         let mut c = Conn::new(&terms);
         // Prints its menu, then holds still with the terminal's echo off, as an agent's prompt does.
         let tab = c.send(json!({"id":1,"type":"layout.tab","session":"default","cols":80,"rows":24,
-            "command":["/bin/sh","-c","stty -echo; printf 'menu'; exec cat >/dev/null"]})).await.unwrap();
+            "command":["/bin/sh","-c","stty -echo; printf 'menu'; read x; printf 'menu again'; exec cat >/dev/null"]})).await.unwrap();
         let pane = tab["terminal"].as_str().unwrap().to_string();
         let mut end = 0;
         for _ in 0..100 {
@@ -1221,7 +1221,22 @@ mod tests {
         c.send(report(end)).await;
         assert_eq!(c.send(answer("bbb", "2")).await.unwrap()["type"], "stale", "another prompt's card");
         assert_eq!(c.send(answer("aaa", "7")).await.unwrap()["type"], "stale", "no such option");
+        // A key typed in the terminal after the menu was confirmed, not read yet: it may answer first.
+        let input = |text: &str| json!({"type":"input","terminal":pane,"data":base64::engine::general_purpose::STANDARD.encode(text)});
+        c.send(input("x")).await;
+        assert_eq!(c.send(answer("aaa", "2")).await.unwrap()["type"], "stale", "typed since the menu was confirmed");
+        // The program reads it and draws again; the watcher confirms the menu anew.
+        c.send(input("\n")).await;
+        let before = end;
+        for _ in 0..100 {
+            end = terms.attach(&pane, 0).unwrap().0;
+            if end > before { break }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        c.send(report(end)).await;
         assert_eq!(c.send(answer("aaa", "2")).await.unwrap()["type"], "ok");
+        assert_eq!(c.send(answer("aaa", "2")).await.unwrap()["type"], "stale", "an answer is typed once");
         // The watcher's guarded report for a prompt the pane moved on from is dropped.
         let guarded = json!({"id":4,"type":"status.report","block":pane,"body":"state=blocked:kind=permission:prompt=bbb:ifprompt=bbb"});
         assert_eq!(c.send(guarded).await.unwrap()["type"], "stale");

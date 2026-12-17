@@ -69,15 +69,18 @@ pub fn options_hash(labels: &[String]) -> String {
 /// The keys that answer `record`'s prompt with `key` (a digit, "yes" or "no"), or None when the
 /// answer may be meant for another prompt: the record must be that prompt's, with the menu the
 /// card showed (by hash), confirmed on screen up to `end`, the pane's output end now; so a menu
-/// drawn since, even one with the same labels, makes it stale. Enter picks whatever the marker is
-/// on, so "yes" types it only while that is option 1.
-pub fn answer_keys(record: &Record, prompt: &str, hash: &str, key: &str, end: u64) -> Option<Vec<u8>> {
+/// drawn since, even one with the same labels, makes it stale. `typed` is the output end when
+/// input last went to the pane: a key typed in the terminal since the menu was confirmed, maybe
+/// not read yet, may answer it first, and this answer would then land on the next prompt. Enter
+/// picks whatever the marker is on, so "yes" types it only while that is option 1.
+pub fn answer_keys(record: &Record, prompt: &str, hash: &str, key: &str, end: u64, typed: Option<u64>) -> Option<Vec<u8>> {
     let options = record.options.as_ref()?;
     let ready = record.state == State::Blocked
         && record.kind == Some(Kind::Permission)
         && record.prompt.as_deref() == Some(prompt)
         && options_hash(options) == hash
-        && record.seen == Some(end);
+        && record.seen == Some(end)
+        && typed.is_none_or(|t| t < end);
     match key {
         _ if !ready => None,
         "yes" if record.cursor == Some(1) => Some(b"\r".to_vec()),
@@ -551,23 +554,25 @@ mod tests {
         let Some(Report::Set(_, mut a)) = parse(&prompt_body("")) else { panic!() };
         a.cursor = Some(1);
         let hash = options_hash(a.options.as_ref().unwrap());
-        assert_eq!(answer_keys(&a, "0a1b2c3d4e5f", &hash, "2", 1234).as_deref(), Some(&b"2"[..]));
-        assert_eq!(answer_keys(&a, "0a1b2c3d4e5f", &hash, "yes", 1234).as_deref(), Some(&b"\r"[..]));
-        assert_eq!(answer_keys(&a, "0a1b2c3d4e5f", &hash, "no", 1234).as_deref(), Some(&b"\x1b"[..]));
+        assert_eq!(answer_keys(&a, "0a1b2c3d4e5f", &hash, "2", 1234, Some(1000)).as_deref(), Some(&b"2"[..]));
+        assert_eq!(answer_keys(&a, "0a1b2c3d4e5f", &hash, "yes", 1234, None).as_deref(), Some(&b"\r"[..]));
+        assert_eq!(answer_keys(&a, "0a1b2c3d4e5f", &hash, "no", 1234, None).as_deref(), Some(&b"\x1b"[..]));
         // Two prompts with the same record and turn: the card for A meets B's id.
-        assert_eq!(answer_keys(&a, "ffff", &hash, "1", 1234), None);
+        assert_eq!(answer_keys(&a, "ffff", &hash, "1", 1234, None), None);
         // The options changed, or were never seen.
-        assert_eq!(answer_keys(&a, "0a1b2c3d4e5f", &options_hash(&["Yes".into(), "No".into()]), "1", 1234), None);
-        assert_eq!(answer_keys(&Record { options: None, ..a.clone() }, "0a1b2c3d4e5f", &hash, "no", 1234), None);
+        assert_eq!(answer_keys(&a, "0a1b2c3d4e5f", &options_hash(&["Yes".into(), "No".into()]), "1", 1234, None), None);
+        assert_eq!(answer_keys(&Record { options: None, ..a.clone() }, "0a1b2c3d4e5f", &hash, "no", 1234, None), None);
         // Output since the watcher confirmed the menu: B's dialog may be on screen under A's record.
-        assert_eq!(answer_keys(&a, "0a1b2c3d4e5f", &hash, "1", 1300), None);
+        assert_eq!(answer_keys(&a, "0a1b2c3d4e5f", &hash, "1", 1300, None), None);
         // Enter with the marker moved to "always allow" in the terminal.
-        assert_eq!(answer_keys(&Record { cursor: Some(2), ..a.clone() }, "0a1b2c3d4e5f", &hash, "yes", 1234), None);
+        assert_eq!(answer_keys(&Record { cursor: Some(2), ..a.clone() }, "0a1b2c3d4e5f", &hash, "yes", 1234, None), None);
+        // A key typed in the terminal after the menu was confirmed, maybe not read yet.
+        assert_eq!(answer_keys(&a, "0a1b2c3d4e5f", &hash, "1", 1234, Some(1234)), None);
         // Digits past the menu, other keys, or a record that is no longer a permission prompt.
         for key in ["4", "0", "12", "y", "\r"] {
-            assert_eq!(answer_keys(&a, "0a1b2c3d4e5f", &hash, key, 1234), None, "{key:?}");
+            assert_eq!(answer_keys(&a, "0a1b2c3d4e5f", &hash, key, 1234, None), None, "{key:?}");
         }
-        assert_eq!(answer_keys(&Record { state: State::Working, ..a }, "0a1b2c3d4e5f", &hash, "1", 1234), None);
+        assert_eq!(answer_keys(&Record { state: State::Working, ..a }, "0a1b2c3d4e5f", &hash, "1", 1234, None), None);
     }
     #[test]
     fn replacement_hierarchy_and_lifetime() {
