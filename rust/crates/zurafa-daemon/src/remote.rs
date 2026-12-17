@@ -556,6 +556,25 @@ fn report_foreground(out: &mut impl Write, process: &Value) {
     let _ = write!(out, "\x1b]7501;fg;{body}\x1b\\").and_then(|_| out.flush());
 }
 
+/// The `preview.bundle` requests waiting for their answer, by id: the host answers them from a
+/// thread pool, so two close together can come back in either order.
+#[derive(Default)]
+struct Asked(u64, BTreeMap<u64, String>);
+
+impl Asked {
+    /// Ids from 1000 up, clear of the bridge's fixed 1-4 and of answer ids at 2^32 and above.
+    fn ask(&mut self, path: String) -> u64 {
+        self.0 += 1;
+        let id = 1000 + self.0 % (1 << 31);
+        self.1.insert(id, path);
+        id
+    }
+
+    fn answer(&mut self, reply: &Value) -> Option<String> {
+        self.1.remove(&reply["id"].as_u64()?)
+    }
+}
+
 /// Stores the host's `preview.bundle` reply for `path` in the cache, then tells the local daemon to
 /// open that copy, as `report_foreground` does for the program. A host too old to bundle gets one notice.
 fn preview_reply(reply: &Value, cache: Option<PathBuf>, host: &str, path: &str, out: &mut impl Write, too_old: &mut bool) {
@@ -734,7 +753,7 @@ pub fn run(dest: Vec<String>) -> ! {
     let mut end = 0u64;
     let mut first = true;
     let mut sent = BTreeSet::new();
-    let (mut asked, mut too_old) = (std::collections::VecDeque::<String>::new(), false);
+    let (mut asked, mut too_old) = (Asked::default(), false);
     loop {
         // Set up: start (or re-find) the remote terminal, catching up on what we missed.
         let (cols, rows) = window_size();
@@ -744,7 +763,7 @@ pub fn run(dest: Vec<String>) -> ! {
             Some(t) => json!({"id":2,"type":"attach","terminal":t,"since":end}),
         });
         let mut stash = Vec::new();
-        asked.clear(); // a lost connection took their answers with it
+        asked.1.clear(); // a lost connection took their answers with it
         let ready = loop {
             match read_frame(&mut from) {
                 Ok(v) if v["id"] == 2 => break Some(v),
@@ -811,14 +830,14 @@ pub fn run(dest: Vec<String>) -> ! {
                     continue;
                 }
                 match v["type"].as_str() {
-                    _ if v["id"] == 5 => {
-                        let path = asked.pop_front().unwrap_or_default();
+                    _ if asked.1.contains_key(&v["id"].as_u64().unwrap_or_default()) => {
+                        let path = asked.answer(&v).unwrap_or_default();
                         preview_reply(&v, crate::preview::cache_root(), host, &path, &mut out, &mut too_old);
                     }
                     Some("events.event") if v["event"]["name"] == "preview_requested" => {
                         let path = v["event"]["payload"]["path"].as_str().unwrap_or_default().to_owned();
-                        writer.send(json!({"id":5,"type":"preview.bundle","session":v["event"]["session_id"],"block":id,"path":path}));
-                        asked.push_back(path);
+                        let ask = asked.ask(path.clone());
+                        writer.send(json!({"id":ask,"type":"preview.bundle","session":v["event"]["session_id"],"block":id,"path":path}));
                     }
                     Some("output") if v["terminal"] == id.as_str() => {
                         let chunk_end = v["end"].as_u64().unwrap_or(0);
@@ -1023,6 +1042,17 @@ mod tests {
         assert!(out.is_empty() && too_old);
         std::fs::remove_dir_all(&host_dir).unwrap();
         std::fs::remove_dir_all(&cache).unwrap();
+    }
+
+    #[test]
+    fn preview_answers_find_their_page_in_any_order() {
+        let mut asked = Asked::default();
+        let (a, b) = (asked.ask("/a.html".into()), asked.ask("/b.html".into()));
+        assert!(a > 4 && a != b && b < 1 << 32);
+        assert_eq!(asked.answer(&json!({"id":b})).as_deref(), Some("/b.html"));
+        assert_eq!(asked.answer(&json!({"id":a})).as_deref(), Some("/a.html"));
+        assert_eq!(asked.answer(&json!({"id":a})), None, "answered once");
+        assert_eq!(asked.answer(&json!({"id":2})), None);
     }
 
     #[test]
