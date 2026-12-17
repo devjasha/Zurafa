@@ -119,6 +119,24 @@
 <p>Only a running Claude Code takes model, effort and access changes, and it keeps a change as your default for new sessions. Codex and Pi take them only when they start, so their chips show what they started with: pick them in a new chat instead.</p>
 <h2 id="new-chat">New Chat</h2>
 <p><code>⇧⌘O</code> opens <strong>What should we work on?</strong> Pick the agent from the model panel&#x27;s rail, its model, effort and access, and the folder, and choose the Zurafa session to work in. Type what to do and send: the agent starts in a new tab of that session and the pane shows it as a chat.</p>
+<h2 id="open-a-zur-s-chat-as-a-pane">Open a Zur&#x27;s chat as a pane</h2>
+<p>The Zurs panel (<code>⇧⌘U</code>) shows a Zur&#x27;s chat in a narrow column. To give it the whole window, press <strong>⤢</strong> in the panel or <code>⇧⌘I</code> (<code>Ctrl+Shift+I</code> on Windows and Linux): the Zur&#x27;s own pane moves into the workspace you&#x27;re in, as a split right of the focused pane. Its <strong>⋯</strong> menu also offers <strong>Open Split Down</strong> and <strong>Open in New Tab</strong>, and the Team Dashboard&#x27;s row menu has the same (a double-click on a Zur&#x27;s row opens it split right). This works for every Zur, the lead included.</p>
+<p>It is a normal pane: zoom, float, hide and swap it like any other. The <strong>Zur bar</strong> on top shows the Zur&#x27;s status and lead, the requests waiting on you (click <strong>N waiting on you</strong> to fold them) and its crew.</p>
+<ul>
+<li><strong>Send Back</strong> (⤺ in the pane&#x27;s header, or <code>⌘W</code>) returns the Zur to its own workspace. <strong>⤡ Back to Panel</strong> in the Zur bar, or <code>⇧⌘I</code> again, also shows its chat in the panel. Closing the tab, or deleting the workspace it&#x27;s in, sends it back too, so the Zur keeps running.</li>
+<li>To end a Zur, choose <strong>Stop NAME…</strong> in its <strong>⋯</strong> menu. Closing a Zur&#x27;s pane in its own workspace asks first, too.</li>
+<li>A Zur on another machine, or one you open while you&#x27;re in another Zur&#x27;s workspace, is shown in its own workspace instead.</li>
+</ul>
+<h2 id="zur-workspaces">Zur workspaces</h2>
+<p>Each Zur&#x27;s own workspace (<code>zur: NAME</code>) folds into the Zur&#x27;s row in the sidebar&#x27;s Zurs list, so the workspace list keeps only yours.</p>
+<ul>
+<li><strong>▸</strong> on a row opens a line for each pane in that workspace besides the Zur&#x27;s own; click one to go to it. A spinner on the row means one of them is working, and a pink dot that one needs you or failed.</li>
+<li>While you&#x27;re in a Zur&#x27;s workspace, its row is selected and open, with the pane you&#x27;re in marked.</li>
+<li>Right-click a row for <strong>Go to Its Workspace</strong>, or <strong>Show Its Pane</strong> when its pane is in one of your workspaces and it has no workspace of its own. Right-click the <strong>Zurs</strong> heading for <strong>Open All</strong>, <strong>Close All</strong> and <strong>New Zur…</strong>.</li>
+<li>The workspace picker (<code>⌘K</code>, <code>Ctrl+Shift+K</code> on Windows and Linux) lists the Zur workspaces last, under <strong>Zur workspaces</strong>, so <code>⌘1</code>–<code>⌘9</code> reach yours first.</li>
+<li>A <code>zur-</code> workspace left by an archived Zur stays in the list.</li>
+</ul>
+<p>To list them as workspaces again, turn on <strong>Show Zur Workspaces</strong>: in Settings → Interface → Tabs, the <code>⇧⌘P</code> palette (<code>Ctrl+Shift+P</code> on Windows and Linux), or the Zurs heading&#x27;s menu. On the iPhone the switch is in Settings → Mac and only changes the phone.</p>
 <h2 id="remote-panes">Remote panes</h2>
 <p>A chat works in a pane on an <a href="/docs/ssh/">SSH</a> or <a href="/docs/remote-access/">direct</a> host too. The agent writes its transcript on that host; the daemon follows it there and the chat reads its lines, so you see the whole chat, not just the answers.</p>
 <h2 id="on-the-iphone">On the iPhone</h2>
@@ -129,7 +147,7 @@
 <li>Unsent drafts are kept per pane, through leaving the pane, flipping to the terminal and relaunching the app.</li>
 </ul>
 <p>To open agents as their terminal instead, turn off <strong>Open Agents as Chat</strong> in the app&#x27;s Settings. <strong>•••</strong> → <strong>Show Terminal</strong> or <strong>Show Chat</strong> flips one pane, and <strong>New Chat</strong> in the same menu starts an agent on the Mac.</p></div><nav class="page-adjacent" aria-label="More documentation"><a href="/docs/sessions/"><small>← Previous</small><strong>Sessions, tabs &amp; panes</strong></a><a href="/docs/iphone/"><small>Next →</small><strong>iPhone app</strong></a></nav></main>
-    <aside class="docs-toc" aria-label="On this page"><p>On this page</p><a href="#open-a-chat">Open a chat</a><a href="#what-a-chat-shows">What a chat shows</a><a href="#when-the-agent-needs-you">When the agent needs you</a><a href="#the-composer">The composer</a><a href="#new-chat">New Chat</a><a href="#remote-panes">Remote panes</a><a href="#on-the-iphone">On the iPhone</a><a class="edit-link" href="https://github.com/devjasha/Zurafa/issues/new">Suggest an improvement</a></aside>
+    <aside class="docs-toc" aria-label="On this page"><p>On this page</p><a href="#open-a-chat">Open a chat</a><a href="#what-a-chat-shows">What a chat shows</a><a href="#when-the-agent-needs-you">When the agent needs you</a><a href="#the-composer">The composer</a><a href="#new-chat">New Chat</a><a href="#open-a-zur-s-chat-as-a-pane">Open a Zur&#x27;s chat as a pane</a><a href="#zur-workspaces">Zur workspaces</a><a href="#remote-panes">Remote panes</a><a href="#on-the-iphone">On the iPhone</a><a class="edit-link" href="https://github.com/devjasha/Zurafa/issues/new">Suggest an improvement</a></aside>
   </div>
   <footer class="site-footer"><div class="shell footer-inner"><div><a class="brand" href="/"><img src="/assets/zurafa-icon.png" alt=""><span>zurafa</span></a><p>A calm terminal workspace for coding agents.</p></div><div class="footer-links"><a href="/docs/">Documentation</a><a href="/docs/changelog/">Changelog</a><a href="https://github.com/devjasha/Zurafa">GitHub</a></div></div></footer>
   <script src="/assets/site.js" defer></script>

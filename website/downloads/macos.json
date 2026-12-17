@@ -1,23 +1,23 @@
 {
- "version": "0.1.63",
+ "version": "0.1.64",
  "channel": "stable",
- "released": "2026-12-14",
- "notes": "/docs/changelog/#0-1-63",
+ "released": "2026-12-17",
+ "notes": "/docs/changelog/#0-1-64",
  "files": [
   {
    "arch": "universal",
    "kind": "dmg",
    "primary": true,
-   "url": "/releases/Zurafa-0.1.63-macos-universal.dmg",
-   "size": 52822421,
-   "sha256": "bf829649a6ab476deae8d80f395bae8586b82f84ecfe67356109935ccea3011c"
+   "url": "/releases/Zurafa-0.1.64-macos-universal.dmg",
+   "size": 53542810,
+   "sha256": "2f1413ee56f67d09adcaa69649ba93465d9b2d080609c83bbbf41c9bf0fd089e"
   },
   {
    "arch": "universal",
    "kind": "zip",
-   "url": "/releases/Zurafa-0.1.63-macos-universal.zip",
-   "size": 46752242,
-   "sha256": "61591da44eee53c5af1ad0101027fa32b5818c17c06da09b382378440b0c6d2e"
+   "url": "/releases/Zurafa-0.1.64-macos-universal.zip",
+   "size": 47094507,
+   "sha256": "1ef8860eaf9d542792ab88297104fc24d30742e778c680a739865fa5e7f7fbf5"
   }
  ]
 }
