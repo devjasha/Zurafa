@@ -211,6 +211,10 @@ pub fn store(cache: &Path, host: &str, host_path: &str, reply: &Value) -> Result
         return Err("unsafe host name".into());
     }
     let page = reply["page"].as_str().filter(|p| safe_name(p)).ok_or("unsafe page name")?;
+    fs::create_dir_all(cache).map_err(e)?;
+    // Copies of another machine's pages are this user's alone; ~/.cache is often readable by all.
+    #[cfg(unix)]
+    fs::set_permissions(cache, std::os::unix::fs::PermissionsExt::from_mode(0o700)).map_err(e)?;
     fs::create_dir_all(cache.join(host)).map_err(e)?;
     let base = cache.join(host).canonicalize().map_err(e)?;
     if !base.starts_with(cache.canonicalize().map_err(e)?) {
@@ -442,6 +446,18 @@ mod tests {
         assert!(store(&cache, "..", "/x", &reply(&["p.html"])).is_err());
         assert!(store(&cache, "mac", "/x", &reply(&["other.html"])).is_err(), "no page");
         fs::remove_dir_all(&cache).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_cache_is_readable_by_this_user_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let cache = dir("mode").join("previews");
+        fs::create_dir(&cache).unwrap();
+        fs::set_permissions(&cache, fs::Permissions::from_mode(0o755)).unwrap(); // as a umask of 022 leaves it
+        store(&cache, "mac", "/p.html", &reply(&["p.html"])).unwrap();
+        assert_eq!(fs::metadata(&cache).unwrap().permissions().mode() & 0o777, 0o700);
+        fs::remove_dir_all(cache.parent().unwrap()).unwrap();
     }
 
     #[cfg(unix)]
