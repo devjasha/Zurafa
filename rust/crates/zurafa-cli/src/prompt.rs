@@ -93,8 +93,11 @@ pub fn fields(event: &Value, prompt: &str) -> Vec<String> {
 
 /// Where the hook keeps the last prompt it reported for a pane, so the generic permission
 /// notice that follows ~6 s later can tell it is the same prompt.
+/// It lives beside the daemon's socket, a folder of this user's own: a shared /tmp would let
+/// another user plant a symlink there for the write to follow.
 fn marker(pane: &str) -> std::path::PathBuf {
-    std::env::temp_dir().join(format!("zurafa-prompt-{pane}"))
+    let dir = crate::socket_path(None);
+    dir.parent().unwrap_or(&dir).join(format!("prompt-{pane}"))
 }
 
 pub fn remember(pane: &str, prompt: &str) {
@@ -261,6 +264,10 @@ enum Step {
 impl Seen {
     /// What to report after a burst of output that left `menu` on screen, read up to `end`.
     fn step(&mut self, menu: Option<Menu>, end: u64) -> Step {
+        // Known limit: the same command twice in a row, with the same description, draws two
+        // identical dialogs. Then B's looks like A's redrawn, and a card for A can answer B in the
+        // ~140 ms before B's hook report lands (Claude doesn't wait for the hook, P0). That answer
+        // is the same decision on the same command, so it is accepted.
         let same = matches!((&self.shown, &menu), (Some((was, _)), Some(m)) if was.dialog == m.dialog && was.labels == m.labels);
         match menu {
             Some(menu) if !self.left && (self.shown.is_none() || same) => {
