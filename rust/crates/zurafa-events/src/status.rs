@@ -349,9 +349,16 @@ impl Records {
         self.records.get("").is_some_and(|r| r.state == State::Working)
     }
     fn pick(&self) -> Option<String> {
-        [State::Blocked, State::Error, State::Working, State::Done, State::Idle].iter().find_map(|s| {
-            self.records.iter().find(|(id, r)| r.state == *s && !id.starts_with("agent/")).map(|(id, _)| id.clone())
-        })
+        let first = |states: &[State]| {
+            states.iter().find_map(|s| {
+                self.records.iter().find(|(id, r)| r.state == *s && !id.starts_with("agent/")).map(|(id, _)| id.clone())
+            })
+        };
+        // A part's `working` (Claude Code reports each background shell, Monitor or agent as one)
+        // never outranks the program's own state: only a part that needs you does.
+        first(&[State::Blocked, State::Error])
+            .or_else(|| self.records.contains_key("").then(String::new))
+            .or_else(|| first(&[State::Working, State::Done, State::Idle]))
     }
     /// Counts a turn that just ended, picks the shown record and stamps the events with both.
     fn end_turn(&mut self, was_working: bool, mut events: Vec<TerminalEvent>) -> Vec<TerminalEvent> {
@@ -421,6 +428,18 @@ impl Records {
                 self.remove(ids, "clear")
             }
             Report::Set(id, mut record) => {
+                // After a turn Claude Code reports itself `working` while background work runs
+                // ("1 shell still running"); the agent has finished its turn.
+                if id.is_empty()
+                    && record.state == State::Working
+                    && record.app.as_deref() == Some("claude-code")
+                    && record.msg.as_deref().is_some_and(|m| m.ends_with(" still running") && m.starts_with(|c: char| c.is_ascii_digit()))
+                {
+                    record.state = State::Done;
+                    if self.records.get("").is_some_and(|o| o.state == State::Done) {
+                        record.msg = None;
+                    }
+                }
                 // Claude Code reports done itself right after its Stop hook reported done with the
                 // answer; a report that only repeats the state keeps the message it would wipe.
                 // A new prompt starts without the last one's message.
@@ -607,7 +626,7 @@ mod tests {
         assert_eq!(r.shown, None);
         r.apply(parse("state=done").unwrap());
         r.apply(parse("state=working:id=b").unwrap());
-        assert_eq!(r.shown.as_deref(), Some("b"));
+        assert_eq!(r.shown.as_deref(), Some(""), "a background task never outranks the agent");
         let events = r.apply(parse("state=blocked:id=c:kind=permission").unwrap());
         assert_eq!(r.shown.as_deref(), Some("c"));
         assert!(matches!(&events[..], [TerminalEvent::ProgramStatusChanged { shown: Some(s), .. }] if s == "c"));
@@ -615,6 +634,38 @@ mod tests {
         assert_eq!(r.shown.as_deref(), Some(""));
         r.apply(parse("state=clear").unwrap());
         assert_eq!(r.shown, None);
+    }
+    #[test]
+    fn the_root_outranks_a_working_part() {
+        let mut r = Records::default();
+        r.apply(parse("state=working:id=b").unwrap());
+        assert_eq!(r.shown.as_deref(), Some("b"), "with no root, today's order");
+        r.apply(parse("state=working").unwrap());
+        assert_eq!(r.shown.as_deref(), Some(""));
+        r.apply(parse("state=done").unwrap());
+        assert_eq!(r.shown.as_deref(), Some(""));
+        r.apply(parse("state=clear:id=b").unwrap());
+        assert_eq!(r.shown.as_deref(), Some(""));
+    }
+    #[test]
+    fn claude_still_running_its_background_work_has_finished_its_turn() {
+        let msg = |m: &str| STANDARD.encode(m);
+        // As Claude Code 2.1.351 reports it: Stop hook, then its own report.
+        let mut r = Records::default();
+        r.apply(parse("state=working").unwrap());
+        r.apply(parse("state=working:app=claude-code:id=bt5:title=U2xlZXA").unwrap());
+        r.apply(parse(&format!("state=done:msg={}", msg("started"))).unwrap());
+        r.apply(parse(&format!("state=working:app=claude-code:msg={}", msg("1 shell still running"))).unwrap());
+        assert_eq!((r.records[""].state.clone(), r.records[""].msg.as_deref()), (State::Done, Some("started")));
+        assert_eq!((r.shown.as_deref(), r.turn), (Some(""), 1));
+        // Without the Stop hook, the report itself ends the turn.
+        let mut r = Records::default();
+        r.apply(parse(&format!("state=working:app=claude-code:msg={}", msg("Sleeping"))).unwrap());
+        r.apply(parse(&format!("state=working:app=claude-code:msg={}", msg("2 shells still running"))).unwrap());
+        assert_eq!((r.records[""].state.clone(), r.turn), (State::Done, 1));
+        // Real work that happens to say so is still work.
+        r.apply(parse(&format!("state=working:msg={}", msg("1 shell still running"))).unwrap());
+        assert_eq!(r.records[""].state, State::Working);
     }
     #[test]
     fn repeating_a_state_keeps_its_message() {
