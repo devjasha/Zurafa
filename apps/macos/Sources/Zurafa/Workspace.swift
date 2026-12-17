@@ -473,8 +473,13 @@ enum EditorKind: String, Identifiable {
     /// What the chat of `pane` asks of Zurafa.
     /// `showTerminal`: what Show Terminal does when the chat is not in the pane itself (the Zurs panel).
     func chatHost(_ pane: String, showTerminal: (() -> Void)? = nil) -> ChatHost {
-        ChatHost(send: { self.sendChat(pane, $0) }, press: { self.press(pane, $0) }, answerPermission: { self.answerPermission(pane, key: $0 ? "yes" : "no", prompt: self.meta(pane).record?.prompt) },
-                 showTerminal: showTerminal ?? { self.toggleChat(pane) }, open: { _ = self.openPreview($0, from: pane) }) { s in
+        // A remote workspace's agent reads files on its host: they're copied there.
+        let home = snapshot?.sessions.values.first { $0.blocks[pane] != nil }
+        let upload = home.flatMap { home in home.remote.map { r -> (URL) async throws -> String in
+            { try await Self.upload($0, session: home.sessionID, host: r.label.isEmpty ? r.hostname : r.label) }
+        } }
+        return ChatHost(send: { self.sendChat(pane, $0) }, press: { self.press(pane, $0) }, answerPermission: { self.answerPermission(pane, key: $0 ? "yes" : "no", prompt: self.meta(pane).record?.prompt) },
+                        showTerminal: showTerminal ?? { self.toggleChat(pane) }, open: { _ = self.openPreview($0, from: pane) }, change: { s in
             var args = ["set", pane]
             // The values come from what the agent reported, so only plain words go back as flags.
             for (flag, value) in [("--model", s.model), ("--effort", s.effort), ("--mode", s.mode)] {
@@ -483,13 +488,25 @@ enum EditorKind: String, Identifiable {
                 args += [flag, value]
             }
             return await runOrch(args) != nil
-        } joinZur: { name in
+        }, joinZur: { name in
             let remote = self.snapshot?.sessions.values.first { $0.blocks[pane] != nil }?.remote?.id
             Task { await Captains.shared.adopt(pane: pane, thread: self.meta(pane).thread?.session, host: remote, into: name) }
-        } answerOption: { key, prompt in
+        }, answerOption: { key, prompt in
             // The chat card's own prompt: typed only while the pane still shows its menu (P4).
             self.answerPermission(pane, key: key, prompt: prompt)
-        }
+        }, upload: upload)
+    }
+    /// Copies a file to a remote workspace's host (`ui.paste_image` with its session) and gives the host's path to it.
+    static func upload(_ url: URL, session: String, host: String) async throws -> String {
+        let name = url.lastPathComponent
+        // Checked before reading: base64 of more doesn't fit one daemon message.
+        let file = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+        guard file.isRegularFile == true else { throw DaemonError("\(name) is not a file") }
+        guard (file.fileSize ?? 0) <= 11 << 20 else { throw DaemonError("\(name) is over 11 MB, too large to send to \(host)") }
+        let data = try await Task.detached { try Data(contentsOf: url) }.value
+        let reply = try await DaemonClient.shared.request(["type": .string("ui.paste_image"), "data": .string(data.base64EncodedString()), "name": .string(name), "session": .string(session)])
+        guard let path = reply.path else { throw DaemonError("\(host) saved no copy of \(name)") }
+        return path
     }
     /// Types `text` into the pane's agent the way `zurafa send` does: a paste (bracketed when the
     /// program asks, so a multi-line message arrives whole), then Enter on its own.

@@ -14,6 +14,8 @@ extension Notification.Name {
 final class PhoneTerminal: UIView, UIKeyInput, UIEditMenuInteractionDelegate {
     /// Bytes for the program: typed keys, paste, wheel reports and the engine's replies.
     var onInput: ((Data) -> Void)?
+    /// The Mac pane it shows, for a pasted image's copy (`Upload.save`).
+    var pane: String?
     /// The grid changed size because the view did.
     var onResize: ((Int, Int) -> Void)?
     /// Key bar Control and Option: they apply to the next key typed, then reset.
@@ -472,7 +474,7 @@ final class PhoneTerminal: UIView, UIKeyInput, UIEditMenuInteractionDelegate {
         }
         Task {
             // An older Mac without ui.paste_image: paste whatever text there is.
-            guard let path = try? await Upload.save(data) else {
+            guard let path = try? await Upload.save(data, pane: pane) else {
                 if let text = UIPasteboard.general.string { pasteText(text) }
                 return
             }

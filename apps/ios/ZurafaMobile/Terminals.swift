@@ -54,6 +54,7 @@ import UIKit
         let view = PhoneTerminal(frame: .zero)
         view.font = Self.font
         view.apply(colors: colors)
+        view.pane = id
         view.onInput = { [weak self] data in self?.mac.send(Msg(type: "input", terminal: id, data: data)) }
         // Showing the Mac's grid is not the phone's own size.
         view.onResize = { [weak self] cols, rows in
@@ -164,10 +165,12 @@ import UIKit
         return png.count < 8 << 20 ? png : image.jpegData(compressionQuality: 0.8)
     }
 
-    static func save(_ data: Data, name: String? = nil) async throws -> String {
+    /// `pane`: the pane it is for. In a remote workspace the Mac's daemon copies it on to that workspace's host, where its agent runs.
+    static func save(_ data: Data, name: String? = nil, pane: String? = nil) async throws -> String {
         guard data.count <= limit else { throw Failure("\(name ?? "That file") is over 11 MB, too large to send to the Mac.") }
         var request: [String: JSONValue] = ["type": .string("ui.paste_image"), "data": .string(data.base64EncodedString())]
         if let name { request["name"] = .string(name) }
+        if let pane, let home = MacClient.shared.sessions.first(where: { $0.blocks[pane] != nil }), home.remote != nil { request["session"] = .string(home.sessionID) }
         guard let path = try await MacClient.shared.request(request).path else { throw Failure("The Mac did not save \(name ?? "the image").") }
         return path
     }
@@ -188,6 +191,7 @@ struct Attached: Hashable {
 struct Attachments: ViewModifier {
     @Binding var photos: Bool
     @Binding var files: Bool
+    let pane: String?
     let attach: ([Attached]) -> Void
     @State private var picked: [PhotosPickerItem] = []
     @State private var error: String?
@@ -204,7 +208,7 @@ struct Attachments: ViewModifier {
                         guard let raw = try await item.loadTransferable(type: Data.self), let image = UIImage(data: raw), let data = Upload.data(image) else {
                             throw Upload.Failure("Could not read that photo.")
                         }
-                        return Attached(path: try await Upload.save(data), image: image)
+                        return Attached(path: try await Upload.save(data, pane: pane), image: image)
                     }
                 })
             }
@@ -217,7 +221,7 @@ struct Attachments: ViewModifier {
                             let scoped = url.startAccessingSecurityScopedResource()
                             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                             let data = try Data(contentsOf: url)
-                            return Attached(path: try await Upload.save(data, name: url.lastPathComponent), image: UIImage(data: data))
+                            return Attached(path: try await Upload.save(data, name: url.lastPathComponent, pane: pane), image: UIImage(data: data))
                         }
                     })
                 }
@@ -238,8 +242,8 @@ struct Attachments: ViewModifier {
 }
 
 extension View {
-    func attachments(photos: Binding<Bool>, files: Binding<Bool>, attach: @escaping ([Attached]) -> Void) -> some View {
-        modifier(Attachments(photos: photos, files: files, attach: attach))
+    func attachments(photos: Binding<Bool>, files: Binding<Bool>, pane: String?, attach: @escaping ([Attached]) -> Void) -> some View {
+        modifier(Attachments(photos: photos, files: files, pane: pane, attach: attach))
     }
 }
 

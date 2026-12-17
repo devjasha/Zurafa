@@ -98,7 +98,7 @@ struct TerminalScreen: View {
             .onAppear { view.prose = block?.hasChat == true }
             .onChange(of: id) { view.prose = block?.hasChat == true }
             .onChange(of: block?.hasChat) { _, agent in view.prose = agent == true }
-            .attachments(photos: $photos, files: $files) { view.pasteText($0.map(\.path).joined(separator: " ") + " ") }
+            .attachments(photos: $photos, files: $files, pane: id) { view.pasteText($0.map(\.path).joined(separator: " ") + " ") }
     }
 
     private func openPalette() {

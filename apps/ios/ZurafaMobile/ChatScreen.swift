@@ -253,6 +253,7 @@ struct PhoneChat: View {
                           // One that runs is sent as a message; one that doesn't is left in the composer to finish.
                           if action.enter { send(action.text) } else { draft = action.text; composing = true }
                       },
+                      pane: pane,
                       send: { send(draft) }) { compact in
             AgentMenus(agent: agent, program: program, settings: settings, change: agent == "claude" ? apply : nil, compact: compact)
         }
@@ -354,6 +355,8 @@ struct PhoneComposer<Menus: View>: View {
     /// The pane's ⌘: a tap sends a control key, a hold runs a quick action. Nil hides it (no pane yet).
     var keys: ((UInt8) -> Void)?
     var quick: ((QuickAction) -> Void)?
+    /// The pane its picks are for: a remote workspace's are copied on to its host.
+    var pane: String? = nil
     let send: () -> Void
     /// The caller's picks, which it sends itself (Hermes, as images); nil folds them into the draft as @-mentions.
     var images: Binding<[Attached]>? = nil
@@ -434,7 +437,7 @@ struct PhoneComposer<Menus: View>: View {
         .onDisappear {
             if images == nil, !attached.isEmpty { draft = (attached.map { "@" + $0.path } + [draft]).joined(separator: " "); attached = [] }
         }
-        .attachments(photos: $photos, files: $files) { attached += $0 }
+        .attachments(photos: $photos, files: $files, pane: pane) { attached += $0 }
         // Above the composer in the layout, so the keyboard lifts it too; the composer stays at the bottom.
         .safeAreaInset(edge: .top, spacing: 6) {
             if !shown.isEmpty {
