@@ -35,6 +35,8 @@ import UserNotifications
     /// The Hermes sheet, shown from the sessions screen for every screen, and the chat it shows.
     @Published var hermesOpen = false
     @Published var hermesChat: String?
+    /// Each pane's last `terminal.preview_requested`, which its chat offers as a chip.
+    @Published private(set) var previews: [String: PreviewRequest] = [:]
     /// This phone's APNs token, handed to the Mac so its notifications reach the phone.
     var pushToken: String? {
         didSet { registerPush() }
@@ -54,6 +56,8 @@ import UserNotifications
     private var decoder = FrameDecoder()
     private var nextID = 1
     private var pending: [Int: CheckedContinuation<Msg, Error>] = [:]
+    /// Requests answered with the raw frame, for replies `Msg` has no fields for (`preview.bundle`).
+    private var raw: [Int: CheckedContinuation<Data, Error>] = [:]
     private var refreshing = false
     /// When the Mac last sent anything; tells a live socket from one iOS killed while the app was suspended.
     private var heard = ContinuousClock.now
@@ -150,6 +154,19 @@ import UserNotifications
         if state == .connected, let c = conn { c.send(content: FrameDecoder.frame(try! JSONEncoder().encode(m)), completion: .idempotent) }
     }
 
+    /// The page `preview` names and the files it uses, as the Mac's `preview.bundle` sends them for `pane`.
+    func bundle(_ preview: PreviewRequest, pane: String) async throws -> PreviewBundle {
+        guard state == .connected, let c = conn else { throw DaemonError("Not connected to your Mac") }
+        let id = nextID
+        nextID += 1
+        let data = try JSONSerialization.data(withJSONObject: ["id": id, "type": "preview.bundle", "session": preview.session, "block": pane, "path": preview.path])
+        let reply = try await withCheckedThrowingContinuation { k in
+            raw[id] = k
+            c.send(content: FrameDecoder.frame(data), completion: .idempotent)
+        }
+        do { return try JSONDecoder().decode(PreviewBundle.self, from: reply) } catch { throw DaemonError("The Mac's Zurafa is too old to send previews; update it.") }
+    }
+
     func refreshHosts() {
         Task { hosts = (try? await request(["type": .string("hosts.list")]).hosts) ?? hosts }
     }
@@ -218,7 +235,14 @@ import UserNotifications
                         self.upgraded = true
                         self.handshake(c)
                     }
-                    for f in try self.decoder.push(bytes) { self.dispatch(try JSONDecoder().decode(Msg.self, from: f)) }
+                    for f in try self.decoder.push(bytes) {
+                        let m = try JSONDecoder().decode(Msg.self, from: f)
+                        if let id = m.id, let k = self.raw.removeValue(forKey: id) {
+                            m.type == "error" ? k.resume(throwing: DaemonError(m.message ?? "daemon error")) : k.resume(returning: f)
+                        } else {
+                            self.dispatch(m)
+                        }
+                    }
                 } catch {
                     return self.drop(c, reason: error.localizedDescription)
                 }
@@ -248,6 +272,10 @@ import UserNotifications
         } else if m.type == "events.event" {
             // Every short `zurafa`/`zurafa-orch` run joins and leaves; that changes nothing the phone shows.
             guard !["client_joined", "client_left", "client_changed"].contains(m.event?.type ?? "") else { return }
+            if let e = m.event, e.eventName == "terminal.preview_requested", let pane = e.blockID, let session = e.sessionID,
+               let path = e.payload.object?["path"]?.string {
+                previews[pane] = PreviewRequest(session: session, path: path, host: e.payload.object?["host"]?.string)
+            }
             refresh()
         } else if m.type == "events.gap" {
             refresh(resync: true)
@@ -273,8 +301,28 @@ import UserNotifications
         let p = pending
         pending = [:]
         p.values.forEach { $0.resume(throwing: DaemonError("Lost the connection to your Mac")) }
+        let r = raw
+        raw = [:]
+        r.values.forEach { $0.resume(throwing: DaemonError("Lost the connection to your Mac")) }
         state = reason.map(State.failed) ?? .idle
     }
+}
+
+struct PreviewRequest: Equatable, Identifiable {
+    var id: String { path }
+    let session: String
+    /// The page on the Mac (for a remote tab, the Mac's own cached copy).
+    let path: String
+    /// The remote host the pane shows, if it is a remote tab.
+    let host: String?
+}
+
+/// `preview.bundle`'s reply; `data` is base64 on the wire, JSONDecoder's default for Data.
+struct PreviewBundle: Decodable {
+    struct File: Decodable { let path: String; let data: Data }
+    let page: String
+    let files: [File]
+    let skipped: [String]?
 }
 
 extension MacClient {

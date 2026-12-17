@@ -147,6 +147,7 @@ struct PhoneChat: View {
     @FocusState private var composing: Bool
     /// How many of the newest turns are laid out.
     @State private var shown = 30
+    @State private var previewing: PreviewRequest?
 
     init(pane: String, block: BlockSnapshot?, remote: RemoteHost?, composerHeight: Binding<CGFloat>, besideBar: Bool = true) {
         self.pane = pane
@@ -219,6 +220,7 @@ struct PhoneChat: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(Color.orange.opacity(0.15), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
+                PreviewChip(pane: pane) { previewing = $0 }
                 // Above the composer's top left, not squeezed between it and the keyboard.
                 HStack(spacing: 12) {
                     if let cwd = block?.foreground?.cwd { Label(URL(fileURLWithPath: cwd).lastPathComponent, systemImage: "folder") }
@@ -233,6 +235,9 @@ struct PhoneChat: View {
             // Full width: into the pane bar's column, which ends above the composer.
             .padding(TerminalScreen.barEdge, besideBar ? -TerminalScreen.barWidth : 0)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
+        }
+        .sheet(item: $previewing) { preview in
+            PreviewSheet(pane: pane, request: preview) { draft = $0; composing = true }
         }
         // Ends with the view or when the pane's agent session changes, which swaps the feed.
         .task(id: ObjectIdentifier(feed)) { await feed.run(pane) }
