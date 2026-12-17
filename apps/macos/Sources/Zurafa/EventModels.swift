@@ -1,6 +1,7 @@
 import ImageIO
 import UniformTypeIdentifiers
 import AgentChat
+import CryptoKit
 import Foundation
 
 struct ProgramStatus: Codable, Equatable {
@@ -20,6 +21,17 @@ struct ProgramStatus: Codable, Equatable {
     var seen: UInt64?
     /// The option, from 1, that the menu's marker is on.
     var cursor: Int?
+}
+
+extension ProgramStatus {
+    /// What an answer names the menu by, so its labels never travel: the first 12 hex digits of
+    /// sha256 over the labels joined by newlines, as the daemon computes it.
+    var optionsHash: String? { options.map(Self.hash) }
+    static func hash(_ labels: [String]) -> String {
+        SHA256.hash(data: Data(labels.joined(separator: "\n").utf8)).prefix(6).map { String(format: "%02x", $0) }.joined()
+    }
+    /// A permission prompt whose menu is on screen now, so its options can be answered.
+    var answerable: Bool { state == "blocked" && kind == "permission" && prompt != nil && options?.isEmpty == false }
 }
 
 struct StatusRecords: Codable {

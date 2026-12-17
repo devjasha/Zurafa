@@ -77,6 +77,10 @@ final class LayoutTests: XCTestCase {
         XCTAssertEqual(record.options?.count, 3)
         XCTAssertEqual(record.seen, 1234)
         XCTAssertEqual(record.cursor, 2)
+        // Answers name the menu by the daemon's hash (zurafa-events options_hash), never by its labels.
+        XCTAssertEqual(ProgramStatus.hash(["Yes", "No"]), "6a7b8399c1ed")
+        XCTAssertEqual(record.optionsHash, ProgramStatus.hash(["Yes", "Yes, and always allow", "No"]))
+        XCTAssertTrue(record.answerable)
         // An older daemon's record has none of them.
         XCTAssertNil(try JSONDecoder().decode(ProgramStatus.self, from: Data(#"{"state":"blocked"}"#.utf8)).options)
     }

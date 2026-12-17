@@ -38,9 +38,10 @@ struct PaneMeta: Equatable {
     var status: String? {
         record.map { $0.state == "done" ? "completed" : $0.state == "error" ? "blocked" : $0.state }
     }
-    /// Claude Code blocked on a permission prompt: the only prompt whose keys Zurafa knows.
+    /// An agent (Claude Code or Codex) blocked on a permission prompt. Whether an answer types is
+    /// the daemon's check (`permission.answer`), not this.
     var waitingForPermission: Bool {
-        program == .claude && record?.state == "blocked" && record?.kind == "permission"
+        record?.state == "blocked" && record?.kind == "permission"
     }
     var statusMessage: String? { record?.msg }
 }

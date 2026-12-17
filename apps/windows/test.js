@@ -57,6 +57,16 @@ test('programs, by what runs and never by its arguments', () => {
   assert.equal(M.appProgram('__proto__'), null);
 });
 
+test('the options hash is the daemon\'s', async () => {
+  // sha256("Yes\nNo"), as zurafa-events' options_hash and the Mac's ProgramStatus.hash give it.
+  assert.equal(await M.optionsHash(['Yes', 'No']), '6a7b8399c1ed');
+});
+
+test('codex prompts are permission prompts too', () => {
+  const m = M.meta({ running: true, foreground: { name: 'codex', argv: [] }, statuses: { shown: '', records: { '': { state: 'blocked', kind: 'permission' } } } }, false);
+  assert.equal(m.permission, true);
+});
+
 test('pane details', () => {
   const m = M.meta({ running: true, title: 'x', pwd: 'file://pc/C:/Users/me/code', resume: { agent: 'claude', session: 's' }, foreground: { name: 'claude.exe', argv: [] },
     statuses: { shown: '', records: { '': { state: 'blocked', kind: 'permission' }, 'agent/1': { state: 'working' } } } }, false, 'C:\\Users\\me');

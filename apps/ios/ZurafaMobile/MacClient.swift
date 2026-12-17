@@ -317,19 +317,25 @@ extension MacClient {
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "hermes:\(done.chat)", content: content, trigger: nil))
     }
 
-    /// Answers a permission prompt from its notification, if the pane is still asking; as the Mac's banner does.
-    func answerPermission(_ pane: String, approve: Bool) async {
+    /// Answers a permission prompt with `key` (an option's number, "yes" or "no"), for the prompt
+    /// and menu the push, Live Activity or card showed (`prompt`, `hash`; the pane's record when
+    /// nil). The Mac's daemon types only if the pane still shows that menu; otherwise this opens
+    /// the pane, as with a Mac too old to check. It never types blind.
+    func answerPermission(_ pane: String, key: String, prompt: String? = nil, hash: String? = nil) async {
         if state != .connected {
             if address.isEmpty, let saved = UserDefaults.standard.string(forKey: "macAddress"), !saved.isEmpty { connect(to: saved) } else { resume() }
         }
         for _ in 0..<40 where state != .connected { try? await Task.sleep(for: .milliseconds(250)) }
-        let block = snapshot?.sessions.values.lazy.compactMap { $0.blocks[pane] }.first
-        guard let record = block?.statuses.shownRecord, record.state == "blocked", record.kind == "permission" else {
-            return openPane = pane
+        let record = snapshot?.sessions.values.lazy.compactMap { $0.blocks[pane] }.first?.statuses.shownRecord
+        guard let prompt = prompt ?? record?.prompt, let hash = hash ?? record?.optionsHash else { return openPane = pane }
+        // Once more after a moment: the watcher may be confirming the menu again after a redraw.
+        for attempt in 0..<2 {
+            if attempt > 0 { try? await Task.sleep(for: .milliseconds(300)) }
+            let reply = try? await request(["type": .string("permission.answer"), "terminal": .string(pane),
+                                            "prompt": .string(prompt), "options_hash": .string(hash), "key": .string(key)])
+            if reply?.type == "ok" { return }
         }
-        // Claude Code's prompt highlights "Yes" first; Escape declines.
-        send(Msg(type: "input", terminal: pane, data: Data((approve ? "\r" : "\u{1b}").utf8)))
-        try? await Task.sleep(for: .milliseconds(500)) // let the bytes leave before iOS suspends the app
+        openPane = pane
     }
 
     var sessions: [SessionSnapshot] {

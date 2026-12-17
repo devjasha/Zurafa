@@ -56,7 +56,7 @@ final class Notifications: NSObject, UIApplicationDelegate, UNUserNotificationCe
         let app = await UIApplication.shared
         // The answer needs a few seconds of connecting while the app may be in the background.
         let task = await app.beginBackgroundTask()
-        await MacClient.shared.answerPermission(pane, approve: approve)
+        await MacClient.shared.answerPermission(pane, key: approve ? "yes" : "no")
         await app.endBackgroundTask(task)
     }
 

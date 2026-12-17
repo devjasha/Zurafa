@@ -633,11 +633,27 @@ enum EditorKind: String, Identifiable {
     }
 
     func answerPermission(_ pane: String, approve: Bool) {
+        answerPermission(pane, key: approve ? "yes" : "no")
+    }
+
+    /// Answers the pane's permission prompt with `key` (an option's number, "yes" or "no"), for
+    /// the prompt and menu the card showed (`prompt`, `hash`; the pane's record by default). The
+    /// daemon types only if the pane still shows that menu; otherwise, or with a daemon too old to
+    /// check, this opens the pane. It never types blind.
+    func answerPermission(_ pane: String, key: String, prompt: String? = nil, hash: String? = nil) {
         dismissToast(pane)
-        // The prompt may have been answered or replaced since the banner went out.
-        guard metas[pane]?.waitingForPermission == true else { return jump(to: pane) }
-        // Claude Code's prompt highlights "Yes" first; Escape declines.
-        daemon.send(Msg(type: "input", terminal: pane, data: Data((approve ? "\r" : "\u{1b}").utf8)))
+        let record = metas[pane]?.record
+        guard let prompt = prompt ?? record?.prompt, let hash = hash ?? record?.optionsHash else { return jump(to: pane) }
+        Task {
+            // Once more after a moment: the watcher may be confirming the menu again after a redraw.
+            for attempt in 0..<2 {
+                if attempt > 0 { try? await Task.sleep(for: .milliseconds(300)) }
+                let reply = try? await daemon.request(["type": .string("permission.answer"), "terminal": .string(pane),
+                                                       "prompt": .string(prompt), "options_hash": .string(hash), "key": .string(key)])
+                if reply?.type == "ok" { return }
+            }
+            jump(to: pane)
+        }
     }
 
     func selectTab(_ i: Int) { if tabs.indices.contains(i) { focus(tabs[i].focus) } }

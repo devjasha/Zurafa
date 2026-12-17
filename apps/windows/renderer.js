@@ -205,13 +205,23 @@ function drawToasts() {
     return box;
   }));
 }
-function answerPermission(id, ok) {
-  const x = home(id);
+/** Answers the pane's permission prompt: `key` is an option's number, or true/false for Yes/No. The daemon
+ *  types only while the pane still shows the prompt's menu; otherwise, or with a daemon too old to check,
+ *  this opens the pane. It never types blind. */
+async function answerPermission(id, key) {
+  const x = home(id), r = metaOf(id).record;
   dismiss(id);
   drawToasts();
-  // The prompt may have been answered or replaced since it was shown.
-  if (!metaOf(id).permission) { if (x) reveal(x, id); return; }
-  zurafa.send({ type: 'input', terminal: id, data: b64(ok ? '\r' : '\x1b') });
+  if (r?.prompt && r.options?.length) {
+    const ask = { type: 'permission.answer', terminal: id, prompt: r.prompt, options_hash: await Model.optionsHash(r.options),
+      key: key === true ? 'yes' : key === false ? 'no' : String(key) };
+    // Once more after a moment: the watcher may be confirming the menu again after a redraw.
+    for (let i = 0; i < 2; i++) {
+      if (i) await new Promise((ok) => setTimeout(ok, 300));
+      if ((await request(ask).catch(() => null))?.type === 'ok') return;
+    }
+  }
+  if (x) reveal(x, id);
 }
 
 ZurafaChat.setup({ icon, glyph, spinner, tool, pop, popRow, title: (a) => Model.program(a).title, branch: zurafa.branch, models: zurafa.models, copy: zurafa.copy, open: zurafa.open });
