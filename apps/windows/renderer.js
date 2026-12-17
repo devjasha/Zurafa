@@ -301,6 +301,13 @@ const chatHost = (id) => {
     zurFace: (name) => zurPerchFace(name, home(id)?.remote?.id || null),
     // Notes from other Zurs show their pictures, in a Zur's own chat too.
     noteZur,
+    // Files for the pane's agent: the main process reads them and finds the pane's workspace itself; a remote one's go to its host.
+    attach: zurafa.attach && {
+      pick: () => zurafa.attach.pick(id),
+      paths: (files) => zurafa.attach.paths(id, files),
+      clipboard: () => zurafa.attach.clipboard(id),
+      get remote() { const r = home(id)?.remote; return r ? r.label || r.hostname : null; },
+    },
   };
 };
 
