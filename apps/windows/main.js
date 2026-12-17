@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, ipcMain, shell, dialog, clipboard, nativeTheme, Notification } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, shell, dialog, clipboard, nativeImage, nativeTheme, Notification } = require('electron');
 const { spawn, execFile } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -8,6 +8,7 @@ const { piModels } = require('./model');
 const { trusted, feedURL } = require('./update');
 const { copyOut } = require('./appimage');
 const { kinds, paneId, captainName, orchRefusal } = require('./guard');
+const { MAX, OWN, readFiles, plainPath, gate, asks } = require('./attach');
 
 const win32 = process.platform === 'win32', linux = process.platform === 'linux';
 // Where the daemon, CLI, orch and Tailscale helper are. ZURAFA_BIN runs a local build; an AppImage runs a copy (appimage.js).
@@ -22,6 +23,8 @@ if (!app.requestSingleInstanceLock()) app.quit();
 app.on('second-instance', () => { if (window) { window.restore(); window.focus(); } });
 
 const tell = (channel, value) => { if (window && !window.isDestroyed()) window.webContents.send(channel, value); };
+// This process's own requests to the daemon (attaching files), answered here and never shown to the page.
+const daemon = asks((msg) => { if (!bridge) return false; bridge.stdin.write(encode(msg)); return true; });
 
 function startDaemon() {
   fs.mkdirSync(path.dirname(socket), { recursive: true });
@@ -43,13 +46,14 @@ function connect() {
     if (msg.id === 0 && msg.type === 'hello_ok') {
       up = true;
       tell('link', { up: true, stale: msg.stale === true, platform: process.platform });
-    } else if (up) tell('message', msg);
+    } else if (up && !daemon.take(msg)) tell('message', msg);
   });
   child.stdout.on('data', (d) => { try { feed(d); } catch { child.kill(); } });
   child.on('error', (e) => tell('link', { up: false, error: e.message }));
   child.on('close', () => {
     if (bridge !== child) return;
     bridge = null;
+    daemon.drop();
     if (quitting) return;
     if (up) tell('link', { up: false, error: 'Lost the Zurafa server; reconnecting…' });
     startDaemon();
@@ -62,11 +66,11 @@ function connect() {
 const own = (e) => e.senderFrame === window?.webContents.mainFrame;
 ipcMain.on('send', (e, msg) => {
   if (!own(e) || !bridge) return;
-  const why = !kinds.has(msg?.type) ? `not a message this app sends: ${msg?.type}` : msg.type === 'ui.orch' && orchRefusal(msg.args);
+  const why = !kinds.has(msg?.type) ? `not a message this app sends: ${msg?.type}` : msg.id >= OWN ? 'not an id this page uses' : msg.type === 'ui.orch' && orchRefusal(msg.args);
   if (why) tell('message', { id: msg?.id, type: 'error', message: why });
   else bridge.stdin.write(encode(msg));
 });
-ipcMain.on('ready', (e) => { if (own(e)) { const old = bridge; bridge = null; old?.kill(); connect(); } });
+ipcMain.on('ready', (e) => { if (own(e)) { const old = bridge; bridge = null; old?.kill(); daemon.drop(); connect(); } });
 ipcMain.on('copy', (e, text) => { if (own(e)) clipboard.writeText(String(text)); });
 ipcMain.handle('paste', (e) => (own(e) ? clipboard.readText() : ''));
 ipcMain.handle('folder', async (e) => {
@@ -132,6 +136,53 @@ ipcMain.handle('branch', (e, dir) => {
   }
   return null;
 });
+
+/** The pane's workspace, as the daemon has it now: the page's word for it isn't taken. */
+async function paneHome(pane) {
+  if (!paneId.test(String(pane))) throw new Error('Not a pane');
+  const { snapshot } = await daemon.ask({ type: 'events.snapshot' });
+  const s = Object.values(snapshot?.sessions || {}).find((x) => x.blocks?.[pane]);
+  if (!s) throw new Error('The pane is gone');
+  return { session: s.session_id, remote: s.remote ? s.remote.label || s.remote.hostname : null };
+}
+const images = /\.(png|jpe?g|gif|webp|bmp)$/i;
+const thumb = (data) => { const i = nativeImage.createFromBuffer(data); return i.isEmpty() ? null : i.resize({ width: 96 }).toDataURL(); };
+/** Files for a pane's agent, which reads each by path: a remote workspace's are copied to its host, a local file is used
+ *  where it is unless its path has spaces or other letters (then it, like a pasted image, is copied here). */
+async function attach(pane, files, pasted) {
+  const home = await paneHome(pane);
+  const read = pasted ? [pasted] : await readFiles(files, home.remote ? `to send to ${home.remote}` : 'to attach');
+  return Promise.all(read.map(async (f) => {
+    if (f.error) return { name: f.name, error: f.error };
+    try {
+      const path = home.remote || !f.file || !plainPath(f.file)
+        ? (await daemon.ask({ type: 'ui.paste_image', data: f.data.toString('base64'), name: f.file && f.name, session: home.remote ? home.session : undefined })).path
+        : f.file;
+      return { path, name: f.name, size: f.data.length, thumb: images.test(f.name) ? thumb(f.data) : null };
+    } catch (e) {
+      return { name: f.name, error: `${f.name}: ${e.message}` };
+    }
+  }));
+}
+const attaching = (f) => async (e, pane, ...rest) => {
+  if (!own(e)) return [];
+  try { return await f(String(pane), ...rest); } catch (err) { return [{ error: err.message }]; }
+};
+ipcMain.handle('attach-pick', attaching(async (pane) => {
+  const r = await dialog.showOpenDialog(window, { properties: ['openFile', 'multiSelections'] });
+  return r.canceled ? [] : attach(pane, r.filePaths);
+}));
+// Paths of files the user dropped or pasted: the preload passes only real Files' paths (never the page's strings).
+ipcMain.handle('attach-paths', attaching((pane, files) => attach(pane, Array.isArray(files) ? files.filter((f) => typeof f === 'string' && local(f)) : [])));
+const pasting = gate();
+ipcMain.handle('attach-clipboard', attaching(async (pane) => {
+  if (!pasting()) return [{ error: 'Pasting too fast: try again in a moment' }];
+  const img = clipboard.readImage();
+  if (img.isEmpty()) return [];
+  let data = img.toPNG(), name = 'image.png';
+  if (data.length > 8 * 1024 * 1024) { data = img.toJPEG(80); name = 'image.jpg'; }
+  return attach(pane, [], data.length > MAX ? { name, error: `${name} is over 11 MB, too large to attach` } : { name, data });
+}));
 
 /** Pi's models: what its logins and providers offer now. */
 ipcMain.handle('models', (e, agent) => {

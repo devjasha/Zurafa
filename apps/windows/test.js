@@ -533,3 +533,78 @@ test("a Zur's pane shows its face in the tab's icons", () => {
   assert.match(photo.style.transform, /translateX\(4px\)/, 'peeks out like a tile');
   assert.equal(s.style.width, '28px');
 });
+
+test('attach: the page hands over only Files the user gave it (preload)', async () => {
+  const fs = require('fs'), vm = require('vm');
+  let api, asked;
+  const electron = {
+    contextBridge: { exposeInMainWorld: (_n, a) => { api = a; } },
+    ipcRenderer: { invoke: (ch, ...args) => { asked = [ch, ...args]; }, send() {}, on() {} },
+    // As permissive as can be: a string would pass straight through. A File the user gave has a path; one made in JS, none.
+    webUtils: { getPathForFile: (f) => (typeof f === 'string' ? f : f.path || '') },
+  };
+  vm.runInNewContext(fs.readFileSync(require.resolve('./preload'), 'utf8'), { require: () => electron, File });
+  api.attach.paths('t1', ['/etc/passwd']);
+  assert.deepEqual(asked, ['attach-paths', 't1', []]);
+  api.attach.paths('t1', [new File(['x'], 'a'), { path: '/etc/passwd' }, null]);
+  assert.deepEqual(asked, ['attach-paths', 't1', []]);
+  const dropped = Object.assign(new File(['x'], 'a.png'), { path: '/Users/me/a.png' });
+  api.attach.paths('t1', [dropped]);
+  assert.deepEqual(asked, ['attach-paths', 't1', ['/Users/me/a.png']]);
+});
+
+test('attach: plain files only, size checked before reading, at most 10', async () => {
+  const fs = require('fs'), os = require('os'), path = require('path');
+  const { readFiles, MAX } = require('./attach');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zurafa-attach-test-'));
+  try {
+    const f = (n, size) => { const p = path.join(dir, n); fs.writeFileSync(p, ''); fs.truncateSync(p, size); return p; };
+    const ok = f('ok.pdf', 3), huge = f('huge.iso', 4 * 1024 ** 3), edge = f('edge.bin', MAX), over = f('over.bin', MAX + 1);
+    fs.symlinkSync(ok, path.join(dir, 'link.pdf'));
+    const got = await readFiles([ok, huge, edge, over, dir, path.join(dir, 'link.pdf'), path.join(dir, 'gone')], 'to send to mac');
+    assert.equal(got[0].data.length, 3);
+    // A sparse 4 GB file: refused by its size, never read (reading it would fail differently).
+    assert.equal(got[1].error, 'huge.iso is over 11 MB, too large to send to mac');
+    assert.equal(got[2].data.length, MAX);
+    assert.equal(got[3].error, 'over.bin is over 11 MB, too large to send to mac');
+    assert.match(got[4].error, /is not a file/);
+    assert.match(got[5].error, /link.pdf is not a file/);
+    assert.equal(got[6].error, 'gone: not found');
+    const many = await readFiles(Array(11).fill(ok), 'to attach');
+    assert.deepEqual(many.map((x) => !!x.data), [...Array(10).fill(true), false]);
+  } finally { fs.rmSync(dir, { recursive: true }); }
+});
+
+test('attach: a path an agent reads after @, the clipboard gate', () => {
+  const { plainPath, gate } = require('./attach');
+  assert.ok(plainPath('C:\\Users\\me\\a.pdf') && plainPath('/home/me/a.pdf'));
+  assert.ok(!plainPath('C:\\Users\\me\\My Files\\a.pdf') && !plainPath('/home/me/Grüße.pdf'));
+  let t = 0;
+  const open = gate(() => t);
+  assert.ok(open());
+  t = 100; assert.ok(!open(), 'within 500 ms');
+  for (let i = 0; i < 9; i++) { t += 600; assert.ok(open()); }
+  t += 600; assert.ok(!open(), 'the 11th in a minute');
+  t += 60000; assert.ok(open());
+});
+
+test('attach: the main process\'s own daemon replies never reach the page, and the page can\'t send ui.paste_image (audit #4)', async () => {
+  const { kinds } = require('./guard');
+  const { asks, OWN } = require('./attach');
+  assert.ok(!kinds.has('ui.paste_image'), 'the page may not upload: only the main process, after its own checks');
+  const sent = [];
+  const d = asks((m) => { sent.push(m); return true; });
+  const reply = d.ask({ type: 'ui.paste_image', data: 'eA==' });
+  assert.ok(sent[0].id >= OWN);
+  assert.equal(d.take({ id: 5, type: 'ui.chat' }), false, 'the page\'s own replies pass');
+  assert.equal(d.take({ id: sent[0].id, type: 'ui.paste_image', path: '/tmp/x' }), true);
+  assert.equal((await reply).path, '/tmp/x');
+  assert.equal(d.take({ id: OWN + 99, type: 'ui.paste_image', path: '/tmp/y' }), true, 'a stray reply in the range is dropped too');
+  const failed = d.ask({ type: 'ui.paste_image' });
+  d.take({ id: sent[1].id, type: 'error', message: 'too large (over 11 MB)' });
+  await assert.rejects(failed, /too large/);
+  const lost = d.ask({ type: 'events.snapshot' });
+  d.drop();
+  await assert.rejects(lost, /Lost/);
+  await assert.rejects(asks(() => false).ask({ type: 'events.snapshot' }), /Not connected/);
+});
