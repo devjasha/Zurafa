@@ -452,8 +452,8 @@ struct ToastStack: View {
                         Text(toast.body).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(2)
                         if toast.permission {
                             HStack {
-                                Button("Approve") { ws.answerPermission(toast.pane, approve: true) }
-                                Button("Deny", role: .destructive) { ws.answerPermission(toast.pane, approve: false) }
+                                Button("Approve") { ws.answerPermission(toast, approve: true) }
+                                Button("Deny", role: .destructive) { ws.answerPermission(toast, approve: false) }
                             }
                             .controlSize(.small).padding(.top, 4)
                         }

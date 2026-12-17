@@ -178,7 +178,8 @@ function tell(x, id, m) {
   const w = x.windows.find((t) => Model.panes(t).includes(id)), where = [x.label, w && tabName(w, m)].filter(Boolean).join(' · ');
   if (!document.hasFocus()) return zurafa.notify({ pane: id, title: `${Model.program(m.program).title} ${verb(m)}`, subtitle: where, body: m.record?.msg || m.title });
   if (x.session_id === space && tab() && Model.panes(tab()).includes(id)) return; // in front of you already
-  const t = { id, where };
+  // The prompt it was drawn for: its Approve answers that prompt or none.
+  const t = { id, where, prompt: m.permission ? m.record?.prompt : undefined };
   dismiss(id);
   toasts.unshift(t);
   toasts.length = Math.min(toasts.length, 4);
@@ -197,7 +198,7 @@ function drawToasts() {
     g.style.color = t.m.state === 'done' ? 'var(--green)' : 'var(--red)';
     col.append(el('b', '', t.title), el('div', '', t.sub), el('div', '', t.body));
     if (t.m.permission) {
-      const b = (text, ok) => { const x = el('button', `btn${ok ? '' : ' danger'}`, text); x.onclick = (e) => { e.stopPropagation(); answerPermission(t.id, ok); }; return x; };
+      const b = (text, ok) => { const x = el('button', `btn${ok ? '' : ' danger'}`, text); x.onclick = (e) => { e.stopPropagation(); answerPermission(t.id, ok, toasts.find((s) => s.id === t.id)?.prompt); }; return x; };
       col.append(add(el('div', 'bar'), b('Approve', true), b('Deny', false)));
     }
     box.append(g, col, tool('x', 'Dismiss', () => { dismiss(t.id); drawToasts(); }, 9));
@@ -205,15 +206,15 @@ function drawToasts() {
     return box;
   }));
 }
-/** Answers the pane's permission prompt: `key` is an option's number, or true/false for Yes/No. The daemon
- *  types only while the pane still shows the prompt's menu; otherwise, or with a daemon too old to check,
- *  this opens the pane. It never types blind. */
-async function answerPermission(id, key) {
-  const x = home(id), r = metaOf(id).record;
+/** Answers permission prompt `prompt` (the one the toast or chat showed): `key` is an option's number, or
+ *  true/false for Yes/No. The daemon types only while the pane still shows that prompt's menu; otherwise,
+ *  or with a daemon too old to check, this opens the pane. It never types blind. */
+async function answerPermission(id, key, prompt) {
+  const x = home(id), target = await Model.answerFor(metaOf(id).record, prompt);
   dismiss(id);
   drawToasts();
-  if (r?.prompt && r.options?.length) {
-    const ask = { type: 'permission.answer', terminal: id, prompt: r.prompt, options_hash: await Model.optionsHash(r.options),
+  if (target) {
+    const ask = { type: 'permission.answer', terminal: id, prompt: target.prompt, options_hash: target.hash,
       key: key === true ? 'yes' : key === false ? 'no' : String(key) };
     // Once more after a moment: the watcher may be confirming the menu again after a redraw.
     for (let i = 0; i < 2; i++) {
@@ -245,7 +246,8 @@ const chatHost = (id) => {
     },
     type: (text) => zurafa.type(id, text),
     press: async (keys) => { for (const k of keys) { zurafa.send({ type: 'input', terminal: id, data: b64(k) }); await new Promise((r) => setTimeout(r, 250)); } },
-    answerPermission: (ok) => answerPermission(id, ok),
+    // The chat redraws with the record, so it answers the prompt shown now.
+    answerPermission: (ok) => answerPermission(id, ok, metaOf(id).record?.prompt),
     showTerminal: () => toggleChat(id),
     change: (c) => request({ type: 'ui.orch', args: ['set', id, ...Object.entries(c).flatMap(([k, v]) => [`--${k}`, v])] }),
     zurs: () => zursFor(id),

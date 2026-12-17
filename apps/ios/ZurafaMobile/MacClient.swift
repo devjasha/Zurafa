@@ -318,17 +318,17 @@ extension MacClient {
     }
 
     /// Answers a permission prompt with `key` (an option's number, "yes" or "no"), for the prompt
-    /// and menu the push, Live Activity or card showed (`prompt`, `hash`; the pane's record when
-    /// nil). The Mac's daemon types only if the pane still shows that menu; otherwise this opens
+    /// and menu the push, Live Activity or card showed (`prompt`; `hash` from the record only while
+    /// it is that prompt's). The Mac's daemon types only if the pane still shows that menu; otherwise this opens
     /// the pane, as with a Mac too old to check. It never types blind.
-    func answerPermission(_ pane: String, key: String, prompt: String? = nil, hash: String? = nil) async {
+    func answerPermission(_ pane: String, key: String, prompt: String?, hash: String?) async {
         if state != .connected {
             if address.isEmpty, let saved = UserDefaults.standard.string(forKey: "macAddress"), !saved.isEmpty { connect(to: saved) } else { resume() }
         }
         for _ in 0..<40 where state != .connected { try? await Task.sleep(for: .milliseconds(250)) }
         let record = snapshot?.sessions.values.lazy.compactMap { $0.blocks[pane] }.first?.statuses.shownRecord
-        // A hash only for the prompt it was drawn for.
-        guard let prompt = prompt ?? record?.prompt, let hash = hash ?? (record?.prompt == prompt ? record?.optionsHash : nil) else { return openPane = pane }
+        // Only the prompt it was drawn for: a hash from the record only while that is still the prompt's.
+        guard let (prompt, hash) = ProgramStatus.answering(record, prompt: prompt, hash: hash) else { return openPane = pane }
         // Once more after a moment: the watcher may be confirming the menu again after a redraw.
         for attempt in 0..<2 {
             if attempt > 0 { try? await Task.sleep(for: .milliseconds(300)) }

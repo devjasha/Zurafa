@@ -7,8 +7,9 @@ import AppKit
     static let shared = Attention()
     /// Called with the pane of a notification you click.
     var onOpen: (String) -> Void = { _ in }
-    /// Called with the pane and `true` for Approve, `false` for Deny.
-    var onAnswer: (String, Bool) -> Void = { _, _ in }
+    /// Called with the pane, `true` for Approve, `false` for Deny, and the prompt and menu hash the
+    /// notification was posted for.
+    var onAnswer: (String, Bool, String?, String?) -> Void = { _, _, _, _ in }
     private var authorized: Bool?
 
     /// Without a bundle (`swift run`), touching the notification center crashes.
@@ -17,7 +18,7 @@ import AppKit
     }
 
     /// Set early, so clicking a notification that launched the app still reaches it.
-    func start(onOpen: @escaping (String) -> Void, onAnswer: @escaping (String, Bool) -> Void) {
+    func start(onOpen: @escaping (String) -> Void, onAnswer: @escaping (String, Bool, String?, String?) -> Void) {
         self.onOpen = onOpen
         self.onAnswer = onAnswer
         center?.delegate = self
@@ -35,13 +36,14 @@ import AppKit
         NSApp.dockTile.badgeLabel = count > 0 ? "\(count)" : nil
     }
 
-    func notify(pane: String, title: String, subtitle: String, body: String, answerable: Bool = false) {
+    func notify(pane: String, title: String, subtitle: String, body: String, answerable: Bool = false, prompt: String? = nil, hash: String? = nil) {
         guard let center else { return }
         let content = UNMutableNotificationContent()
         content.title = title
         content.subtitle = subtitle
         content.body = body
-        content.userInfo = ["pane": pane]
+        // Its buttons answer only the prompt it was posted for.
+        content.userInfo = ["pane": pane, "prompt": prompt ?? "", "hash": hash ?? ""].filter { !$0.value.isEmpty }
         if answerable { content.categoryIdentifier = Self.permission }
         // One notification per pane: a newer status replaces the older one.
         let request = UNNotificationRequest(identifier: pane, content: content, trigger: nil)
@@ -56,10 +58,12 @@ import AppKit
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        guard let pane = response.notification.request.content.userInfo["pane"] as? String else { return }
+        let info = response.notification.request.content.userInfo
+        guard let pane = info["pane"] as? String else { return }
         let action = response.actionIdentifier
         if action == "approve" || action == "deny" {
-            await MainActor.run { onAnswer(pane, action == "approve") }
+            let (prompt, hash) = (info["prompt"] as? String, info["hash"] as? String)
+            await MainActor.run { onAnswer(pane, action == "approve", prompt, hash) }
             return
         }
         await MainActor.run {

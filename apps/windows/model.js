@@ -412,11 +412,19 @@
     return codex && n > 0 && alwaysOption(labels) === n ? CODEX_RULES_WARNING : null;
   }
 
+  /** What an answer names: the prompt the toast or card was drawn for, with its menu's hash, taken from
+   * the record now only while that is still the prompt's. Null: open the pane, never answer another prompt. */
+  async function answerFor(record, prompt, hash) {
+    if (!prompt) return null;
+    if (hash) return { prompt, hash };
+    return record?.prompt === prompt && record.options?.length ? { prompt, hash: await optionsHash(record.options) } : null;
+  }
+
   async function optionsHash(labels) {
     const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(labels.join('\n')));
     return [...new Uint8Array(digest).slice(0, 6)].map((b) => b.toString(16).padStart(2, '0')).join('');
   }
 
-  root.Model = { optionsHash, alwaysOption, alwaysWarning, CODEX_RULES_WARNING, chatPages, pagesQuery, pagesEarlier, pagesTake, pagesPrepend, asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurId, zurNews, remoteTab, crewNews, zurLead, zurTree, zurTeam, zurBar, zurHome, zurWorkspace, zurSplit, zurRow, zurGoTo, zurClosing, zurCloseTab, zurInView, zurOpening, zurRail, zurDashboard, dashboardLead, zurAge, zurHistory, typing, theme, shells, base, staleChats };
+  root.Model = { optionsHash, answerFor, alwaysOption, alwaysWarning, CODEX_RULES_WARNING, chatPages, pagesQuery, pagesEarlier, pagesTake, pagesPrepend, asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurId, zurNews, remoteTab, crewNews, zurLead, zurTree, zurTeam, zurBar, zurHome, zurWorkspace, zurSplit, zurRow, zurGoTo, zurClosing, zurCloseTab, zurInView, zurOpening, zurRail, zurDashboard, dashboardLead, zurAge, zurHistory, typing, theme, shells, base, staleChats };
   if (typeof module !== 'undefined') module.exports = root.Model;
 })(globalThis);

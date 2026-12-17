@@ -42,6 +42,14 @@ extension ProgramStatus {
         }.map { $0 + 1 }
     }
 
+    /// What an answer names: the prompt a toast, notification or card was drawn for, with its menu's
+    /// hash, taken from `record` (the pane's now) only while that is still the prompt's. nil: open the
+    /// pane, never answer another prompt.
+    static func answering(_ record: ProgramStatus?, prompt: String?, hash: String?) -> (prompt: String, hash: String)? {
+        guard let prompt, let hash = hash ?? (record?.prompt == prompt ? record?.optionsHash : nil) else { return nil }
+        return (prompt, hash)
+    }
+
     static let codexRulesWarning = "Adds a rule to your global Codex rules: Codex won't ask again in any project."
 
     /// What an in-app card says under option `n`: Codex's "don't ask again" writes the user's global

@@ -24,6 +24,9 @@ struct Toast: Identifiable, Equatable {
     let program: Program
     let title, subtitle, body: String
     let blocked, permission: Bool
+    /// The permission prompt it was drawn for, and its menu's hash once confirmed: its buttons answer only that.
+    var prompt: String? = nil
+    var hash: String? = nil
 }
 
 extension PaneMeta {
@@ -178,7 +181,8 @@ enum EditorKind: String, Identifiable {
                                    else if pane.hasPrefix("captain:") { self?.openCaptain(pane.dropFirst(8).split(separator: ":").first.map(String.init)) }
                                    else { self?.jump(to: pane) }
                                },
-                               onAnswer: { [weak self] pane, approve in self?.answerPermission(pane, approve: approve) })
+                               onAnswer: { [weak self] pane, approve, prompt, hash in
+                                   self?.answerPermission(pane, key: approve ? "yes" : "no", prompt: prompt, hash: hash) })
         loadZurafaConfig()
         syncTerminalAppearance()
         Captains.shared.start()
@@ -323,7 +327,11 @@ enum EditorKind: String, Identifiable {
                 let after = metas[id]?.status
                 if let after, after != before, after == "blocked" || after == "completed" { notify(id) }
                 // The watcher confirmed the menu: now the phone's push can carry what answers it.
-                else if metas[id]?.waitingForPermission == true, metas[id]?.record?.options != nil { pushPrompt(id) }
+                else if metas[id]?.waitingForPermission == true, let r = metas[id]?.record, r.options != nil {
+                    pushPrompt(id)
+                    // A toast drawn before the menu was confirmed takes its hash, for its own prompt only.
+                    for i in toasts.indices where toasts[i].pane == id && toasts[i].prompt == r.prompt && toasts[i].hash == nil { toasts[i].hash = r.optionsHash }
+                }
                 // A pane that went back to work, or was answered in place, no longer needs its banner.
                 else if after != "blocked", after != "completed" { dismissToast(id) }
             }
@@ -457,7 +465,7 @@ enum EditorKind: String, Identifiable {
     /// What the chat of `pane` asks of Zurafa.
     /// `showTerminal`: what Show Terminal does when the chat is not in the pane itself (the Zurs panel).
     func chatHost(_ pane: String, showTerminal: (() -> Void)? = nil) -> ChatHost {
-        ChatHost(send: { self.sendChat(pane, $0) }, press: { self.press(pane, $0) }, answerPermission: { self.answerPermission(pane, approve: $0) },
+        ChatHost(send: { self.sendChat(pane, $0) }, press: { self.press(pane, $0) }, answerPermission: { self.answerPermission(pane, key: $0 ? "yes" : "no", prompt: self.meta(pane).record?.prompt) },
                  showTerminal: showTerminal ?? { self.toggleChat(pane) }, open: { _ = self.openPreview($0, from: pane) }) { s in
             var args = ["set", pane]
             // The values come from what the agent reported, so only plain words go back as flags.
@@ -585,12 +593,14 @@ enum EditorKind: String, Identifiable {
             PhonePush.send(pane: pane, thread: session.sessionID, title: title, subtitle: subtitle, body: body, answerable: false)
         }
         guard NSApp.isActive else {
-            return Attention.shared.notify(pane: pane, title: title, subtitle: subtitle, body: body, answerable: m.waitingForPermission)
+            return Attention.shared.notify(pane: pane, title: title, subtitle: subtitle, body: body, answerable: m.waitingForPermission,
+                                           prompt: m.record?.prompt, hash: m.record?.optionsHash)
         }
         // In front of you already: nothing to tell.
         if session.sessionID == sessionID && tab.panes.contains(pane) { return }
         let toast = Toast(pane: pane, program: m.program, title: title, subtitle: subtitle, body: body,
-                          blocked: m.status == "blocked", permission: m.waitingForPermission)
+                          blocked: m.status == "blocked", permission: m.waitingForPermission,
+                          prompt: m.waitingForPermission ? m.record?.prompt : nil, hash: m.waitingForPermission ? m.record?.optionsHash : nil)
         toasts = Array(([toast] + toasts.filter { $0.pane != pane }).prefix(4))
         // Finished panes fade on their own; one waiting on you stays until it is answered or opened.
         if !toast.blocked {
@@ -667,18 +677,17 @@ enum EditorKind: String, Identifiable {
         }
     }
 
-    func answerPermission(_ pane: String, approve: Bool) {
-        answerPermission(pane, key: approve ? "yes" : "no")
+    func answerPermission(_ toast: Toast, approve: Bool) {
+        answerPermission(toast.pane, key: approve ? "yes" : "no", prompt: toast.prompt, hash: toast.hash)
     }
 
-    /// Answers the pane's permission prompt with `key` (an option's number, "yes" or "no"), for
-    /// the prompt and menu the card showed (`prompt`, `hash`; the pane's record by default). The
-    /// daemon types only if the pane still shows that menu; otherwise, or with a daemon too old to
-    /// check, this opens the pane. It never types blind.
-    func answerPermission(_ pane: String, key: String, prompt: String? = nil, hash: String? = nil) {
+    /// Answers permission prompt `prompt` (the one the toast, notification or chat showed) with `key`
+    /// (an option's number, "yes" or "no"). The daemon types only if the pane still shows that
+    /// prompt's menu; otherwise, or with a daemon too old to check, this opens the pane. It never
+    /// types blind.
+    func answerPermission(_ pane: String, key: String, prompt: String?, hash: String? = nil) {
         dismissToast(pane)
-        let record = metas[pane]?.record
-        guard let prompt = prompt ?? record?.prompt, let hash = hash ?? record?.optionsHash else { return jump(to: pane) }
+        guard let (prompt, hash) = ProgramStatus.answering(metas[pane]?.record, prompt: prompt, hash: hash) else { return jump(to: pane) }
         Task {
             // Once more after a moment: the watcher may be confirming the menu again after a redraw.
             for attempt in 0..<2 {

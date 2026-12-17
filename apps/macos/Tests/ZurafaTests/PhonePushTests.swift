@@ -81,4 +81,16 @@ final class PhonePushTests: XCTestCase {
                                    options: ["Yes", "Yes, and don’t ask again for git commands in /repo", "No"])
         XCTAssertNil(claude.alwaysWarning(2, agent: "claude"))
     }
+
+    func testAToastAnswersOnlyThePromptItWasDrawnFor() {
+        let b = ProgramStatus(state: "blocked", kind: "permission", prompt: "bbb", options: ["Yes", "No"])
+        XCTAssertNil(ProgramStatus.answering(b, prompt: "aaa", hash: nil), "A's toast, B on screen: open the pane")
+        XCTAssertNil(ProgramStatus.answering(b, prompt: nil, hash: nil), "nothing captured: open the pane")
+        XCTAssertNil(ProgramStatus.answering(b, prompt: nil, hash: "6a7b8399c1ed"), "a hash without its prompt")
+        XCTAssertEqual(ProgramStatus.answering(b, prompt: "bbb", hash: nil)?.hash, "6a7b8399c1ed")
+        let captured = ProgramStatus.answering(b, prompt: "aaa", hash: "abcdefabcdef")
+        XCTAssertEqual(captured?.prompt, "aaa", "a captured prompt and hash go as they are: the daemon finds them stale")
+        XCTAssertEqual(captured?.hash, "abcdefabcdef")
+        XCTAssertNil(ProgramStatus.answering(ProgramStatus(state: "blocked", kind: "permission", prompt: "bbb"), prompt: "bbb", hash: nil), "menu not confirmed")
+    }
 }

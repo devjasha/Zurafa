@@ -74,6 +74,15 @@ test("codex's always option is warned about, claude's is not", () => {
   assert.equal(M.alwaysOption(['Yes', 'Yes, and switch to auto mode', 'No']), 0);
 });
 
+test("a toast answers only the prompt it was drawn for", async () => {
+  const b = { state: 'blocked', kind: 'permission', prompt: 'bbb', options: ['Yes', 'No'] };
+  assert.equal(await M.answerFor(b, 'aaa'), null, "A's toast, B on screen: open the pane");
+  assert.equal(await M.answerFor(b, undefined), null, 'no prompt captured: open the pane');
+  assert.deepEqual(await M.answerFor(b, 'bbb'), { prompt: 'bbb', hash: '6a7b8399c1ed' });
+  assert.deepEqual(await M.answerFor(b, 'aaa', 'abcdefabcdef'), { prompt: 'aaa', hash: 'abcdefabcdef' }, 'the daemon judges a captured menu');
+  assert.equal(await M.answerFor({ ...b, options: undefined }, 'bbb'), null, 'menu not confirmed yet');
+});
+
 test('codex prompts are permission prompts too', () => {
   const m = M.meta({ running: true, foreground: { name: 'codex', argv: [] }, statuses: { shown: '', records: { '': { state: 'blocked', kind: 'permission' } } } }, false);
   assert.equal(m.permission, true);
