@@ -28,14 +28,14 @@ It adds the ten hooks below to `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR
     "UserPromptSubmit": [
       {
         "hooks": [
-          { "type": "command", "command": "zurafa report working" }
+          { "type": "command", "command": "zurafa hook claude" }
         ]
       }
     ],
     "PostToolUse": [
       {
         "hooks": [
-          { "type": "command", "command": "zurafa report working" }
+          { "type": "command", "command": "zurafa hook claude" }
         ]
       }
     ],

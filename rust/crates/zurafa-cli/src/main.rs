@@ -1756,7 +1756,8 @@ fn agent_hook(agent: &AgentHooks, event: &Value) -> (Option<String>, Option<Vec<
         "SessionStart" if text("source") == "compact" => (None, None),
         "SessionStart" => (None, Some(vec!["state=clear".into(), "id=agent".into()])),
         // The agent's own status, for Codex, whose hooks have no terminal to run `zurafa report` in.
-        "UserPromptSubmit" | "PostToolUse" => (None, Some(vec!["state=working".into()])),
+        // A subagent's tool calls run the same hooks, with its agent_id: they are not the agent's own work.
+        "UserPromptSubmit" | "PostToolUse" if raw_id.is_empty() => (None, Some(vec!["state=working".into()])),
         // What the approval card shows, with a new id for this one prompt.
         "PermissionRequest" => (None, Some(prompt::fields(event, &prompt::prompt_id(event)))),
         // The final answer goes with done, so `zurafa wait` hands it to whoever waits on this pane.
@@ -1856,8 +1857,8 @@ macro_rules! hook_cli { () => { "zurafa" }; }
 type Hooks = [(&'static str, Option<&'static str>, &'static str)];
 
 const CLAUDE_HOOKS: &Hooks = &[
-    ("UserPromptSubmit", None, concat!(hook_cli!(), " report working")),
-    ("PostToolUse", None, concat!(hook_cli!(), " report working")),
+    ("UserPromptSubmit", None, concat!(hook_cli!(), " hook claude")),
+    ("PostToolUse", None, concat!(hook_cli!(), " hook claude")),
     ("Notification", Some("permission_prompt|elicitation_dialog"), concat!(hook_cli!(), " hook claude")),
     // Reports the prompt at once, with what it asks; it makes no decision: it prints nothing.
     ("PermissionRequest", None, concat!(hook_cli!(), " hook claude")),
@@ -2401,6 +2402,9 @@ mod tests {
         assert!(permission[2].starts_with("prompt="), "a prompt without a PermissionRequest is a prompt of its own");
         assert_eq!(note("elicitation_dialog")[1], "kind=question");
         assert!(note("idle_prompt").is_empty(), "it follows every done and would hide its answer");
+        assert_eq!(hook(&CLAUDE, json!({"hook_event_name": "PostToolUse", "tool_name": "Bash"})), ["state=working"]);
+        assert!(hook(&CLAUDE, json!({"hook_event_name": "PostToolUse", "agent_id": "a1b2"})).is_empty(), "a subagent's tool call");
+        assert_eq!(hook(&CODEX, json!({"hook_event_name": "UserPromptSubmit"})), ["state=working"]);
         let ask = json!({"hook_event_name": "PreToolUse", "tool_name": "AskUserQuestion", "tool_input": {"questions": [{"question": "Which branch?"}]}});
         assert_eq!(hook(&CLAUDE, ask), ["state=blocked", "kind=question", &msg("Which branch?")]);
     }
@@ -2493,13 +2497,15 @@ mod tests {
         // Hooks an older Zurafa set up give way to their replacements, through either CLI; the user's own stay.
         let mut old = json!({ "hooks": {
             "Stop": [{ "hooks": [{ "type": "command", "command": "say done" }, { "type": "command", "command": "zurafaw report done" }] }],
-            "PreToolUse": [{ "matcher": "Agent|Task", "hooks": [{ "type": "command", "command": "zurafa hook claude" }] }]
+            "PreToolUse": [{ "matcher": "Agent|Task", "hooks": [{ "type": "command", "command": "zurafa hook claude" }] }],
+            "PostToolUse": [{ "hooks": [{ "type": "command", "command": "zurafa report working" }] }]
         }});
         add_hooks(&mut old, CLAUDE_HOOKS).unwrap();
         assert_eq!(old["hooks"]["Stop"], json!([
             { "hooks": [{ "type": "command", "command": "say done" }] },
             { "hooks": [{ "type": "command", "command": "zurafa hook claude" }] }
         ]));
+        assert_eq!(old["hooks"]["PostToolUse"], json!([{ "hooks": [{ "type": "command", "command": "zurafa hook claude" }] }]));
         assert_eq!(old["hooks"]["PreToolUse"], json!([{ "matcher": "AskUserQuestion", "hooks": [{ "type": "command", "command": "zurafa hook claude" }] }]));
 
         let mut odd = json!({ "hooks": { "Stop": "nope" } });
