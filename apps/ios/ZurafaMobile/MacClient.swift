@@ -327,7 +327,8 @@ extension MacClient {
         }
         for _ in 0..<40 where state != .connected { try? await Task.sleep(for: .milliseconds(250)) }
         let record = snapshot?.sessions.values.lazy.compactMap { $0.blocks[pane] }.first?.statuses.shownRecord
-        guard let prompt = prompt ?? record?.prompt, let hash = hash ?? record?.optionsHash else { return openPane = pane }
+        // A hash only for the prompt it was drawn for.
+        guard let prompt = prompt ?? record?.prompt, let hash = hash ?? (record?.prompt == prompt ? record?.optionsHash : nil) else { return openPane = pane }
         // Once more after a moment: the watcher may be confirming the menu again after a redraw.
         for attempt in 0..<2 {
             if attempt > 0 { try? await Task.sleep(for: .milliseconds(300)) }

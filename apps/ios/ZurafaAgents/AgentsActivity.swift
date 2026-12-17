@@ -13,7 +13,9 @@ struct ZurafaAgentsAttributes: ActivityAttributes {
         var place: String       // "Workspace · Tab"
         var status: String      // "working" | "blocked" | "completed" | "error"
         var message: String?    // status message / pane title, <= 120 chars
-        var permission: Bool    // blocked on a permission prompt that Approve/Deny can answer
+        var permission: Bool    // blocked on a permission prompt that Yes/No can answer
+        var prompt: String?     // the prompt and menu hash Yes/No answer; nil from an older Mac
+        var hash: String?
     }
     struct ContentState: Codable, Hashable {
         var agents: [Agent]     // at most 6, blocked first, then working, then completed/error
@@ -23,25 +25,47 @@ struct ZurafaAgentsAttributes: ActivityAttributes {
     var mac: String             // Mac's name, static
 }
 
-/// Approve or Deny from the Live Activity. A LiveActivityIntent in the app target runs in the app's
-/// process, where it answers like the notification's buttons do.
+/// Yes or No from the Live Activity, for the prompt and menu it showed. A LiveActivityIntent in the app
+/// target runs in the app's process, where it answers like the notification's buttons do.
 struct AnswerPermissionIntent: LiveActivityIntent {
     static var title: LocalizedStringResource = "Answer Permission"
     // Unlocking first: approving runs a command on the Mac.
     static var authenticationPolicy = IntentAuthenticationPolicy.requiresAuthentication
 
     @Parameter(title: "Pane") var pane: String
-    @Parameter(title: "Approve") var approve: Bool
+    @Parameter(title: "Key") var key: String
+    @Parameter(title: "Prompt") var prompt: String
+    @Parameter(title: "Menu") var hash: String
 
     init() {}
-    init(pane: String, approve: Bool) {
+    init(pane: String, key: String, prompt: String, hash: String) {
         self.pane = pane
-        self.approve = approve
+        self.key = key
+        self.prompt = prompt
+        self.hash = hash
     }
 
     func perform() async throws -> some IntentResult {
         #if !WIDGET
-        await Notifications.answer(pane, approve: approve)
+        await Notifications.answer(pane, key: key, prompt: prompt, hash: hash)
+        #endif
+        return .result()
+    }
+}
+
+/// "More…" on the Live Activity: opens the app on the pane, where the card shows every option.
+struct OpenPaneIntent: LiveActivityIntent {
+    static var title: LocalizedStringResource = "Open Pane"
+    static var openAppWhenRun = true
+
+    @Parameter(title: "Pane") var pane: String
+
+    init() {}
+    init(pane: String) { self.pane = pane }
+
+    func perform() async throws -> some IntentResult {
+        #if !WIDGET
+        await MainActor.run { MacClient.shared.openPane = pane }
         #endif
         return .result()
     }

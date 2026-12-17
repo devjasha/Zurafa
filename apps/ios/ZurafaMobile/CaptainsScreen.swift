@@ -69,7 +69,11 @@ import SwiftUI
 
     #if DEBUG
     /// Shows `list` as if read from the Mac, which isn't asked: for screenshots.
-    func preview(_ list: [Captain]) {
+    /// Permission prompts shown in place of the Mac's, by pane, for screenshots.
+    var previewPrompts: [String: ProgramStatus] = [:]
+
+    func preview(_ list: [Captain], prompts: [String: ProgramStatus] = [:]) {
+        previewPrompts = prompts
         byHost = ["": list]
         publish()
         read = true
@@ -132,6 +136,17 @@ import SwiftUI
             mac.openPane = pane
             open = false
         }
+    }
+
+    /// The permission prompt pane `pane` of `c` shows, with its menu, when its card can answer it: a
+    /// pane on this Mac, whose record the phone reads.
+    func prompt(_ pane: String, of c: Captain) -> ProgramStatus? {
+        guard c.host == nil else { return nil }
+        #if DEBUG
+        if let r = previewPrompts[pane] { return r }
+        #endif
+        let r = MacClient.shared.snapshot?.sessions.values.lazy.compactMap { $0.blocks[pane] }.first?.statuses.shownRecord
+        return r?.state == "blocked" && r?.kind == "permission" && r?.options != nil ? r : nil
     }
 
     /// Remote members of `c` ("NAME@HOST") whose host isn't read here, so only `remoteSeen` tells of them.
@@ -401,8 +416,11 @@ struct CaptainsScreen: View {
 /// members under their lead, or only the leads. Above them, everything waiting on you. A row pushes "zur:ID".
 struct ZursList: View {
     @ObservedObject private var captains = PhoneCaptains.shared
+    @ObservedObject private var mac = MacClient.shared
     @State private var query = ""
     @State private var creating = false
+    /// Waiting rows opened into their approval card, by pane.
+    @State private var expanded: Set<String> = []
     /// Team members hidden, leads kept; remembered on this phone. A search shows every match anyway.
     @AppStorage("zursLeadsOnly") private var leadsOnly = false
 
@@ -411,7 +429,11 @@ struct ZursList: View {
         let shown = tree.filter { e in
             query.isEmpty ? !leadsOnly || e.depth == 0 : e.captain.name.localizedCaseInsensitiveContains(query) || e.captain.message.localizedCaseInsensitiveContains(query)
         }
-        let blocked = captains.list.flatMap { c in c.crew.filter { $0.status == "blocked" }.map { (zur: c, crew: $0) } }
+        // Crew members, and Zurs whose own pane waits on a permission prompt.
+        let blocked = captains.list.flatMap { c in
+            c.crew.filter { $0.status == "blocked" }.map { (zur: c, crew: Optional($0), pane: $0.pane) }
+                + (c.status == "blocked" ? c.pane.flatMap { p in captains.prompt(p, of: c).map { _ in [(zur: c, crew: nil, pane: p)] } } ?? [] : [])
+        }
         List {
             if captains.list.isEmpty {
                 Text("A Zur is an agent on your Mac, or on one of its remote hosts, that leads a crew of agents, keeps its plan in files, and only asks you what needs you.")
@@ -426,10 +448,18 @@ struct ZursList: View {
                                          detail: r.need.kind.capitalized + (r.asker.id == r.holder.id ? "" : " · \(r.holder.name)'s team"))
                         }
                     }
-                    ForEach(blocked, id: \.crew.id) { e in
-                        Button { captains.openCrew(e.crew, of: e.zur) } label: {
-                            WaitingLabel(symbol: "exclamationmark", name: e.crew.label.isEmpty ? e.crew.pane : e.crew.label,
-                                         text: e.crew.message.isEmpty ? ZurStatus.word("blocked") : plainLine(e.crew.message), detail: "\(e.zur.name)'s crew")
+                    ForEach(blocked, id: \.pane) { e in
+                        let asking = captains.prompt(e.pane, of: e.zur)
+                        let open = { if let crew = e.crew { captains.openCrew(crew, of: e.zur) } else { mac.openPane = e.pane; captains.open = false } }
+                        let name = e.crew.map { $0.label.isEmpty ? $0.pane : $0.label } ?? e.zur.name
+                        let said = asking.flatMap(\.title) ?? e.crew.map { $0.message.isEmpty ? ZurStatus.word("blocked") : plainLine($0.message) } ?? ""
+                        // A prompt the card can answer opens into it; anything else opens the pane.
+                        Button { asking == nil ? open() : expanded.formSymmetricDifference([e.pane]) } label: {
+                            WaitingLabel(symbol: "exclamationmark", name: name, text: said, detail: e.crew == nil ? "Zur" : "\(e.zur.name)'s crew")
+                        }
+                        .accessibilityHint(asking == nil ? "Opens its chat" : expanded.contains(e.pane) ? "Hides the options" : "Shows the options")
+                        if let asking, expanded.contains(e.pane) {
+                            ApprovalCard(pane: e.pane, record: asking, openChat: open)
                         }
                     }
                 } header: {
@@ -459,6 +489,9 @@ struct ZursList: View {
         .sheet(isPresented: $creating) { NewCaptainScreen() }
         .refreshable { await captains.refresh() }
         .task { await captains.poll() }
+        #if DEBUG
+        .onAppear { if let pane = UserDefaults.standard.string(forKey: "sampleExpand") { expanded.insert(pane) } }
+        #endif
     }
 }
 
@@ -986,8 +1019,18 @@ struct SampleZurs: View {
                 CaptainsScreen()
             }
         }
-        .onAppear { PhoneCaptains.shared.preview(Self.zurs) }
+        .onAppear { PhoneCaptains.shared.preview(Self.zurs, prompts: Self.prompts) }
     }
+
+    static let prompts: [String: ProgramStatus] = [
+        "t41": ProgramStatus(state: "blocked", kind: "permission", title: "Run a command", msg: "Push the branch for review",
+                             prompt: "a1b2c3", detail: "git push origin rs-approval-ui",
+                             options: ["Yes", "Yes, and don’t ask again for git push commands in /Users/me/Projects/Zurafa",
+                                       "No, and tell Claude what to do differently (esc)"], seen: 4096, cursor: 1),
+        "t5": ProgramStatus(state: "blocked", kind: "permission", title: "Run a command", prompt: "d4e5f6",
+                            detail: "pnpm test --filter billing", options: ["Yes, proceed (y)", "No, and tell Codex what to do differently (esc)"],
+                            seen: 2048, cursor: 1),
+    ]
 
     static let zurs: [Captain] = {
         let crew = { (pane: String, label: String, status: String, message: String) -> [String: Any] in
@@ -1001,7 +1044,7 @@ struct SampleZurs: View {
             ["name": "reshiram", "lead": "giratina", "pane": "t3", "status": "done", "message": "Zurafa 0.1.64 is out on Mac, Windows and iPhone."],
             ["name": "victini", "lead": "giratina", "pane": "t4", "status": "done", "message": "Verdict: OK. Both fixes are right.",
              "crew": [crew("t52", "quote-check", "done", "All seven pages loaded.")]],
-            ["name": "rayquaza", "pane": "t5", "status": "working", "message": "Running pnpm test in elbe-tool"],
+            ["name": "rayquaza", "pane": "t5", "status": "blocked", "message": "Running pnpm test in elbe-tool"],
             ["name": "latias", "lead": "rayquaza", "pane": "t6", "status": "working", "message": "Running the billing tests",
              "crew": [crew("t61", "months-bundle-fix", "done", "Fixed all three bugs, one commit."), crew("t62", "m1-06-auth", "error", "Tests failed: 2 of 14")]],
             ["name": "entei", "lead": "rayquaza", "pane": "t7", "status": "idle", "message": ""],

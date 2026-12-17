@@ -55,4 +55,17 @@ final class PhonePushTests: XCTestCase {
         // Codex's "don't ask again" writes the user's global Codex rules: not from a notification.
         XCTAssertEqual(PhonePush.alwaysOption(["Yes, proceed (y)", "Yes, and don't ask again for this command (p)", "No (esc)"], program: .codex), nil)
     }
+
+    func testTheLiveActivityCarriesThePromptAndHashOnlyWhenAnswerable() throws {
+        let asking = PhonePush.Agent(pane: "t1", name: "Claude Code", symbol: "sparkle", place: "W · T", status: "blocked",
+                                     message: "git push", permission: true, prompt: "a1b2", hash: "6a7b8399c1ed")
+        let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(asking)) as? [String: Any]
+        XCTAssertEqual(json?["prompt"] as? String, "a1b2")
+        XCTAssertEqual(json?["hash"] as? String, "6a7b8399c1ed")
+        XCTAssertNil(json?["options"], "never the labels")
+        let working = PhonePush.Agent(pane: "t2", name: "Codex", symbol: "sparkle", place: "W · T", status: "working", permission: false)
+        let plain = try JSONSerialization.jsonObject(with: JSONEncoder().encode(working)) as? [String: Any]
+        XCTAssertNil(plain?["prompt"])
+        XCTAssertEqual(try JSONDecoder().decode(PhonePush.Agent.self, from: JSONEncoder().encode(asking)), asking)
+    }
 }

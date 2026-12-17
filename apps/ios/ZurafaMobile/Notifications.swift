@@ -5,17 +5,18 @@ import UIKit
 /// Agent notifications from the Mac, pushed through the relay while the app is closed. Like the Mac's
 /// banners: tap to open the pane; a permission prompt can be approved or denied from the banner.
 final class Notifications: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
-    static let permission = "permission"
-
     func application(_ app: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         let center = UNUserNotificationCenter.current()
         center.delegate = self
-        // Unlocking first: approving runs a command on the Mac.
-        center.setNotificationCategories([UNNotificationCategory(
-            identifier: Self.permission,
-            actions: [UNNotificationAction(identifier: "approve", title: "Approve", options: .authenticationRequired),
-                      UNNotificationAction(identifier: "deny", title: "Deny", options: [.destructive, .authenticationRequired])],
-            intentIdentifiers: [])])
+        // Unlocking first: approving runs a command on the Mac. Never auto mode from here: that needs the card's second tap.
+        let yes = UNNotificationAction(identifier: "yes", title: "Yes", options: .authenticationRequired)
+        let always = UNNotificationAction(identifier: "always", title: "Yes, always allow this", options: .authenticationRequired)
+        let no = UNNotificationAction(identifier: "no", title: "No", options: [.destructive, .authenticationRequired])
+        let open = UNNotificationAction(identifier: "open", title: "Open", options: .foreground)
+        center.setNotificationCategories([
+            UNNotificationCategory(identifier: "permission", actions: [yes, no, open], intentIdentifiers: []),
+            UNNotificationCategory(identifier: "permission-always", actions: [yes, always, no, open], intentIdentifiers: []),
+        ])
         watchActivities()
         return true
     }
@@ -40,10 +41,15 @@ final class Notifications: NSObject, UIApplicationDelegate, UNUserNotificationCe
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        guard let pane = response.notification.request.content.userInfo["pane"] as? String else { return }
+        let info = response.notification.request.content.userInfo
+        guard let pane = info["pane"] as? String else { return }
+        // Option 1 is Yes on every menu; the push names the always option's number.
+        let key = ["yes": "1", "no": "no", "always": (info["always"] as? Int).map(String.init)][response.actionIdentifier] ?? nil
         switch response.actionIdentifier {
-        case "approve", "deny":
-            await Self.answer(pane, approve: response.actionIdentifier == "approve")
+        case "yes", "no", "always":
+            // Only the prompt the push showed: without it, the pane opens instead.
+            guard let key, let prompt = info["prompt"] as? String, let hash = info["hash"] as? String else { return await MainActor.run { MacClient.shared.openPane = pane } }
+            await Self.answer(pane, key: key, prompt: prompt, hash: hash)
         case _ where pane.hasPrefix("hermes:"):
             await MainActor.run { MacClient.shared.openHermes(chat: String(pane.dropFirst(7))) }
         default:
@@ -51,12 +57,12 @@ final class Notifications: NSObject, UIApplicationDelegate, UNUserNotificationCe
         }
     }
 
-    /// From a notification's or the Live Activity's buttons.
-    static func answer(_ pane: String, approve: Bool) async {
+    /// From a notification's or the Live Activity's buttons: types only into the prompt and menu they showed.
+    static func answer(_ pane: String, key: String, prompt: String, hash: String) async {
         let app = await UIApplication.shared
         // The answer needs a few seconds of connecting while the app may be in the background.
         let task = await app.beginBackgroundTask()
-        await MacClient.shared.answerPermission(pane, key: approve ? "yes" : "no")
+        await MacClient.shared.answerPermission(pane, key: key, prompt: prompt, hash: hash)
         await app.endBackgroundTask(task)
     }
 

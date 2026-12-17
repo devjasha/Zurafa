@@ -76,9 +76,12 @@ struct AgentRow: View {
                 Text(agent.message ?? status.label).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 4)
-            if agent.permission {
-                Button("Deny", intent: AnswerPermissionIntent(pane: agent.pane, approve: false)).tint(.red)
-                Button("Approve", intent: AnswerPermissionIntent(pane: agent.pane, approve: true)).buttonStyle(.borderedProminent)
+            if agent.permission, let prompt = agent.prompt, let hash = agent.hash {
+                Button("No", intent: AnswerPermissionIntent(pane: agent.pane, key: "no", prompt: prompt, hash: hash)).tint(.red)
+                Button("Yes", intent: AnswerPermissionIntent(pane: agent.pane, key: "1", prompt: prompt, hash: hash)).buttonStyle(.borderedProminent)
+                Button("More…", intent: OpenPaneIntent(pane: agent.pane))
+            } else if agent.status == "blocked" {
+                Button("Open", intent: OpenPaneIntent(pane: agent.pane))
             } else {
                 Text(status.label).font(.caption.weight(.medium)).foregroundStyle(status.color)
             }
@@ -128,7 +131,7 @@ struct AgentBadge: View {
 } contentStates: {
     ZurafaAgentsAttributes.ContentState(agents: [
         .init(pane: "1", name: "Claude Code", glyph: "claude", symbol: "sparkle", color: 0xD97757, place: "Zurafa · Live Activity",
-              status: "blocked", message: "Run xcodebuild?", permission: true),
+              status: "blocked", message: "xcodebuild -scheme ZurafaMobile", permission: true, prompt: "a1b2", hash: "6a7b8399c1ed"),
         .init(pane: "2", name: "Codex", glyph: "openai", symbol: "sparkle", color: nil, place: "Site · Docs",
               status: "working", message: "Editing push.js", permission: false),
         .init(pane: "3", name: "Pi", glyph: "pi", symbol: "sparkle", color: 0x7394EB, place: "Rust · Daemon",
