@@ -361,6 +361,7 @@ function draw() {
   if (!s) return;
   for (const id of [...panes.keys()]) if (!home(id)) panes.get(id).close();
   if (w) for (const id of Model.panes(w)) { dismiss(id); if (states.get(id) === 'done') seen.add(id); }
+  drawPreview();
   drawBar(s, w);
   stage(s, w);
   drawDashboard();
@@ -378,7 +379,7 @@ function tabInfo(s, w) {
   const keys = [f, ...ids.filter((x) => x !== f)].map((x) => ({ program: metaOf(x).program, zur: captains.list.find((c) => zurPane(c) === x) || null }));
   const name = tabName(w, keys[0].zur ? { title: keys[0].zur.name } : m);
   return { w, on: s.session_id === space && w === tab(), name, cwd: name.endsWith(m.cwd) ? '' : m.cwd, keys, m,
-    working: working(s, [...ids, ...agents]), done: doneUnseen(ids), agents, key: w.window_id };
+    working: working(s, [...ids, ...agents]), done: doneUnseen(ids) || previewUnseen(s, ids), agents, key: w.window_id };
 }
 /** What a tab's redraw hangs on: not its meta, and of its Zurs only who they are and their pictures. */
 const tabKey = (t) => ({ ...t, m: 0, w: t.w.selected_block, keys: t.keys.map((k) => [k.program, k.zur && [zurId(k.zur), k.zur.avatar?.length, k.zur.pixel]]) });
@@ -404,6 +405,7 @@ function spaceButton(s) {
   b.id = 'space'; b.dataset.k = 'space'; b.title = 'Switch workspace (Ctrl+Shift+K)';
   col.append(el('b', '', s.label), el('span', '', hostLabel(s)));
   b.append(s.remote ? glyph('ssh', 14) : icon('laptop', 16), col);
+  if ([...previews.values()].some((p) => p.unseen)) b.append(el('i', 'bead'));
   b.onclick = sessionPicker;
   return b;
 }
@@ -421,7 +423,7 @@ function drawBar(s, w) {
   $('bar').hidden = vertical && !sideHidden;
   side.hidden = !vertical || sideHidden;
   const stats = Object.keys(s.blocks).map((id) => metaOf(id).statuses.map(([, r]) => r.state));
-  const common = [s.session_id, s.label, link.up, link.error, notice, stats, vertical, sideHidden, hermes.state, hermes.open, captains.open, needCount(), captains.list.length, captainsBarKey()];
+  const common = [s.session_id, s.label, link.up, link.error, notice, stats, [...previews.values()].map((p) => p.unseen), vertical, sideHidden, hermes.state, hermes.open, captains.open, needCount(), captains.list.length, captainsBarKey()];
   const info = (x) => x.windows.map((t) => tabInfo(x, t));
   if (!$('bar').hidden) {
     const shown = vertical ? [] : info(s).filter((t) => t.on || !Model.nested(s.windows, s.blocks, t.w));
@@ -564,6 +566,90 @@ function focus() {
   if (!p || $('dialog').open || veil || popped) return;
   if (p.chat) p.chat.input.text.focus(); else p.term.focus();
 }
+
+// ---- a pane's file preview, beside its workspace's panes (the Mac's FilePreviewPane)
+
+const previews = new Map(); // workspace → { path, host, skipped, pane, unseen }
+let shownPreview = null; // what the panel shows: { p, kind, text, src, ext, ask }
+const previewHead = el('div', 'head'), previewAsk = el('div', 'ask'), previewBody = el('div', 'pvbody'), previewGrip = el('div', 'pvgrip');
+const previewPanel = add(el('aside'), previewGrip, previewHead, previewAsk, previewBody);
+previewPanel.id = 'preview'; previewPanel.hidden = true; previewAsk.hidden = true;
+previewPanel.style.width = `${Number(localStorage.previewWidth) || 420}px`;
+$('body').append(previewPanel);
+
+/** `terminal.preview_requested`: opens in the pane's workspace, or puts a dot on its tab. A remote one names its host. */
+function previewRequested(ev) {
+  const p = ev.payload || {}, x = home(ev.block_id)?.session_id || ev.session_id;
+  if (typeof p.path !== 'string' || !x) return;
+  previews.set(x, { path: p.path, host: typeof p.host === 'string' ? p.host : '', skipped: Array.isArray(p.skipped) ? p.skipped.map(String) : [], pane: ev.block_id, unseen: x !== space });
+  draw();
+}
+const previewUnseen = (s, ids) => { const p = previews.get(s.session_id); return !!p?.unseen && ids.includes(p.pane); };
+const isAgent = (id) => ['claude', 'codex', 'pi'].includes(metaOf(id).program);
+
+function drawPreview() {
+  for (const k of previews.keys()) if (!snap.sessions[k]) previews.delete(k);
+  const p = previews.get(space);
+  if (p) p.unseen = false;
+  previewPanel.hidden = !p;
+  if (!p) { if (shownPreview) { shownPreview = null; zurafa.previewClose(); } return; }
+  if (shownPreview?.p !== p) {
+    const s = shownPreview = { p, kind: 'loading' };
+    zurafa.previewOpen(p.path, p.pane).then((r) => {
+      if (shownPreview !== s) { if (!shownPreview) zurafa.previewClose(); return; }
+      Object.assign(s, r);
+      drawPreviewBody();
+      placePreview();
+    });
+    drawPreviewBody();
+  }
+  drawPreviewHead();
+  placePreview();
+}
+function drawPreviewHead() {
+  const s = shownPreview, p = s.p, name = p.path.split(/[\\/]/).pop() || p.path, col = el('span', 'col');
+  part(previewHead, [p.path, p.host, p.skipped], () => {
+    add(col, el('b', '', name), el('span', '', p.host ? `from ${p.host}` : p.path));
+    col.title = p.path;
+    const skipped = p.skipped.length && el('span', 'skipped', `${p.skipped.length} skipped`);
+    if (skipped) skipped.title = `Not copied:\n${p.skipped.join('\n')}`;
+    return [icon('file', 14), col, el('span', 'grow'), skipped, tool('x', 'Close Preview', closePreview)];
+  });
+  previewAsk.hidden = !s.ask;
+  part(previewAsk, s.ask || '', () => {
+    const t = el('span', 't', `Ask: ${s.ask}`), paste = el('button', 'btn primary', 'Paste');
+    t.title = s.ask;
+    paste.onclick = () => { const text = s.ask; s.ask = ''; drawPreviewHead(); zurafa.type(p.pane, text, false).then((err) => err && say(err)); };
+    return [t, paste, tool('x', 'Dismiss', () => { s.ask = ''; drawPreviewHead(); }, 11)];
+  });
+}
+function drawPreviewBody() {
+  const s = shownPreview, box = el('div', 'scroll');
+  previewBody.dataset.kind = s.kind;
+  if (s.kind === 'markdown') box.append(ZurafaChat.markdown(s.text));
+  else if (s.kind === 'text') box.append(el('pre', '', s.text));
+  else if (s.kind === 'image') { const i = el('img'); i.src = s.src; i.alt = ''; box.append(i); }
+  else if (s.kind === 'none') box.append(el('div', 'none', `No preview for .${s.ext || 'file'} files`));
+  else if (s.kind === 'missing') box.append(el('div', 'none', 'This file is gone.'));
+  previewBody.replaceChildren(...(s.kind === 'html' || s.kind === 'loading' ? [] : [box]));
+}
+function closePreview() { previews.delete(space); draw(); focus(); }
+/** The HTML page is a view of its own over the panel's body: it follows the panel, and hides under the app's dialogs and menus. */
+function placePreview() {
+  if (shownPreview?.kind !== 'html') return;
+  const r = previewBody.getBoundingClientRect(), covered = previewPanel.hidden || $('dialog').open || veil || popped || activity || !r.width;
+  zurafa.previewPlace(covered ? null : { x: r.left, y: r.top, width: r.width, height: r.height }, isAgent(shownPreview.p.pane));
+}
+zurafa.onPreviewAsk((text) => { if (shownPreview) { shownPreview.ask = text; drawPreviewHead(); } });
+new ResizeObserver(placePreview).observe(previewBody);
+addEventListener('resize', placePreview);
+new MutationObserver(placePreview).observe(document.body, { childList: true });
+new MutationObserver(placePreview).observe($('dialog'), { attributes: true, attributeFilter: ['open'] });
+previewGrip.onpointerdown = (e) => {
+  previewGrip.setPointerCapture(e.pointerId);
+  previewGrip.onpointermove = (m) => { previewPanel.style.width = `${Math.min(innerWidth - 300, Math.max(280, previewPanel.getBoundingClientRect().right - m.clientX))}px`; };
+  previewGrip.onpointerup = () => { previewGrip.onpointermove = previewGrip.onpointerup = null; localStorage.previewWidth = parseInt(previewPanel.style.width, 10); };
+};
 
 // ---- every agent on this PC, grouped by what it is doing
 let activity = null, hoverTimer = 0;
@@ -981,7 +1067,7 @@ zurafa.onLink(async (l) => {
   const before = snap?.instance;
   const first = (await request({ type: 'events.subscribe_all', subscription: 'app' })).snapshot;
   // A restarted daemon reuses pane ids for other terminals.
-  if (before && before !== first.instance) { for (const p of [...panes.values()]) p.close(); fresh = null; states.clear(); seen.clear(); switched.clear(); toasts.length = 0; }
+  if (before && before !== first.instance) { for (const p of [...panes.values()]) p.close(); fresh = null; states.clear(); seen.clear(); switched.clear(); toasts.length = 0; previews.clear(); }
   for (const p of panes.values()) if (p.opened) p.attach();
   if (localStorage.listen === 'yes') request({ type: 'server.listen', enable: true, limit: localStorage.limit !== 'no', hostname: localStorage.hostname }).catch(say);
   take(first);
@@ -1012,7 +1098,7 @@ zurafa.onMessage((m) => {
   else if (m.type === 'size') panes.get(m.terminal)?.sized(m);
   else if (m.type === 'output.gap') { for (const p of panes.values()) if (p.opened) p.attach(); }
   else if (m.type === 'events.gap') request({ type: 'events.resync', subscription: 'app' }).then((r) => take(r.snapshot), say);
-  else if (m.type === 'events.event') refresh();
+  else if (m.type === 'events.event') { if (m.event?.name === 'preview_requested') previewRequested(m.event); refresh(); }
   else if (m.type === 'hermes') hermesEvent(m);
 });
 

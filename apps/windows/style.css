@@ -238,3 +238,17 @@ dialog input:not([type=checkbox]):not([type=range]), dialog select, dialog form 
 #dashboard .seg.blocked, #dashboard .seg.error { background: var(--red); } #dashboard .seg.done { background: var(--green); } #dashboard .seg.exited { background: var(--i10); }
 /* Done and Idle muted, so Working and Blocked stand out: a Zur done for hours is no long bright bar. */
 #dashboard .seg.done, #dashboard .seg.idle { opacity: 0.35; }
+
+/* a pane's file preview, beside the panes; an HTML page is a view of its own laid over .pvbody */
+#preview { width: 420px; min-width: 280px; flex: none; position: relative; display: flex; flex-direction: column; margin: calc(var(--gap) / 2) var(--gap) var(--gap) 0; border-radius: var(--radius); overflow: hidden; background: color-mix(in srgb, var(--tint) 30%, transparent); box-shadow: 0 0 0 0.5px #00000080; }
+#body.vertical #preview { margin-top: var(--gap); } :root:is([data-platform=win32], [data-platform=linux]) #body.vertical #preview { margin-top: 40px; }
+#preview .head { color: var(--ink); height: 44px; padding-left: 14px; border-bottom: 0.5px solid var(--i10); }
+#preview .head .col { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; } #preview .head .col b, #preview .head .col span { overflow: hidden; text-overflow: ellipsis; }
+#preview .head .col span, #preview .skipped { font-size: 10px; color: var(--soft); } #preview .skipped { padding: 2px 6px; border-radius: 8px; background: var(--i6); }
+#preview .ask { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 14px; border-bottom: 0.5px solid var(--i10); background: var(--i6); }
+#preview .ask .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pvbody { flex: 1; min-height: 0; position: relative; display: flex; } .pvbody > .scroll { flex: 1; padding: 12px 16px; user-select: text; }
+.pvbody pre { margin: 0; font: 11.5px/1.5 var(--mono); white-space: pre; overflow-x: auto; } .pvbody img { display: block; max-width: 100%; max-height: 100%; margin: auto; object-fit: contain; }
+.pvbody[data-kind=image] > .scroll { display: flex; } .pvbody .none { height: 100%; display: grid; place-content: center; color: var(--soft); }
+.pvgrip { position: absolute; left: 0; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 2; }
+.space { position: relative; } .space .bead { left: 10px; top: 0; }

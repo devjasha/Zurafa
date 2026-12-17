@@ -608,3 +608,53 @@ test('attach: the main process\'s own daemon replies never reach the page, and t
   await assert.rejects(lost, /Lost/);
   await assert.rejects(asks(() => false).ask({ type: 'events.snapshot' }), /Not connected/);
 });
+
+test('preview: the scheme serves only inside the page folder', () => {
+  const fs = require('fs'), os = require('os'), path = require('path'), P = require('./preview');
+  const top = fs.mkdtempSync(path.join(os.tmpdir(), 'zpv-')), root = path.join(top, 'page');
+  fs.mkdirSync(path.join(root, 'img'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'a.html'), 'x'); fs.writeFileSync(path.join(root, 'img', 'b.png'), 'x'); fs.writeFileSync(path.join(root, '.nonce'), 'x'); fs.writeFileSync(path.join(top, 'secret'), 'x');
+  try { fs.symlinkSync(path.join(top, 'secret'), path.join(root, 'out')); } catch { /* Windows without the right to make links: /out is then simply missing */ }
+  const real = (p) => fs.realpathSync(path.join(root, p));
+  assert.equal(P.inside(root, '/a.html'), real('a.html'));
+  assert.equal(P.inside(root, '/img/b.png'), real('img/b.png'));
+  for (const bad of ['/../secret', '/%2e%2e/secret', '/img/../../secret', '/img%2f..%2f..%2fsecret', '/..%5csecret', '/out', '/.nonce', '/', '/img', '/a.html%00', '/C:x', '/%zz'])
+    assert.equal(P.inside(root, bad), null, bad);
+  fs.rmSync(top, { recursive: true });
+});
+
+test('preview: the page starts with the shim, under its policy', () => {
+  const P = require('./preview');
+  assert.ok(P.CSP.startsWith("default-src zurafa-preview: data: 'unsafe-inline' 'unsafe-eval'"));
+  assert.ok(P.withShim('<!DOCTYPE html><p>x').startsWith(`<!DOCTYPE html>${P.SHIM}<p>`));
+  assert.ok(P.withShim('<p>x').startsWith(P.SHIM));
+  assert.ok(P.SHIM.includes('explain(String(t))') && P.SHIM.includes('delete window.RTCPeerConnection'));
+  assert.ok(P.allowed('zurafa-preview://page/a.png') && P.allowed('data:image/png;base64,'));
+  for (const u of ['https://example.com/', 'http://127.0.0.1/', 'file:///C:/x', 'ws://x/', 'blob:zurafa-preview://page/1', 'devtools://x']) assert.ok(!P.allowed(u), u);
+  assert.deepEqual(['a.HTML', 'b.md', 'c.png', 'd.json', 'e.exe', 'f'].map(P.kindOf), ['html', 'markdown', 'image', 'text', 'none', 'none']);
+});
+
+test('preview: a page types only after a click, into an agent, once a second', () => {
+  const P = require('./preview'), s = (agent) => ({ agent, input: -Infinity, last: -Infinity });
+  assert.equal(P.promptText('  why\r\nthis\x1b[31m?\t '), 'why this [31m?');
+  assert.equal(P.promptText('\n\x07'), null);
+  assert.equal(P.promptText('x'.repeat(900)).length, 500);
+  const load = s(true);
+  assert.equal(P.decide(load, 5000), 'drop'); // at load, no click
+  const shell = s(false);
+  shell.input = 10000;
+  assert.equal(P.decide(shell, 10500), 'ask'); // a shell gets the Paste bar
+  const agent = s(true);
+  agent.input = 20000;
+  assert.deepEqual([P.decide(agent, 20100), P.decide(agent, 20900), P.decide(agent, 21200)], ['type', 'drop', 'type']);
+  assert.equal(P.decide(agent, 22500), 'drop'); // 2.5 s after the click
+});
+
+test('preview: the offline view in Electron', { skip: !electronBinary() && 'Electron is not installed' }, () => {
+  const r = require('child_process').spawnSync(electronBinary(), [require('path').join(__dirname, 'smoke.js')], { encoding: 'utf8', timeout: 60000, env: { ...process.env, ELECTRON_ENABLE_LOGGING: '' } });
+  assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
+});
+function electronBinary() {
+  if (process.platform === 'linux' && !process.env.DISPLAY) return null;
+  try { const p = require('electron'); return typeof p === 'string' && require('fs').existsSync(p) ? p : null; } catch { return null; }
+}

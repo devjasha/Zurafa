@@ -9,6 +9,7 @@ const { trusted, feedURL } = require('./update');
 const { copyOut } = require('./appimage');
 const { kinds, paneId, captainName, orchRefusal } = require('./guard');
 const { MAX, OWN, readFiles, plainPath, gate, asks } = require('./attach');
+const preview = require('./preview');
 
 const win32 = process.platform === 'win32', linux = process.platform === 'linux';
 // Where the daemon, CLI, orch and Tailscale helper are. ZURAFA_BIN runs a local build; an AppImage runs a copy (appimage.js).
@@ -17,7 +18,8 @@ const bin = process.env.ZURAFA_BIN ? path.join(process.env.ZURAFA_BIN)
   : path.join(process.resourcesPath, 'zurafa', 'bin');
 const program = (name) => path.join(bin, win32 ? `${name}.exe` : name);
 const socket = process.env.ZURAFA_SOCKET || path.join(os.homedir(), '.zurafa', 'daemon.sock');
-let window, bridge, quitting = false;
+let window, bridge, pages, quitting = false;
+preview.privileged();
 
 if (!app.requestSingleInstanceLock()) app.quit();
 app.on('second-instance', () => { if (window) { window.restore(); window.focus(); } });
@@ -96,11 +98,34 @@ ipcMain.on('notify', (e, n) => {
   notes.set(pane, note);
   note.show();
 });
-ipcMain.handle('type', (e, pane, text) => new Promise((done) => {
+/** Types into a pane, then presses Enter unless `enter` is false. */
+const type = (pane, text, enter = true) => new Promise((done) => {
   // A pane id is never a flag to the CLI.
-  if (!own(e) || !paneId.test(String(pane))) return done('refused');
-  execFile(program('zurafa'), ['--socket', socket, 'send', String(pane), '--enter', '--', String(text)], { windowsHide: true }, (err, _out, stderr) => done(err ? stderr || err.message : null));
-}));
+  if (!paneId.test(String(pane))) return done('refused');
+  execFile(program('zurafa'), ['--socket', socket, 'send', String(pane), ...(enter === false ? [] : ['--enter']), '--', String(text)], { windowsHide: true }, (err, _out, stderr) => done(err ? stderr || err.message : null));
+});
+ipcMain.handle('type', (e, pane, text, enter) => (own(e) ? type(pane, text, enter) : 'refused'));
+
+/** A pane's preview: HTML opens in its own offline view (preview.js); the page draws the rest from what this reads. */
+ipcMain.handle('preview-open', async (e, file, pane) => {
+  if (!own(e)) return null;
+  pages.close();
+  if (typeof file !== 'string' || !local(file)) return { kind: 'missing' };
+  const kind = preview.kindOf(file);
+  try {
+    const st = await fs.promises.stat(file);
+    if (!st.isFile()) return { kind: 'missing' };
+    if (kind === 'html') { pages.open(file, String(pane)); return { kind }; }
+    if (kind === 'image' && st.size <= 32e6) return { kind, src: `data:${preview.contentType(file)};base64,${(await fs.promises.readFile(file)).toString('base64')}` };
+    if (kind === 'markdown' || kind === 'text') {
+      const h = await fs.promises.open(file);
+      try { const b = Buffer.alloc(Math.min(st.size, 2e6)); await h.read(b, 0, b.length, 0); return { kind, text: b.toString('utf8') }; } finally { await h.close(); }
+    }
+  } catch { return { kind: 'missing' }; }
+  return { kind: 'none', ext: path.extname(file).slice(1).toLowerCase() };
+});
+ipcMain.on('preview-place', (e, rect, agent) => { if (own(e)) pages.place(rect, agent); });
+ipcMain.on('preview-close', (e) => { if (own(e)) pages.close(); });
 
 // The Mac app's own icons and themes: packed beside the page, or read from its sources when run from a checkout.
 const resources = app.isPackaged ? __dirname : path.join(__dirname, '../macos/Sources/Zurafa/Resources');
@@ -213,6 +238,7 @@ app.whenReady().then(() => {
   window.webContents.setWindowOpenHandler(({ url }) => { openLink(url); return { action: 'deny' }; });
   window.webContents.on('will-navigate', (e) => e.preventDefault());
   window.webContents.session.setPermissionRequestHandler((_w, _p, done) => done(false));
+  pages = preview.viewer(window, { type: (pane, text) => type(pane, text, false), ask: (text) => tell('preview-ask', text) });
   window.loadFile(path.join(__dirname, 'index.html'));
   checkForUpdates();
 });
