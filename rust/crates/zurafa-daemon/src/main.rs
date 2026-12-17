@@ -13,6 +13,7 @@ mod login;
 mod mcp;
 mod osc7501;
 mod protocol;
+mod preview;
 mod pty;
 mod push;
 mod remote;

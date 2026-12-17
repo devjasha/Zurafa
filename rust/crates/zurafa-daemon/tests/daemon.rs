@@ -391,6 +391,17 @@ fn v2_layout_commands_and_validation() {
     }
     assert_eq!(c.request(json!({"id":15,"type":"layout.preview","session":"default","block":a,"path":"/tmp/a.md"}))["type"],"ok");
     assert_eq!(c.request(json!({"id":16,"type":"layout.preview","session":"default","block":"nope","path":"/tmp/a.md"}))["type"],"error");
+    // `preview.bundle` sends a page only to the pane that previewed it.
+    let dir = std::env::temp_dir().join(format!("zurafa-bundle-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("p.html"), "<img src=a.png>").unwrap();
+    std::fs::write(dir.join("a.png"), "png").unwrap();
+    let page = dir.join("p.html").to_string_lossy().into_owned();
+    assert_eq!(c.request(json!({"id":18,"type":"layout.preview","session":"default","block":a,"path":page}))["type"],"ok");
+    let bundle = c.request(json!({"id":19,"type":"preview.bundle","session":"default","block":a,"path":page}));
+    assert_eq!((bundle["type"].as_str(), bundle["files"].as_array().map(Vec::len)), (Some("preview.bundle"), Some(2)));
+    assert_eq!(c.request(json!({"id":23,"type":"preview.bundle","session":"default","block":b,"path":page}))["type"],"error");
+    std::fs::remove_dir_all(&dir).unwrap();
     // A report sent over the socket lands on the pane like one its program printed.
     let mut report = |id: u64, block: &str, body: &str| c.request(json!({"id":id,"type":"status.report","session":"default","block":block,"body":body}))["type"].clone();
     assert_eq!(report(30, a, "state=working:id=agent/x1:app=codex"), "ok");

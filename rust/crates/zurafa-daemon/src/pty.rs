@@ -160,6 +160,8 @@ pub struct Terminals {
     /// Answers handed to a bridge, waiting for the host's verdict: the bridge's connection and the waiter.
     verdicts: Mutex<HashMap<u64, (tokio::sync::mpsc::Sender<Value>, mpsc::Sender<bool>)>>,
     calls: AtomicU64,
+    /// Pages each pane previewed lately, the only ones `preview.bundle` sends.
+    pub previews: crate::preview::Recent,
 }
 
 fn err(e: impl ToString) -> String {
@@ -278,6 +280,7 @@ impl Terminals {
             bridges: Mutex::default(),
             verdicts: Mutex::default(),
             calls: AtomicU64::new(0),
+            previews: Default::default(),
         })
     }
 

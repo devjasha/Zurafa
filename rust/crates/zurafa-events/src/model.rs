@@ -115,6 +115,12 @@ pub enum TerminalEvent {
     },
     PreviewRequested {
         path: String,
+        /// The host a remote tab's copy came from; `path` is then a copy in this machine's cache.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        host: Option<String>,
+        /// Files the page uses that were not copied.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        skipped: Vec<String>,
     },
     ProgramStatusChanged {
         id: String,
@@ -298,6 +304,7 @@ mod tests {
             json!({"name":"progress_report","payload":{"state":1,"progress":20}}),
             json!({"name":"clipboard_written","payload":{"text":"copy"}}),
             json!({"name":"preview_requested","payload":{"path":"/tmp/a.md"}}),
+            json!({"name":"preview_requested","payload":{"path":"/c/p.html","host":"mac","skipped":["x.png"]}}),
             json!({"name":"program_status_changed","payload":{"id":"a","record":{"state":"working"},"reason":"report","turn":0}}),
             json!({"name":"program_status_removed","payload":{"ids":["a"],"reason":"clear","turn":1}}),
         ];

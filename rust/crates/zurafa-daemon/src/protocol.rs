@@ -17,6 +17,14 @@ pub enum Msg {
     Ping {
         id: u64,
     },
+    /// A page this pane previewed, with the files it uses, for a remote tab to show (see `preview.rs`).
+    #[serde(rename = "preview.bundle")]
+    PreviewBundle {
+        id: u64,
+        session: String,
+        block: String,
+        path: String,
+    },
     Spawn {
         id: u64,
         cols: u16,

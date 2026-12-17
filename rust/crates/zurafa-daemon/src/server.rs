@@ -122,6 +122,15 @@ fn reply(msg: Msg, t: &Arc<Terminals>, client: &str) -> Option<Value> {
         } => json!({"id":id,"type":"error","message":"already initialized"}),
         Msg::Hello { id, .. } => error(id, "unsupported protocol"),
         Msg::Ping { id } => json!({"id":id,"type":"pong"}),
+        Msg::PreviewBundle { id, session, block, path } => {
+            match t.dispatcher.validate_target(&session, Some(&block)).and_then(|()| crate::preview::bundle(&t.previews, &block, &path)) {
+                Ok(mut v) => {
+                    v["id"] = id.into();
+                    v
+                }
+                Err(e) => error(id, e),
+            }
+        }
         Msg::Spawn {
             id,
             cols,
@@ -948,9 +957,10 @@ async fn request(
             }
             match terms.dispatcher.validate_target(&session, Some(&block)) {
                 Ok(()) => {
+                    terms.previews.remember(&block, &path);
                     terms
                         .dispatcher
-                        .terminal_event(&block, TerminalEvent::PreviewRequested { path });
+                        .terminal_event(&block, TerminalEvent::PreviewRequested { path, host: None, skipped: vec![] });
                     json!({"id":id,"type":"ok"})
                 }
                 Err(e) => error(id, e),
