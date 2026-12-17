@@ -103,6 +103,22 @@ fn request_before_hello_is_rejected() {
 }
 
 #[test]
+fn a_background_shell_leaves_its_pane_done() {
+    // Claude Code 2.1.351 at the end of a turn that left `sleep` running: its task, the Stop hook, its own report.
+    let d = Daemon::start("bgshell");
+    let mut c = d.connect();
+    c.hello();
+    c.request(json!({"id":2,"type":"events.subscribe_all","subscription":"all"}));
+    c.send(json!({"id":3,"type":"layout.tab","session":"default","cols":80,"rows":24,"command":["/bin/sh","-c",r"printf '\033]7501;state=working:app=claude-code\007\033]7501;state=working:app=claude-code:id=bt5:title=U2xlZXA=\007\033]7501;state=done:msg=c3RhcnRlZA==\007\033]7501;state=working:app=claude-code:msg=MSBzaGVsbCBzdGlsbCBydW5uaW5n\007'; sleep 5"]}));
+    let msgs = c.collect(|m| m.iter().filter(|v| event_name(v, "program_status_changed")).count() == 4);
+    let block = of_type(&msgs, "spawned").next().unwrap()["terminal"].as_str().unwrap().to_owned();
+    let snapshot = c.request(json!({"id":4,"type":"events.snapshot"}));
+    let s = &snapshot["snapshot"]["sessions"]["default"]["blocks"][&block]["statuses"];
+    assert_eq!((s["shown"].as_str(), s["records"][""]["state"].as_str(), s["records"][""]["msg"].as_str()), (Some(""), Some("done"), Some("started")));
+    assert_eq!(s["records"]["bt5"]["state"], "working");
+}
+
+#[test]
 fn spawn_status_exit_and_input() {
     let d = Daemon::start("main");
     let mut c = d.connect();
