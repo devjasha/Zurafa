@@ -3,7 +3,7 @@ import XCTest
 @testable import Zurafa
 
 final class PhonePushTests: XCTestCase {
-    private func masked(_ text: String) -> String { PhonePush.maskSecrets(text) }
+    private func masked(_ text: String) -> String { Secrets.mask(text) }
 
     func testEachSecretRuleMasks() {
         // URL query keys token, key, secret, password, sig, signature.
@@ -121,5 +121,30 @@ final class PhonePushTests: XCTestCase {
                 XCTAssertEqual(action.options.contains(.authenticationRequired), action.identifier != "show", "\(category.identifier) \(action.identifier)")
             }
         }
+    }
+
+    /// The iPhone's compact row: inline only a plain Yes and the No option; the command on one line, masked.
+    func testCompactRowAnswersOnlyAPlainYesAndNo() {
+        let claude = ["Yes", "Yes, and don’t ask again for git push commands", "No, and tell Claude what to do differently (esc)"]
+        XCTAssertTrue(ProgramStatus.plainYes(claude))
+        XCTAssertEqual(ProgramStatus.noOption(claude), 3)
+        XCTAssertFalse(ProgramStatus.plainYes(["Yes, and use auto mode", "Yes, manually approve edits", "No, keep planning"]))
+        XCTAssertFalse(ProgramStatus.plainYes(["Yes, and don't ask again for this command", "No"]), "an 'always' option 1")
+        XCTAssertFalse(ProgramStatus.plainYes(["Update now", "Skip", "Skip until next version"]), "Codex's update menu")
+        XCTAssertNil(ProgramStatus.noOption(["Update now", "Skip"]))
+        XCTAssertFalse(ProgramStatus.plainYes([]))
+    }
+
+    func testCompactRowLine() {
+        func line(_ title: String?, _ detail: String?) -> String {
+            ProgramStatus(state: "blocked", kind: "permission", title: title, detail: detail).oneLine
+        }
+        XCTAssertEqual(line("Run a command", "git push origin main"), "$ git push origin main")
+        XCTAssertEqual(line("Run a command", "pnpm test\n  && pnpm lint"), "$ pnpm test && pnpm lint")
+        XCTAssertEqual(line("Run a command", "curl -H 'Authorization: Bearer abc123' https://x.dev"), "$ curl -H 'Authorization: •••' https://x.dev")
+        XCTAssertEqual(line("Edit deploy.yml", "/p/deploy.yml\nsecret: hunter2"), "✎ deploy.yml", "an edit shows only its file")
+        XCTAssertEqual(line("Fetch docs.example.com", "https://docs.example.com/a?token=xyz"), "↗ docs.example.com")
+        XCTAssertEqual(line("Use github · create_issue", #"{"title":"x"}"#), "Use github · create_issue")
+        XCTAssertEqual(line(nil, nil), "Needs approval")
     }
 }

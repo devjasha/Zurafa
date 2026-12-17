@@ -60,6 +60,70 @@ extension ProgramStatus {
               agent == "codex" || labels.contains(where: { $0.contains("Codex") }) else { return nil }
         return Self.codexRulesWarning
     }
+
+    /// Option 1 says Yes, not "always" or auto mode: the one Yes a list row or ⌘↩ may answer.
+    static func plainYes(_ labels: [String]) -> Bool {
+        guard let first = labels.first else { return false }
+        return first.lowercased().hasPrefix("yes") && !first.localizedCaseInsensitiveContains("auto mode") && alwaysOption(labels) != 1
+    }
+
+    /// The No a list row may answer: the last option that starts with "No", from 1; nil when none does.
+    static func noOption(_ labels: [String]) -> Int? {
+        labels.lastIndex { $0.lowercased().hasPrefix("no") }.map { $0 + 1 }
+    }
+
+    /// The prompt on one line, for a list read at a glance, secrets masked: "$ command", "✎ file" for an edit,
+    /// "↗ host" for a fetch, else what it wants.
+    var oneLine: String {
+        let title = self.title ?? "Needs approval"
+        if title.hasPrefix("Edit ") { return "✎ " + title.dropFirst(5) }
+        if title.hasPrefix("Fetch ") { return "↗ " + title.dropFirst(6) }
+        let command = (detail ?? "").split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " ")
+        return title == "Run a command" && !command.isEmpty ? "$ " + Secrets.mask(command) : Secrets.mask(title)
+    }
+}
+
+/// Masking what looks like a secret in a command, a header, a URL or JSON: for pushes, the lock screen and the
+/// iPhone's list rows. Foundation only, so the Mac and the iPhone share it.
+enum Secrets {
+    private static let masks: [(NSRegularExpression, String)] = [
+        // JSON string values whose key says key, token, secret, password or auth (an MCP tool's input is JSON).
+        (#"(?i)("(?:[^"\\]|\\.)*(?:key|token|secret|password|auth)(?:[^"\\]|\\.)*"\s*:\s*)"(?:[^"\\]|\\.)*""#, "$1\"•••\""),
+        // Header values: Authorization, Cookie, and any header whose name says key, token, secret or auth.
+        (#"(?i)\b((?:[a-z0-9-]*(?:key|token|secret|auth)[a-z0-9-]*|cookie|set-cookie)\s*:\s*)[^'"\n]+"#, "$1•••"),
+        // user:pass@ in a URL.
+        (#"(?i)\b([a-z][a-z0-9+.-]*://[^/\s:@]+):[^/\s@]+@"#, "$1:•••@"),
+        // URL query values for keys that name a secret.
+        (##"(?i)([?&][a-z0-9_.-]*(?:token|key|secret|password|sig|signature)=)[^&\s'"#]+"##, "$1•••"),
+        // curl -u user:pass.
+        (#"(?<=^|\s)(-u|--user)(\s+|=)([^\s:]+):\S+"#, "$1$2$3:•••"),
+        // --password X, --token X (and =X).
+        (#"(?<=^|\s)(--password|--token)(\s+|=)\S+"#, "$1$2•••"),
+        // mysql's -pPASSWORD; -p alone (a port, a prompt) stays.
+        (#"(?<=^|\s)-p[^\s=-]\S*"#, "-p•••"),
+        // At a word's start, as the shell sets them: NAME_TOKEN=, NAME_KEY=, NAME_SECRET=, NAME_PASSWORD=, and bare TOKEN=, SECRET=, PASSWORD=.
+        (#"(?i)(?<=^|[\s;(])((?:[a-z0-9_]*_)?(?:token|secret|password|passwd)|[a-z0-9_]*_key)=(?:"[^"]*"|'[^']*'|\S+)"#, "$1=•••"),
+        // Known key formats, at 20 characters or more.
+        (#"\b(?=[A-Za-z0-9_-]{20,})(?:sk-|ghp_|github_pat_|xox[a-z]-|AKIA)[A-Za-z0-9_-]+"#, "•••"),
+    ].map { (try! NSRegularExpression(pattern: $0.0), $0.1) }
+    // shortcut: '/' ends a run, so paths stay readable; a base64 secret with '/' in it is masked only in its long pieces.
+    private static let longRun = try! NSRegularExpression(pattern: #"[A-Za-z0-9+=_-]{32,}"#)
+
+    /// `text` with what looks like a secret replaced by •••: best effort, before it goes to the relay or
+    /// into a list read at a glance.
+    static func mask(_ text: String) -> String {
+        var out = text
+        for (regex, template) in masks {
+            out = regex.stringByReplacingMatches(in: out, range: NSRange(out.startIndex..., in: out), withTemplate: template)
+        }
+        // Long base64 or hex runs (- and _ count), with both letters and digits, as tokens have.
+        for match in longRun.matches(in: out, range: NSRange(out.startIndex..., in: out)).reversed() {
+            guard let range = Range(match.range, in: out) else { continue }
+            let run = out[range]
+            if run.contains(where: \.isLetter) && run.contains(where: \.isNumber) { out.replaceSubrange(range, with: "•••") }
+        }
+        return out
+    }
 }
 
 struct StatusRecords: Codable {

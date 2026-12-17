@@ -685,7 +685,7 @@ enum EditorKind: String, Identifiable {
         pushedPrompts[pane] = prompt
         let tabLabel = tabs(in: session).first { $0.panes.contains(pane) }?.label
         let subtitle = [session.label, tabLabel].compactMap { $0 }.joined(separator: " · ")
-        let title = "\(m.program.title) · \(PhonePush.maskSecrets(record.title ?? "needs you"))"
+        let title = "\(m.program.title) · \(Secrets.mask(record.title ?? "needs you"))"
         PhonePush.send(pane: pane, thread: session.sessionID, title: title, subtitle: subtitle, body: PhonePush.approvalBody(record),
                        answerable: approval != nil, approval: approval)
     }

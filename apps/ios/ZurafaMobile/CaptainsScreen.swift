@@ -419,8 +419,10 @@ struct ZursList: View {
     @ObservedObject private var mac = MacClient.shared
     @State private var query = ""
     @State private var creating = false
-    /// Waiting rows opened into their approval card, by pane.
-    @State private var expanded: Set<String> = []
+    /// The prompt whose sheet is open: its full command and every option.
+    @State private var sheet: PromptSheet?
+    /// Panes whose row just answered, so a second tap can't answer again.
+    @State private var sending: Set<String> = []
     /// Team members hidden, leads kept; remembered on this phone. A search shows every match anyway.
     @AppStorage("zursLeadsOnly") private var leadsOnly = false
 
@@ -450,17 +452,12 @@ struct ZursList: View {
                     }
                     ForEach(blocked, id: \.pane) { e in
                         let asking = captains.prompt(e.pane, of: e.zur)
-                        let open = { if let crew = e.crew { captains.openCrew(crew, of: e.zur) } else { mac.openPane = e.pane; captains.open = false } }
                         let name = e.crew.map { $0.label.isEmpty ? $0.pane : $0.label } ?? e.zur.name
-                        let said = asking.flatMap(\.title) ?? e.crew.map { $0.message.isEmpty ? ZurStatus.word("blocked") : plainLine($0.message) } ?? ""
-                        // A prompt the card can answer opens into it; anything else opens the pane.
-                        Button { asking == nil ? open() : expanded.formSymmetricDifference([e.pane]) } label: {
-                            WaitingLabel(symbol: "exclamationmark", name: name, text: said, detail: e.crew == nil ? "Zur" : "\(e.zur.name)'s crew")
-                        }
-                        .accessibilityHint(asking == nil ? "Opens its chat" : expanded.contains(e.pane) ? "Hides the options" : "Shows the options")
-                        if let asking, expanded.contains(e.pane) {
-                            ApprovalCard(pane: e.pane, record: asking, agent: e.crew?.agent ?? (e.crew == nil ? e.zur.agent : nil), openChat: open)
-                        }
+                        let said = e.crew.map { $0.message.isEmpty ? ZurStatus.word("blocked") : plainLine($0.message) } ?? ""
+                        PromptRow(name: name, place: e.crew == nil ? "Zur" : "\(e.zur.name)'s crew", asking: asking, said: said,
+                                  since: asking?.prompt.map(Self.since), sending: sending.contains(e.pane),
+                                  open: { open(e) }, more: { sheet = PromptSheet(pane: e.pane, prompt: asking?.prompt ?? "", name: name) },
+                                  answer: { answer(e.pane, $0, asking) })
                     }
                 } header: {
                     Text("Waiting on you · \(captains.requests.count + blocked.count)")
@@ -487,11 +484,129 @@ struct ZursList: View {
         .searchable(text: $query, prompt: "Search")
         .toolbar { ToolbarItem(placement: .primaryAction) { Button("New Zur", systemImage: "plus") { creating = true } } }
         .sheet(isPresented: $creating) { NewCaptainScreen() }
+        .sheet(item: $sheet) { s in
+            let e = blocked.first { $0.pane == s.pane }
+            // Tied to one prompt: when the pane moves on, its options are never swapped under a finger.
+            let record = e.flatMap { captains.prompt($0.pane, of: $0.zur) }.flatMap { $0.prompt == s.prompt ? $0 : nil }
+            NavigationStack {
+                ScrollView {
+                    if let e, let record {
+                        ApprovalCard(pane: s.pane, record: record, agent: e.crew?.agent ?? (e.crew == nil ? e.zur.agent : nil), openChat: { sheet = nil; open(e) },
+                                     done: { sheet = nil })
+                            .padding(.horizontal)
+                    } else {
+                        ContentUnavailableView("Answered elsewhere", systemImage: "checkmark.circle", description: Text("This prompt isn't waiting any more."))
+                    }
+                }
+                .navigationTitle(s.name).navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { sheet = nil } } }
+            }
+            .presentationDetents([.medium, .large])
+        }
         .refreshable { await captains.refresh() }
         .task { await captains.poll() }
         #if DEBUG
-        .onAppear { if let pane = UserDefaults.standard.string(forKey: "sampleExpand") { expanded.insert(pane) } }
+        .onAppear {
+            if let pane = UserDefaults.standard.string(forKey: "sampleExpand"), let p = captains.previewPrompts[pane]?.prompt { sheet = PromptSheet(pane: pane, prompt: p, name: pane) }
+        }
         #endif
+    }
+}
+
+extension ZursList {
+    /// When this phone first saw prompt `prompt`: how long it has waited, as far as the phone knows.
+    private static var seen: [String: Date] = [:]
+    static func since(_ prompt: String) -> Date {
+        if let d = seen[prompt] { return d }
+        seen[prompt] = Date()
+        return seen[prompt]!
+    }
+
+    private func open(_ e: (zur: Captain, crew: CaptainCrew?, pane: String)) {
+        if let crew = e.crew { captains.openCrew(crew, of: e.zur) } else { mac.openPane = e.pane; captains.open = false }
+    }
+
+    /// A row's Yes or No: the prompt and menu it shows, so the Mac types only while the pane still shows them.
+    private func answer(_ pane: String, _ n: Int, _ record: ProgramStatus?) {
+        guard let prompt = record?.prompt, let hash = record?.optionsHash, !sending.contains(pane) else { return }
+        sending.insert(pane)
+        Task { @MainActor in
+            await MacClient.shared.answerPermission(pane, key: String(n), prompt: prompt, hash: hash)
+            sending.remove(pane)
+        }
+    }
+}
+
+/// The prompt a sheet shows: one pane's one prompt.
+struct PromptSheet: Identifiable {
+    let pane: String, prompt: String, name: String
+    var id: String { pane + "\u{0}" + prompt }
+}
+
+/// A permission prompt in "Waiting on you", in one compact row: who, where and how long, and the command on one
+/// line, masked. Inline only No and a plain Yes; a tap elsewhere opens the sheet with everything ("always" and auto
+/// mode only there). Before the menu is confirmed, only Open.
+private struct PromptRow: View {
+    let name: String, place: String
+    let asking: ProgramStatus?
+    let said: String
+    let since: Date?
+    let sending: Bool
+    let open: () -> Void, more: () -> Void
+    let answer: (Int) -> Void
+    @ScaledMetric(relativeTo: .subheadline) private var side: CGFloat = 22
+
+    var body: some View {
+        let labels = asking?.answerable == true ? asking?.options ?? [] : []
+        let yes = ProgramStatus.plainYes(labels), no = ProgramStatus.noOption(labels)
+        HStack(spacing: 10) {
+            Button(action: labels.isEmpty ? open : more) {
+                HStack(spacing: 10) {
+                    Image(systemName: "exclamationmark").font(.caption.bold()).foregroundStyle(.white).frame(width: side, height: side).background(.orange, in: Circle())
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 0) {
+                            Text(name).bold().lineLimit(1).layoutPriority(1)
+                            Group {
+                                Text(" · \(place)").lineLimit(1)
+                                if let since { Text(" · " + Self.age(since)) }
+                            }
+                            .foregroundStyle(.secondary)
+                        }
+                        .font(.subheadline)
+                        Text(asking?.oneLine ?? said).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .foregroundStyle(.primary)
+            .accessibilityElement(children: .combine)
+            .accessibilityHint(labels.isEmpty ? "Opens its chat" : "Shows the command and every option")
+            if labels.isEmpty {
+                capsule("Open", tint: .accentColor, action: open)
+            } else {
+                if let no { capsule("No", tint: .red) { answer(no) }.accessibilityLabel("No, option \(no)") }
+                if yes { capsule("Yes", tint: .accentColor, prominent: true) { answer(1) }.accessibilityLabel("Yes, option 1") }
+            }
+        }
+        .buttonStyle(.borderless) // in a List row, each button keeps its own tap
+        .disabled(sending)
+    }
+
+    /// How long it has waited, short: "now", "3m", "2h".
+    static func age(_ since: Date, now: Date = Date()) -> String {
+        let s = Int(now.timeIntervalSince(since))
+        return s < 60 ? "now" : s < 3600 ? "\(s / 60)m" : "\(s / 3600)h"
+    }
+
+    /// A 34-pt capsule with a 44-pt hit area.
+    private func capsule(_ title: String, tint: Color, prominent: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.subheadline.weight(.semibold)).padding(.horizontal, 14).frame(height: 34)
+                .foregroundStyle(prominent ? .white : tint)
+                .background(prominent ? AnyShapeStyle(tint) : AnyShapeStyle(tint.opacity(0.15)), in: Capsule())
+                .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+        }
     }
 }
 
@@ -1032,6 +1147,8 @@ struct SampleZurs: View {
                             options: ["Yes, proceed (y)", "Yes, and don't ask again for commands that start with `pnpm test` (p)",
                                       "No, and tell Codex what to do differently (esc)"],
                             seen: 2048, cursor: 1),
+        "t42": ProgramStatus(state: "blocked", kind: "permission", title: "Edit deploy.yml", prompt: "e7f8",
+                             detail: "/Users/me/Projects/site/.github/workflows/deploy.yml", options: nil),
     ]
 
     static let zurs: [Captain] = {
@@ -1040,7 +1157,7 @@ struct SampleZurs: View {
         }
         let zurs: [[String: Any]] = [
             ["name": "giratina", "pane": "t1", "status": "done", "message": "Passed the iPhone Zurs page rework to Ampharos with your full request.",
-             "crew": [crew("t41", "prompt-test", "blocked", "Claude needs your permission")],
+             "crew": [crew("t41", "prompt-test", "blocked", "Claude needs your permission"), crew("t42", "deploy-fix", "blocked", "Claude needs your permission")],
              "needs": [["id": 3, "kind": "approval", "text": "OK to merge rs-ios-zurs into main?", "zur": "reshiram"]]],
             ["name": "ampharos", "lead": "giratina", "pane": "t2", "status": "working", "message": "Summarizing live Zur list fields"],
             ["name": "reshiram", "lead": "giratina", "pane": "t3", "status": "done", "message": "Zurafa 0.1.64 is out on Mac, Windows and iPhone."],

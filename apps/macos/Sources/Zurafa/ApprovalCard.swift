@@ -37,10 +37,7 @@ enum ApprovalKey: Equatable {
     }
 
     /// Option 1 says Yes, not "always" or auto mode.
-    static func plainYes(_ labels: [String]) -> Bool {
-        guard let first = labels.first else { return false }
-        return first.lowercased().hasPrefix("yes") && !ApprovalPress.isAutoMode(first) && ProgramStatus.alwaysOption(labels) != 1
-    }
+    static func plainYes(_ labels: [String]) -> Bool { ProgramStatus.plainYes(labels) }
 }
 
 /// A permission prompt in the window's corner: what it asks, where and since when, the agent's
