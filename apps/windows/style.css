@@ -44,7 +44,8 @@ small { font-size: 11px; color: var(--soft); }
 .tab .tool { width: 18px; height: 18px; opacity: 0; } .tab.on .tool, .tab:hover .tool, .tab .tool:focus-visible { opacity: 1; }
 .count { display: flex; gap: 3px; align-items: center; height: 18px; padding: 0 6px; border-radius: 9px; background: color-mix(in srgb, var(--tab) 60%, transparent); color: var(--soft); font: 600 10px var(--ui); }
 .count svg, .mark { color: #af7be0; }
-.tiles { position: relative; flex: none; } .tiles > .tile { position: absolute; left: 0; top: 0; transform-origin: right; }
+.tiles { position: relative; flex: none; } .tiles > .tile, .tiles > .face { position: absolute; left: 0; top: 0; transform-origin: right; }
+.tiles > .face { background: linear-gradient(var(--i10), var(--i10)), var(--bg); } /* a tile behind doesn't show through */
 .tile { display: inline-grid; place-content: center stretch; flex: none; }
 .face { display: grid; place-content: center; box-shadow: inset 0 0 0 0.5px #ffffff40, 0 0 0 1px #00000047; background-image: linear-gradient(#ffffff2e, transparent); }
 .bead { position: absolute; left: 26px; top: 3px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 0.75px #ffffffcc, 0 0 3px var(--accent); }

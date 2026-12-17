@@ -434,3 +434,19 @@ test('a Zur\'s "Go to Its Workspace" selects zur-NAME, else shows its pane moved
   assert.equal(M.zurGoTo(c, {}, null, undefined), null, 'nowhere to go');
   assert.deepEqual(M.zurGoTo({ name: 'web', host: { id: 'mac' } }, sessions, 't9', 'w1'), { title: 'Go to Its Workspace', pane: 't9' }, 'a remote Zur: its tab here');
 });
+
+test("a Zur's pane shows its face in the tab's icons", () => {
+  // look.js and captains.js are page scripts: run them on a bare stand-in for the DOM.
+  const node = (tag) => ({ tag, className: '', style: {}, dataset: {}, kids: [], append(...k) { this.kids.push(...k); }, appendChild(k) { this.kids.push(k); return k; },
+    setAttribute() {}, addEventListener() {}, getContext: () => ({ fillRect() {} }) });
+  const document = { createElement: node, createElementNS: (_, tag) => node(tag), getElementById: node, addEventListener() {}, documentElement: node('html') };
+  const vm = require('node:vm'), fs = require('fs'), page = vm.createContext({ document, Model: M, setInterval() {}, localStorage: { getItem: () => null } });
+  for (const f of ['look.js', 'captains.js']) vm.runInContext(fs.readFileSync(`${__dirname}/${f}`, 'utf8'), page);
+  const s = page.tiles([{ program: 'zsh', zur: null }, { program: 'claude', zur: { name: 'giratina', avatar: 'AAAA' } }, { program: 'claude', zur: { name: 'reshiram' } }], 20);
+  const [pixel, photo, front] = s.kids;
+  assert.equal(front.className, 'tile', 'a plain program, in front');
+  assert.equal(photo.tag, 'img'); assert.equal(photo.className, 'face'); assert.equal(photo.src, 'data:image/jpeg;base64,AAAA');
+  assert.equal(pixel.className, 'face pixelface', 'no picture: its pixel avatar');
+  assert.match(photo.style.transform, /translateX\(4px\)/, 'peeks out like a tile');
+  assert.equal(s.style.width, '28px');
+});

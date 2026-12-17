@@ -307,11 +307,16 @@ function draw() {
 
 const working = (s, ids) => ids.some((id) => metaOf(id).statuses.some(([, r]) => r.state === 'working'));
 const doneUnseen = (ids) => ids.some((id) => states.get(id) === 'done' && !seen.has(id));
+/** A tab's icons, front first: each pane's program, and the Zur whose pane it is, if any. An unnamed tab in front of a Zur reads its name. */
 function tabInfo(s, w) {
   const ids = Model.panes(w), f = w.selected_block, m = metaOf(f), agents = Model.spawned(s.windows, s.blocks, w);
-  return { w, on: s.session_id === space && w === tab(), name: tabName(w, m), cwd: tabName(w, m).endsWith(m.cwd) ? '' : m.cwd, keys: [f, ...ids.filter((x) => x !== f)].map((x) => metaOf(x).program), m,
+  const keys = [f, ...ids.filter((x) => x !== f)].map((x) => ({ program: metaOf(x).program, zur: captains.list.find((c) => zurPane(c) === x) || null }));
+  const name = tabName(w, keys[0].zur ? { title: keys[0].zur.name } : m);
+  return { w, on: s.session_id === space && w === tab(), name, cwd: name.endsWith(m.cwd) ? '' : m.cwd, keys, m,
     working: working(s, [...ids, ...agents]), done: doneUnseen(ids), agents, key: w.window_id };
 }
+/** What a tab's redraw hangs on: not its meta, and of its Zurs only who they are and their pictures. */
+const tabKey = (t) => ({ ...t, m: 0, w: t.w.selected_block, keys: t.keys.map((k) => [k.program, k.zur && [zurId(k.zur), k.zur.avatar?.length, k.zur.pixel]]) });
 function status() {
   const out = [];
   if (!link.up && link.error) { const n = el('span', 'notice down glass'); n.append(icon('warn', 12), el('span', '', 'Server disconnected, reconnecting…')); n.title = link.error; out.push(n); } else if (notice) { const n = el('span', 'notice', notice); n.title = notice; out.push(n); }
@@ -355,7 +360,7 @@ function drawBar(s, w) {
   const info = (x) => x.windows.map((t) => tabInfo(x, t));
   if (!$('bar').hidden) {
     const shown = vertical ? [] : info(s).filter((t) => t.on || !Model.nested(s.windows, s.blocks, t.w));
-    part($('bar'), [common, shown.map((t) => ({ ...t, m: 0, w: t.w.selected_block }))], () => {
+    part($('bar'), [common, shown.map(tabKey)], () => {
       const strip = el('div'); strip.id = 'tabs'; strip.setAttribute('role', 'tablist');
       shown.forEach((t, i) => {
         if (i) strip.append(el('span', `sep${t.on || shown[i - 1].on ? ' off' : ''}`));
@@ -369,7 +374,7 @@ function drawBar(s, w) {
     const all = spaces().mine.map((x) => ({ x, tabs: info(x).filter((t) => !Model.nested(x.windows, x.blocks, t.w)) }));
     const agentsOf = (t) => t.agents.map((id) => { const m = metaOf(id); return [id, m.title, m.state, m.program]; });
     const records = (t) => Model.panes(t.w).flatMap((id) => metaOf(id).statuses.filter(([k, r]) => k || r.title || ['blocked', 'error'].includes(r.state)).map(([k, r]) => [k, r, metaOf(id).program]));
-    part(side, [common, zurSidebarKey(), all.map(({ x, tabs }) => [x.session_id, x.label, x.hidden, (x.hidden || []).map((id) => metaOf(id).title), tabs.map((t) => [{ ...t, m: 0, w: t.w.selected_block }, agentsOf(t), records(t)])])], () => {
+    part(side, [common, zurSidebarKey(), all.map(({ x, tabs }) => [x.session_id, x.label, x.hidden, (x.hidden || []).map((id) => metaOf(id).title), tabs.map((t) => [tabKey(t), agentsOf(t), records(t)])])], () => {
       const list = el('div', 'list scroll');
       list.append(...zurSidebar());
       for (const { x, tabs } of all) {

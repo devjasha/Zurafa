@@ -94,12 +94,12 @@ function tile(key, size) {
   t.append(face);
   return t;
 }
-/** The focused pane's tile, with up to two others peeking out behind it. */
+/** The focused pane's tile, with up to two others peeking out behind it; a Zur's pane (`{ program, zur }`) shows its face. */
 function tiles(keys, size) {
-  const s = el('span', 'tiles'), behind = keys.slice(1, 3);
+  const s = el('span', 'tiles'), behind = keys.slice(1, 3), one = (k) => (k.zur ? zurFace(k.zur, size, false) : tile(k.program, size));
   s.style.width = `${size + 4 * behind.length}px`; s.style.height = `${size}px`;
-  behind.map((k, i) => { const t = tile(k, size); t.style.transform = `translateX(${4 * (i + 1)}px) scale(${1 - 0.12 * (i + 1)})`; return t; }).reverse().forEach((t) => s.append(t));
-  s.append(tile(keys[0], size));
+  behind.map((k, i) => { const t = one(k); t.style.transform = `translateX(${4 * (i + 1)}px) scale(${1 - 0.12 * (i + 1)})`; return t; }).reverse().forEach((t) => s.append(t));
+  s.append(one(keys[0]));
   return s;
 }
 // The bar is rebuilt on every title change, so phase the 1 s spin off the clock or each new spinner restarts at 0° and looks frozen.
