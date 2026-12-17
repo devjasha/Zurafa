@@ -201,7 +201,9 @@ terminal, such as hooks Codex runs in its own background server. `body` is an
 OSC 7501 report body, validated and applied as if the block's program had printed
 it. The block is found in whichever session holds it now, so `session` may still
 name the one it started in. The reply is `ok`, or an error for a block that
-exists in no session or an invalid body:
+exists in no session or an invalid body. A body with `ifprompt=ID` applies only
+while the record it replaces has that `prompt` id; otherwise it is dropped and the
+reply is `stale`:
 
 ```json
 {"id":13,"type":"status.report","session":"default","block":"t1","body":"state=working:id=agent/a1:app=codex"}
@@ -502,6 +504,20 @@ record completely; missing fields do not inherit values from its old report.
 - `app` is a 1–32 byte token using letters, digits, `_ . + -`. A record without
   one resolves the nearest ancestor's `app`; `Records::effective_app` implements
   this dynamically. Snapshots retain only explicitly reported fields.
+- A permission prompt's record carries what the approval card shows and checks:
+  - `prompt`: the prompt's id, 1–32 lowercase hex digits, made fresh by the hook
+    for each prompt
+  - `detail`: base64 text that may hold line breaks and tabs, at most 2048 bytes
+    decoded: the command, the file or the address
+  - `options`: base64 of the menu's labels joined by newlines, 1–9 non-empty
+    labels, at most 1024 bytes decoded
+  - `seen`: the pane's output offset up to which the watcher has confirmed the menu
+  - `cursor`: the option, 1–9, that the menu's marker is on
+
+  `options`, `seen` and `cursor` are there only while the menu is on screen.
+  An answer names the options by their hash instead of the labels: the first 12
+  hex digits of sha256 over the labels joined by newlines.
+- `ifprompt` guards a report (see `status.report`); it is not stored.
 - IDs are slash-separated 1–32 byte tokens with the same character set, at most
   128 bytes and eight levels. Invalid IDs never fall back to root.
 - `clear` removes the addressed record and all descendants; root clear removes

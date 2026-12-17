@@ -978,13 +978,14 @@ impl Dispatcher {
         }
         Ok(())
     }
-    pub fn report(&self, block: &str, report: status::Report) {
-        self.status_update(block, Some(report), "");
+    /// Applies `report` to the pane's records; false when it was guarded by a prompt it no longer shows.
+    pub fn report(&self, block: &str, report: status::Report) -> bool {
+        self.status_update(block, Some(report), "")
     }
     pub fn lifecycle(&self, block: &str, reason: &str) {
         self.status_update(block, None, reason);
     }
-    fn status_update(&self, block: &str, report: Option<status::Report>, reason: &str) {
+    fn status_update(&self, block: &str, report: Option<status::Report>, reason: &str) -> bool {
         let mut i = self.inner.lock().unwrap();
         let Some(sid) = i
             .snapshot
@@ -993,7 +994,7 @@ impl Dispatcher {
             .find(|(_, s)| s.blocks.contains_key(block))
             .map(|(id, _)| id.clone())
         else {
-            return;
+            return false;
         };
         let b = i
             .snapshot
@@ -1003,8 +1004,8 @@ impl Dispatcher {
             .blocks
             .get_mut(block)
             .unwrap();
-        if !b.running {
-            return;
+        if !b.running || report.as_ref().is_some_and(|r| b.statuses.stale(r)) {
+            return false;
         }
         let events = if let Some(r) = report {
             b.statuses.apply(r)
@@ -1014,6 +1015,7 @@ impl Dispatcher {
         for e in events {
             i.terminal(&sid, block, e);
         }
+        true
     }
     pub fn exited(&self, block: &str, code: Option<i32>) {
         let mut i = self.inner.lock().unwrap();

@@ -16,7 +16,7 @@ When a pane comes to need you (`blocked` or `error`) or finishes (`done`) while 
 
 Agents report the subagents they run inside themselves as `agent/<id>` records on their own pane. Zurafa shows those records as rows in the agent's card rather than as the pane's own status. See [Subagents](/docs/agents/#subagents).
 
-The current wire format is `ESC ] 7501 ; key=value (: key=value)* ST`. Here `ST` can be BEL or `ESC` followed by `\`. Fields include `state`, `id`, base64-encoded `msg` and `title`, optional `kind`, `progress`, and `app`. IDs form a bounded slash-separated hierarchy; omitting `id` targets the root record. Each report replaces that record rather than merging missing fields.
+The current wire format is `ESC ] 7501 ; key=value (: key=value)* ST`. Here `ST` can be BEL or `ESC` followed by `\`. Fields include `state`, `id`, base64-encoded `msg` and `title`, optional `kind`, `progress`, and `app`, and for a permission prompt `prompt`, `detail`, `options`, `seen` and `cursor`. IDs form a bounded slash-separated hierarchy; omitting `id` targets the root record. Each report replaces that record rather than merging missing fields.
 
 For a complete explanation of validation, hierarchy, clear semantics, lifetime, and limits, read the [OSC 7501 section of the IPC reference](/docs/ipc-reference/#osc-7501-records) and the [Rex Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status).
 

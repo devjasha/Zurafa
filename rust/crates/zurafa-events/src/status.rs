@@ -35,12 +35,52 @@ pub struct Record {
     pub title: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub msg: Option<String>,
+    /// The permission prompt this record stands for: an id the hook makes per prompt, so an
+    /// answer meant for one prompt can never land on the next.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<String>,
+    /// What the prompt asks to do: the command, file or address, with its line breaks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    /// The prompt's menu, as the watcher read it off the screen; only while it is on screen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub options: Option<Vec<String>>,
+    /// The pane's output offset up to which the watcher has confirmed the menu.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seen: Option<u64>,
+    /// The option the menu's marker is on, from 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<u8>,
 }
 #[derive(Debug, Clone, PartialEq)]
 pub enum Report {
     Query,
     Clear(String),
     Set(String, Record),
+    /// A `Set` that applies only while the record it replaces has this prompt id (`ifprompt=`).
+    Guarded(String, String, Record),
+}
+/// The first 12 hex digits of sha256 over the labels joined by newlines: what an answer
+/// carries instead of the labels, which may name paths and commands.
+pub fn options_hash(labels: &[String]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(labels.join("\n")).iter().take(6).map(|b| format!("{b:02x}")).collect()
+}
+fn prompt_id(s: &str) -> bool {
+    (1..=32).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+}
+/// Base64 text that may hold line breaks (and tabs), as a detail does.
+fn decode_lines(s: &str, decoded: usize) -> Option<String> {
+    if s.len() > decoded.div_ceil(3) * 4 {
+        return None;
+    }
+    let bytes = STANDARD.decode(s).or_else(|_| STANDARD_NO_PAD.decode(s)).ok()?;
+    let text = String::from_utf8(bytes).ok().filter(|t| t.len() <= decoded)?;
+    (!text.chars().any(|c| c.is_control() && c != '\n' && c != '\t')).then_some(text)
+}
+fn decode_options(s: &str) -> Option<Vec<String>> {
+    let labels: Vec<String> = decode_lines(s, 1024)?.split('\n').map(str::to_owned).collect();
+    (labels.len() <= 9 && labels.iter().all(|l| !l.is_empty() && !l.contains('\t'))).then_some(labels)
 }
 fn segment(s: &str) -> bool {
     !s.is_empty()
@@ -104,6 +144,15 @@ pub fn parse(body: &str) -> Option<Report> {
                 decode(v, 256, 192)?;
             }
             "app" if v.len() > 32 => return None,
+            "prompt" | "ifprompt" if !prompt_id(v) => return None,
+            "detail" => {
+                decode_lines(v, 2048)?;
+            }
+            "options" => {
+                decode_options(v)?;
+            }
+            "seen" if v.parse::<u64>().is_err() => return None,
+            "cursor" if !matches!(v.parse::<u8>(), Ok(1..=9)) => return None,
             "id" if v.len() > 128
                 || v.split('/').count() > 8
                 || v.split('/').any(|s| s.len() > 32) =>
@@ -175,8 +224,17 @@ pub fn parse(body: &str) -> Option<Report> {
                 None => None,
             },
             msg,
+            prompt: pairs.get("prompt").map(|s| s.to_string()),
+            detail: pairs.get("detail").and_then(|s| decode_lines(s, 2048)),
+            options: pairs.get("options").and_then(|s| decode_options(s)),
+            seen: pairs.get("seen").and_then(|s| s.parse().ok()),
+            cursor: pairs.get("cursor").and_then(|s| s.parse().ok()),
         },
     ))
+    .map(|report| match (report, pairs.get("ifprompt")) {
+        (Report::Set(id, record), Some(p)) => Report::Guarded(id, p.to_string(), record),
+        (report, _) => report,
+    })
 }
 /// The body `parse` reads back as `Report::Set(id, r)`, so a bridge can forward a record it got
 /// as an event. `title` and `msg` are cut to `parse`'s limits on a character boundary.
@@ -211,8 +269,25 @@ pub fn body(id: &str, r: &Record) -> String {
     if let Some(m) = &r.msg {
         out.push(format!("msg={}", b64(m, 2048)));
     }
+    if let Some(p) = &r.prompt {
+        out.push(format!("prompt={p}"));
+    }
+    if let Some(o) = &r.options {
+        out.push(format!("options={}", b64(&o.join("\n"), 1024)));
+    }
+    if let Some(s) = r.seen {
+        out.push(format!("seen={s}"));
+    }
+    if let Some(c) = r.cursor {
+        out.push(format!("cursor={c}"));
+    }
     if !id.is_empty() {
         out.push(format!("id={id}"));
+    }
+    // The detail goes last, cut so the whole report still fits.
+    if let Some(d) = &r.detail {
+        let room = (4096 - 8 - out.join(":").len()).saturating_sub(":detail=".len()) / 4 * 3;
+        out.push(format!("detail={}", b64(d, room.min(2048))));
     }
     out.join(":")
 }
@@ -287,6 +362,10 @@ impl Records {
             }]
         }
     }
+    /// Whether `report` is guarded by a prompt id that its record no longer has: it is then dropped.
+    pub fn stale(&self, report: &Report) -> bool {
+        matches!(report, Report::Guarded(id, prompt, _) if self.records.get(id).and_then(|r| r.prompt.as_ref()) != Some(prompt))
+    }
     pub fn lifecycle(&mut self, reason: &str) -> Vec<TerminalEvent> {
         let was_working = self.root_working();
         let ids = self
@@ -303,9 +382,11 @@ impl Records {
     pub fn apply(&mut self, report: Report) -> Vec<TerminalEvent> {
         let was_working = self.root_working();
         // Only a status counts: Claude's SessionStart hook clears its subagents before any turn.
-        self.reported |= matches!(report, Report::Set(..));
+        self.reported |= matches!(report, Report::Set(..) | Report::Guarded(..));
         let events = match report {
             Report::Query => vec![],
+            Report::Guarded(..) if self.stale(&report) => vec![],
+            Report::Guarded(id, _, record) => return self.apply(Report::Set(id, record)),
             Report::Clear(id) => {
                 let prefix = format!("{id}/");
                 let ids = self
@@ -319,7 +400,8 @@ impl Records {
             Report::Set(id, mut record) => {
                 // Claude Code reports done itself right after its Stop hook reported done with the
                 // answer; a report that only repeats the state keeps the message it would wipe.
-                if let Some(old) = self.records.get(&id).filter(|o| o.state == record.state) {
+                // A new prompt starts without the last one's message.
+                if let Some(old) = self.records.get(&id).filter(|o| o.state == record.state && o.prompt == record.prompt) {
                     record.msg = record.msg.or_else(|| old.msg.clone());
                 }
                 // Hooks report `working` on every tool call; an unchanged record is not news.
@@ -370,17 +452,79 @@ mod tests {
             app: Some("claude".into()),
             title: Some("Bash: ls ü".into()),
             msg: Some("Claude needs your permission".into()),
+            prompt: None, detail: None, options: None, seen: None, cursor: None,
         };
         for id in ["", "agent/a1b2", "x"] {
             assert_eq!(parse(&body(id, &full)), Some(Report::Set(id.into(), full.clone())));
         }
-        let idle = Record { state: State::Idle, kind: None, progress: None, app: None, title: None, msg: None };
+        let idle = Record { state: State::Idle, kind: None, progress: None, app: None, title: None, msg: None, prompt: None, detail: None, options: None, seen: None, cursor: None };
         assert_eq!(body("", &idle), "state=idle");
         assert_eq!(parse(&body("", &idle)), Some(Report::Set(String::new(), idle)));
         // Too long for a report: cut on a character boundary, still parses.
         let long = Record { title: Some("é".repeat(200)), msg: Some("ä".repeat(1500)), ..full };
         let Some(Report::Set(_, r)) = parse(&body("agent/a", &long)) else { panic!("long record did not parse") };
         assert_eq!((r.title.unwrap().len(), r.msg.unwrap().len()), (192, 2048));
+    }
+    fn prompt_body(extra: &str) -> String {
+        let b = |t: &str| STANDARD.encode(t);
+        format!("state=blocked:kind=permission:prompt=0a1b2c3d4e5f:detail={}:options={}:seen=1234:cursor=2{extra}",
+            b("rm -rf build\nls"), b("Yes\nYes, and always allow\nNo"))
+    }
+    #[test]
+    fn prompt_keys_round_trip() {
+        let Some(Report::Set(_, r)) = parse(&prompt_body("")) else { panic!("prompt report did not parse") };
+        assert_eq!(r.prompt.as_deref(), Some("0a1b2c3d4e5f"));
+        assert_eq!(r.detail.as_deref(), Some("rm -rf build\nls"));
+        assert_eq!(r.options.as_deref(), Some(&["Yes".to_owned(), "Yes, and always allow".into(), "No".into()][..]));
+        assert_eq!((r.seen, r.cursor), (Some(1234), Some(2)));
+        assert_eq!(parse(&body("", &r)), Some(Report::Set(String::new(), r.clone())));
+        // A long detail is cut so the forwarded report still fits.
+        let long = Record { detail: Some("x".repeat(2048)), msg: Some("m".repeat(2048)), ..r };
+        let Some(Report::Set(_, back)) = parse(&body("", &long)) else { panic!("long prompt record did not parse") };
+        assert!(back.detail.unwrap().len() < 2048);
+        assert_eq!(options_hash(&["Yes".into(), "No".into()]).len(), 12);
+        assert_ne!(options_hash(&["Yes".into(), "No".into()]), options_hash(&["Yes".into(), "No ".into()]));
+    }
+    #[test]
+    fn prompt_keys_are_checked() {
+        let b = |t: &str| STANDARD.encode(t);
+        for bad in [
+            "state=blocked:prompt=XYZ".to_owned(),
+            format!("state=blocked:prompt={}", "a".repeat(33)),
+            "state=blocked:prompt=ABC".into(),
+            "state=blocked:ifprompt=zz".into(),
+            format!("state=blocked:detail={}", b(&"x".repeat(2049))),
+            format!("state=blocked:detail={}", b("a\x07b")),
+            format!("state=blocked:options={}", b(&["o"; 10].join("\n"))),
+            format!("state=blocked:options={}", b(&"o".repeat(1025))),
+            format!("state=blocked:options={}", b("Yes\n\nNo")),
+            "state=blocked:seen=-1".into(),
+            "state=blocked:cursor=0".into(),
+            "state=blocked:cursor=10".into(),
+        ] {
+            assert!(parse(&bad).is_none(), "{bad}");
+        }
+    }
+    #[test]
+    fn a_guarded_report_applies_only_to_its_prompt() {
+        let mut r = Records::default();
+        r.apply(parse("state=blocked:kind=permission:prompt=aaa").unwrap());
+        let options = parse(&prompt_body(":ifprompt=0a1b2c3d4e5f")).unwrap();
+        assert!(r.stale(&options), "the record is prompt aaa, the guard names 0a1b…");
+        assert!(r.apply(options).is_empty());
+        assert_eq!(r.records[""].options, None);
+        let fine = parse(&format!("state=blocked:kind=permission:prompt=aaa:options={}:ifprompt=aaa", STANDARD.encode("Yes\nNo"))).unwrap();
+        assert!(!r.stale(&fine));
+        assert_eq!(r.apply(fine).len(), 1);
+        assert_eq!(r.records[""].options.as_ref().map(Vec::len), Some(2));
+        // The next prompt replaces it; the old prompt's watcher can no longer touch it.
+        r.apply(parse("state=blocked:kind=permission:prompt=bbb").unwrap());
+        assert!(r.apply(parse("state=blocked:kind=permission:prompt=aaa:ifprompt=aaa").unwrap()).is_empty());
+        assert_eq!(r.records[""].prompt.as_deref(), Some("bbb"));
+        // A plain report needs no guard, and a new prompt keeps no old message.
+        r.apply(parse(&format!("state=blocked:kind=permission:prompt=ccc:msg={}", STANDARD.encode("old"))).unwrap());
+        r.apply(parse("state=blocked:kind=permission:prompt=ddd").unwrap());
+        assert_eq!(r.records[""].msg, None);
     }
     #[test]
     fn replacement_hierarchy_and_lifetime() {

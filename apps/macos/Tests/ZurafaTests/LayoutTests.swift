@@ -69,6 +69,18 @@ final class LayoutTests: XCTestCase {
         XCTAssertEqual(snapshot.sessions["default"]?.blocks["t1"]?.statuses.shownRecord?.kind, "permission")
     }
 
+    func testPermissionPromptKeysDecode() throws {
+        let data = Data(#"{"state":"blocked","kind":"permission","prompt":"0a1b2c3d4e5f","detail":"rm -rf build\nls","options":["Yes","Yes, and always allow","No"],"seen":1234,"cursor":2}"#.utf8)
+        let record = try JSONDecoder().decode(ProgramStatus.self, from: data)
+        XCTAssertEqual(record.prompt, "0a1b2c3d4e5f")
+        XCTAssertEqual(record.detail, "rm -rf build\nls")
+        XCTAssertEqual(record.options?.count, 3)
+        XCTAssertEqual(record.seen, 1234)
+        XCTAssertEqual(record.cursor, 2)
+        // An older daemon's record has none of them.
+        XCTAssertNil(try JSONDecoder().decode(ProgramStatus.self, from: Data(#"{"state":"blocked"}"#.utf8)).options)
+    }
+
     func testMultipleStatusRecordsRemainDistinctForDisplay() throws {
         let data = Data(#"{"records":{"agent/b":{"state":"blocked","kind":"permission","progress":50,"app":"claude","title":"Review","msg":"Approve?"},"agent/a":{"state":"working","kind":null,"progress":20,"app":"codex","title":null,"msg":null},"":{"state":"idle","kind":null,"progress":null,"app":"pi","title":null,"msg":null}}}"#.utf8)
         let records = try JSONDecoder().decode(StatusRecords.self, from: data)

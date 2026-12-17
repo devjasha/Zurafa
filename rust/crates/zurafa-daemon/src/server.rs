@@ -883,10 +883,11 @@ async fn request(
         } => match (terms.dispatcher.has_block(&block).then_some(()).ok_or("unknown block"), status::parse(&body)) {
             (Err(e), _) => error(id, e),
             (Ok(()), None) => error(id, "not a valid OSC 7501 report"),
-            (Ok(()), Some(report)) => {
-                terms.dispatcher.report(&block, report);
-                json!({"id":id,"type":"ok"})
-            }
+            (Ok(()), Some(report)) => match terms.dispatcher.report(&block, report) {
+                true => json!({"id":id,"type":"ok"}),
+                // A watcher's report for a prompt the pane no longer shows.
+                false => json!({"id":id,"type":"stale"}),
+            },
         },
     })
 }

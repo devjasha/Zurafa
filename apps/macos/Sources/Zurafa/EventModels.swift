@@ -10,6 +10,16 @@ struct ProgramStatus: Codable, Equatable {
     var app: String?
     var title: String?
     var msg: String?
+    /// A permission prompt's id, made fresh for each prompt; answers name it.
+    var prompt: String?
+    /// What the prompt asks to do: the command, file or address.
+    var detail: String?
+    /// The prompt's menu, while it is on screen.
+    var options: [String]?
+    /// How far the watcher has confirmed the menu in the pane's output.
+    var seen: UInt64?
+    /// The option, from 1, that the menu's marker is on.
+    var cursor: Int?
 }
 
 struct StatusRecords: Codable {
