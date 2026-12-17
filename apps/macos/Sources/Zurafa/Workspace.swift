@@ -184,8 +184,7 @@ enum EditorKind: String, Identifiable {
                                    else if pane.hasPrefix("captain:") { self?.openCaptain(pane.dropFirst(8).split(separator: ":").first.map(String.init)) }
                                    else { self?.jump(to: pane) }
                                },
-                               onAnswer: { [weak self] pane, approve, prompt, hash in
-                                   self?.answerPermission(pane, key: approve ? "yes" : "no", prompt: prompt, hash: hash) })
+                               onAnswer: { [weak self] pane, key, prompt, hash in self?.answerPermission(pane, key: key, prompt: prompt, hash: hash) })
         loadZurafaConfig()
         syncTerminalAppearance()
         Captains.shared.start()
@@ -332,6 +331,7 @@ enum EditorKind: String, Identifiable {
                 // The watcher confirmed the menu: now the phone's push can carry what answers it.
                 else if metas[id]?.waitingForPermission == true, let r = metas[id]?.record, r.options != nil {
                     pushPrompt(id)
+                    noteMenu(id)
                     // A toast drawn before the menu was confirmed takes its hash, for its own prompt only.
                     for i in toasts.indices where toasts[i].pane == id && toasts[i].prompt == r.prompt && toasts[i].hash == nil { toasts[i].hash = r.optionsHash }
                 }
@@ -601,8 +601,8 @@ enum EditorKind: String, Identifiable {
             PhonePush.send(pane: pane, thread: session.sessionID, title: title, subtitle: subtitle, body: body, answerable: false)
         }
         guard NSApp.isActive else {
-            return Attention.shared.notify(pane: pane, title: title, subtitle: subtitle, body: body, answerable: m.waitingForPermission,
-                                           prompt: m.record?.prompt, hash: m.record?.optionsHash)
+            if m.waitingForPermission, let record = m.record, record.prompt != nil { return notePrompt(pane, record, subtitle: subtitle) }
+            return Attention.shared.notify(pane: pane, title: title, subtitle: subtitle, body: body)
         }
         // In front of you already: nothing to tell.
         if session.sessionID == sessionID && tab.panes.contains(pane) { return }
@@ -617,6 +617,27 @@ enum EditorKind: String, Identifiable {
                 toasts.removeAll { $0.id == toast.id }
             }
         }
+    }
+
+    /// Mac notifications of permission prompts posted before their menu was confirmed, by pane: the prompt and subtitle.
+    private var notedPrompts: [String: (prompt: String, subtitle: String)] = [:]
+
+    /// A permission prompt's Mac notification: what it wants and the command, with Yes / No / Show (and
+    /// "Yes, always allow this" where it is safe) once the menu is confirmed; before, it only opens.
+    private func notePrompt(_ pane: String, _ record: ProgramStatus, subtitle: String) {
+        guard let prompt = record.prompt else { return }
+        let program = meta(pane).program
+        let hash = record.optionsHash
+        notedPrompts[pane] = hash == nil ? (prompt, subtitle) : nil
+        Attention.shared.notify(pane: pane, title: "\(program.title) · \(record.title ?? "needs your permission")", subtitle: subtitle,
+                                body: Attention.text(record), prompt: prompt, hash: hash,
+                                always: record.options.flatMap { PhonePush.alwaysOption($0, program: program) })
+    }
+
+    /// The menu of a prompt notified without one is now confirmed: the notification gets its buttons.
+    private func noteMenu(_ pane: String) {
+        guard let noted = notedPrompts[pane], let record = meta(pane).record, record.prompt == noted.prompt, !NSApp.isActive else { return }
+        notePrompt(pane, record, subtitle: noted.subtitle)
     }
 
     func dismissToast(_ pane: String) {

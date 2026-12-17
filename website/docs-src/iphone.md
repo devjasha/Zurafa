@@ -68,12 +68,12 @@ Turn off **Open Agents as Chat** in Settings to open agent panes as their termin
 The app asks for notifications after it first connects to a Mac.
 
 - When an agent finishes, fails or needs you and you are away from the Mac (no keyboard or mouse for two minutes, or its lid is closed), the phone gets a push. Tap it to open that pane.
-- A Claude Code permission prompt has **Approve** and **Deny** on the notification. Both ask you to unlock the phone first, since approving runs a command on the Mac.
+- A permission prompt (Claude Code or Codex) shows the command or file, with secrets such as tokens and passwords masked; for an edit, only the file's path. Its notification has **Yes**, **No** and **Open**, and **Yes, always allow this** where the prompt offers it (never auto mode, and never for Codex). Answering asks you to unlock the phone first, since approving runs a command on the Mac, and it answers only the prompt the notification was sent for.
 - With the app open, notifications show as banners.
 
 ## Live Activity
 
-While agents work or wait on you, the Mac starts a **Zurafa agents** Live Activity on the Lock Screen and in the Dynamic Island. It shows a summary ("3 working · 1 needs you") and up to three agents with their place and message. An agent waiting on a permission prompt gets **Deny** and **Approve** buttons. When no agent is working or waiting, the activity ends.
+While agents work or wait on you, the Mac starts a **Zurafa agents** Live Activity on the Lock Screen and in the Dynamic Island. It shows a summary ("3 working · 1 needs you") and up to three agents with their place and message. An agent waiting on a permission prompt shows its command, masked, with **No**, **Yes** and **More…**, which opens it in the app. When no agent is working or waiting, the activity ends.
 
 ## Your personal agent
 

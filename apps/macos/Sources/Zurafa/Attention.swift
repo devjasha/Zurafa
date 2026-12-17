@@ -7,9 +7,9 @@ import AppKit
     static let shared = Attention()
     /// Called with the pane of a notification you click.
     var onOpen: (String) -> Void = { _ in }
-    /// Called with the pane, `true` for Approve, `false` for Deny, and the prompt and menu hash the
-    /// notification was posted for.
-    var onAnswer: (String, Bool, String?, String?) -> Void = { _, _, _, _ in }
+    /// Called with the pane, the key to answer with (an option's number or "no"), and the prompt and
+    /// menu hash the notification was posted for.
+    var onAnswer: (String, String, String?, String?) -> Void = { _, _, _, _ in }
     private var authorized: Bool?
 
     /// Without a bundle (`swift run`), touching the notification center crashes.
@@ -18,33 +18,53 @@ import AppKit
     }
 
     /// Set early, so clicking a notification that launched the app still reaches it.
-    func start(onOpen: @escaping (String) -> Void, onAnswer: @escaping (String, Bool, String?, String?) -> Void) {
+    func start(onOpen: @escaping (String) -> Void, onAnswer: @escaping (String, String, String?, String?) -> Void) {
         self.onOpen = onOpen
         self.onAnswer = onAnswer
         center?.delegate = self
-        // Answering a permission prompt from the banner should not pull you into the app.
-        center?.setNotificationCategories([UNNotificationCategory(
-            identifier: Self.permission,
-            actions: [UNNotificationAction(identifier: "approve", title: "Approve"),
-                      UNNotificationAction(identifier: "deny", title: "Deny", options: .destructive)],
-            intentIdentifiers: [])])
+        // Answering a permission prompt from the banner should not pull you into the app; Show does.
+        // Never auto mode from here: that needs the card's second press.
+        let yes = UNNotificationAction(identifier: "yes", title: "Yes")
+        let always = UNNotificationAction(identifier: "always", title: "Yes, always allow this")
+        let no = UNNotificationAction(identifier: "no", title: "No", options: .destructive)
+        let show = UNNotificationAction(identifier: "show", title: "Show", options: .foreground)
+        center?.setNotificationCategories([
+            UNNotificationCategory(identifier: Self.permission, actions: [yes, no, show], intentIdentifiers: []),
+            UNNotificationCategory(identifier: Self.permissionAlways, actions: [yes, always, no, show], intentIdentifiers: []),
+        ])
     }
 
-    static let permission = "permission"
+    nonisolated static let permission = "permission", permissionAlways = "permission-always"
+
+    /// The buttons a notification gets: answers only with the prompt and its confirmed menu.
+    nonisolated static func category(prompt: String?, hash: String?, always: Int?) -> String? {
+        guard prompt != nil, hash != nil else { return nil }
+        return always == nil ? permission : permissionAlways
+    }
+
+    /// A permission prompt's notification text: what it asks to do (up to 4 lines), then the agent's reason.
+    /// It stays on this Mac, so nothing is masked.
+    nonisolated static func text(_ record: ProgramStatus) -> String {
+        let detail = (record.detail ?? "").split(separator: "\n", omittingEmptySubsequences: false)
+        let shown = detail.prefix(4).joined(separator: "\n") + (detail.count > 4 ? "\n…" : "")
+        return [shown, record.msg ?? ""].filter { !$0.isEmpty }.joined(separator: "\n")
+    }
 
     func setBadge(_ count: Int) {
         NSApp.dockTile.badgeLabel = count > 0 ? "\(count)" : nil
     }
 
-    func notify(pane: String, title: String, subtitle: String, body: String, answerable: Bool = false, prompt: String? = nil, hash: String? = nil) {
+    /// `prompt` and `hash` name the menu its buttons answer: without a hash it can only open the pane.
+    /// `always` is the "Yes, always allow this" option's number, when one may be offered here.
+    func notify(pane: String, title: String, subtitle: String, body: String, prompt: String? = nil, hash: String? = nil, always: Int? = nil) {
         guard let center else { return }
         let content = UNMutableNotificationContent()
         content.title = title
         content.subtitle = subtitle
         content.body = body
         // Its buttons answer only the prompt it was posted for.
-        content.userInfo = ["pane": pane, "prompt": prompt ?? "", "hash": hash ?? ""].filter { !$0.value.isEmpty }
-        if answerable { content.categoryIdentifier = Self.permission }
+        content.userInfo = ["pane": pane, "prompt": prompt ?? "", "hash": hash ?? "", "always": always.map(String.init) ?? ""].filter { !$0.value.isEmpty }
+        if let category = Self.category(prompt: prompt, hash: hash, always: always) { content.categoryIdentifier = category }
         // One notification per pane: a newer status replaces the older one.
         let request = UNNotificationRequest(identifier: pane, content: content, trigger: nil)
         Task {
@@ -61,9 +81,10 @@ import AppKit
         let info = response.notification.request.content.userInfo
         guard let pane = info["pane"] as? String else { return }
         let action = response.actionIdentifier
-        if action == "approve" || action == "deny" {
+        let key = ["yes": "1", "no": "no", "always": info["always"] as? String][action] ?? nil
+        if let key {
             let (prompt, hash) = (info["prompt"] as? String, info["hash"] as? String)
-            await MainActor.run { onAnswer(pane, action == "approve", prompt, hash) }
+            await MainActor.run { onAnswer(pane, key, prompt, hash) }
             return
         }
         await MainActor.run {

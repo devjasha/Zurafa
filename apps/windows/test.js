@@ -121,6 +121,12 @@ test('approval card: auto mode needs a second press, plain Enter never approves,
   assert.equal(M.cardGone({ prompt: 'aaa' }, { permission: true, record: { prompt: 'aaa' } }), false, 'menu not drawn yet');
 });
 
+test("a permission prompt's notification carries what it asks to do", () => {
+  assert.deepEqual(M.approvalNote('Claude Code', { title: 'Run a command', detail: 'a\nb\nc\nd\ne', msg: 'Deploy' }),
+    { title: 'Claude Code · Run a command', body: 'a\nb\nc\nd\n…\nDeploy' });
+  assert.deepEqual(M.approvalNote('Codex', { msg: 'Why' }), { title: 'Codex · needs your permission', body: 'Why' });
+});
+
 test('codex prompts are permission prompts too', () => {
   const m = M.meta({ running: true, foreground: { name: 'codex', argv: [] }, statuses: { shown: '', records: { '': { state: 'blocked', kind: 'permission' } } } }, false);
   assert.equal(m.permission, true);

@@ -150,7 +150,7 @@ To chat with your own Hermes Agent from the Mac and iPhone, and let it drive Zur
 
 ## When an agent needs you
 
-A blocked or finished pane sends a macOS notification while you are looking elsewhere. Click it to go straight to that pane. When Claude Code asks for permission, hover the notification and choose **Approve** or **Deny** to answer without leaving what you're doing. If the prompt was already answered or changed, Zurafa takes you to the pane instead of pressing anything. The Dock icon counts the panes waiting on you, and `⌘J` jumps to the next one.
+A blocked or finished pane sends a macOS notification while you are looking elsewhere. Click it to go straight to that pane. When Claude Code or Codex asks for permission, the notification says what it wants to do and shows the command or file. Once the prompt's menu is on screen, hover the notification and choose **Yes**, **No** or **Show**, or **Yes, always allow this** where the prompt offers it (never auto mode, and never Codex's option, which writes your global Codex rules). If the prompt was already answered or changed, Zurafa takes you to the pane instead of pressing anything. On Windows and Linux the notification shows the command, and clicking it brings up the prompt's card in Zurafa, ready for the keyboard. The Dock icon counts the panes waiting on you, and `⌘J` jumps to the next one.
 
 ## How it works
 

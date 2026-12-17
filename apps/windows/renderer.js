@@ -180,8 +180,10 @@ function take(s) {
 const verb = (m) => (m.state === 'done' ? 'finished' : m.state === 'error' ? 'failed' : 'needs you');
 function tell(x, id, m) {
   const w = x.windows.find((t) => Model.panes(t).includes(id)), where = [x.label, w && tabName(w, m)].filter(Boolean).join(' · ');
-  if (!document.hasFocus()) return zurafa.notify({ pane: id, title: `${Model.program(m.program).title} ${verb(m)}`, subtitle: where, body: m.record?.msg || m.title });
-  if (x.session_id === space && tab() && Model.panes(tab()).includes(id)) return; // in front of you already
+  const away = !document.hasFocus(), name = Model.program(m.program).title;
+  if (away) zurafa.notify({ pane: id, subtitle: where, ...(m.permission ? Model.approvalNote(name, m.record) : { title: `${name} ${verb(m)}`, body: m.record?.msg || m.title }) });
+  // Away, a permission prompt still gets its card, which the notification's click brings up keyboard-ready.
+  if (away ? !m.permission : x.session_id === space && tab() && Model.panes(tab()).includes(id)) return;
   // A permission prompt is a card, which answers the prompt it was drawn for or none.
   const t = { id, where, card: m.permission, prompt: m.permission ? m.record?.prompt : undefined, at: Date.now() };
   dismiss(id);
@@ -987,6 +989,8 @@ zurafa.onLink(async (l) => {
 });
 
 zurafa.onReveal((id) => {
+  // A permission prompt's notification: its card, with the keyboard on it.
+  if (toasts.some((t) => t.id === id && t.card)) { approvalFocus = id; drawToasts.was = null; return drawToasts(); }
   if (id.startsWith('hermes:')) return toggleHermes(id.slice(7));
   if (id.startsWith('captain:')) return toggleCaptains(id.slice(8));
   if (id.startsWith('crew:')) {

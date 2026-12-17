@@ -99,4 +99,15 @@ final class PhonePushTests: XCTestCase {
         XCTAssertEqual(captured?.hash, "abcdefabcdef")
         XCTAssertNil(ProgramStatus.answering(ProgramStatus(state: "blocked", kind: "permission", prompt: "bbb"), prompt: "bbb", hash: nil), "menu not confirmed")
     }
+
+    func testMacNotificationsAnswerOnlyAConfirmedMenu() {
+        XCTAssertNil(Attention.category(prompt: "a1", hash: nil, always: nil), "no menu yet: it only opens")
+        XCTAssertNil(Attention.category(prompt: nil, hash: "6a7b8399c1ed", always: nil))
+        XCTAssertEqual(Attention.category(prompt: "a1", hash: "6a7b8399c1ed", always: nil), "permission")
+        XCTAssertEqual(Attention.category(prompt: "a1", hash: "6a7b8399c1ed", always: 2), "permission-always")
+        let run = ProgramStatus(state: "blocked", kind: "permission", title: "Run a command", msg: "Deploy",
+                                prompt: "a1", detail: "a\nb\nc\nd\ne")
+        XCTAssertEqual(Attention.text(run), "a\nb\nc\nd\n…\nDeploy")
+        XCTAssertEqual(Attention.text(ProgramStatus(state: "blocked", kind: "permission", msg: "Why")), "Why")
+    }
 }
