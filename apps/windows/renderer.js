@@ -195,30 +195,33 @@ function dismiss(id) {
   const i = toasts.findIndex((t) => t.id === id);
   if (i >= 0) toasts.splice(i, 1);
   armed.delete(id);
-  if (approvalFocus === id) approvalFocus = null;
+  if (cards.focus === id) cards.focus = null;
 }
-/** The card the keyboard answers (its pane), from Ctrl+Shift+Y; auto-mode presses waiting for their second press. */
-let approvalFocus = null;
-const armed = new Map();
+/** The cards' keyboard (approval.js): `cards.focus` is the card it answers, only from Ctrl+Shift+Y; auto-mode presses
+ *  waiting for their second press. */
+const cards = approvalKeyboard($('toasts')), armed = new Map();
+cards.onLeave = () => drawToasts();
 /** Ctrl+Shift+Y, "Answer Next Approval": the keyboard goes to the oldest waiting card, then on to the next. */
 function answerNextApproval() {
-  const cards = toasts.filter((t) => t.card).map((t) => t.id).reverse(); // newest first in `toasts`
-  if (!cards.length) return;
-  approvalFocus = cards[(cards.indexOf(approvalFocus) + 1) % cards.length];
-  drawToasts();
+  const ids = toasts.filter((t) => t.card).map((t) => t.id).reverse(); // newest first in `toasts`
+  if (!ids.length) return;
+  cards.focus = ids[(ids.indexOf(cards.focus) + 1) % ids.length];
+  drawToasts(true);
 }
 /** The keyboard back to the focused pane after a card. */
 function leaveApproval() {
-  approvalFocus = null;
+  cards.focus = null;
   drawToasts();
   panes.get(focused())?.term.focus();
 }
-function drawToasts() {
+/** `claim`: the keyboard goes to the focused card now (Ctrl+Shift+Y, a notification's click). */
+function drawToasts(claim = false) {
+  cards.settle(claim);
   const all = Model.toastItems(toasts, metaOf).map((t) => ({ ...t, title: `${Model.program(t.m.program).title} ${verb(t.m)}`, body: t.m.record?.msg || t.m.title })),
-    now = JSON.stringify([all, approvalFocus, [...armed]]);
+    now = JSON.stringify([all, cards.focus, [...armed]]);
   if (drawToasts.was === now) return;
   drawToasts.was = now;
-  $('toasts').replaceChildren(...all.map((t) => {
+  cards.draw(all.map((t) => {
     if (t.card) return card(t);
     const box = el('div', 'toast glass'), col = el('div', 'col'), g = glyph(t.m.program, 18);
     g.style.color = t.m.state === 'done' ? 'var(--green)' : 'var(--red)';
@@ -231,31 +234,20 @@ function drawToasts() {
     box.onclick = () => { const x = home(t.id); if (x) reveal(x, t.id); };
     return box;
   }));
-  if (approvalFocus) $('toasts').querySelector(`[data-pane="${approvalFocus}"]`)?.focus();
 }
-/** A permission toast as its approval card, with its keys. */
+/** A permission toast as its approval card. */
 function card(t) {
   const options = (t.m.record?.prompt === t.prompt && t.m.record?.options) || [];
-  const answer = (key) => { if (approvalFocus === t.id) leaveApproval(); answerPermission(t.id, key, t.prompt); };
+  const answer = (key) => { if (cards.focus === t.id) leaveApproval(); answerPermission(t.id, key, t.prompt); };
   const press = (n) => {
     const p = Model.pressOption(armed.get(t.id), n, options);
     if (p.armed) { armed.set(t.id, p.armed); setTimeout(() => { if (armed.get(t.id) === p.armed) { armed.delete(t.id); drawToasts(); } }, 4050); } else armed.delete(t.id);
     if (p.answer) answer(p.answer); else drawToasts();
   };
-  const box = approvalCard({ ...t, since: `since ${new Date(t.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` }, {
-    focused: approvalFocus === t.id, armed: armed.get(t.id), press, copy: zurafa.copy,
+  return approvalCard({ ...t, since: `since ${new Date(t.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` }, {
+    focused: cards.focus === t.id, armed: armed.get(t.id), press, no: () => answer(false), leave: leaveApproval, copy: zurafa.copy,
     open: () => { const x = home(t.id); if (x) reveal(x, t.id); }, dismiss: () => { dismiss(t.id); drawToasts(); },
   });
-  box.onkeydown = (e) => {
-    // Only after Ctrl+Shift+Y: a card focused by a click takes no keys.
-    const k = Model.approvalKey(e, approvalFocus === t.id, options);
-    if (k === null) return;
-    e.preventDefault();
-    e.stopPropagation();
-    if (k === 'no') return options.length ? answer(false) : leaveApproval();
-    if (k !== 'swallow' && options.length) press(k);
-  };
-  return box;
 }
 /** Answers permission prompt `prompt` (the one the toast or chat showed): `key` is an option's number, or
  *  true/false for Yes/No. The daemon types only while the pane still shows that prompt's menu; otherwise,
@@ -990,7 +982,7 @@ zurafa.onLink(async (l) => {
 
 zurafa.onReveal((id) => {
   // A permission prompt's notification: its card, with the keyboard on it.
-  if (toasts.some((t) => t.id === id && t.card)) { approvalFocus = id; drawToasts.was = null; return drawToasts(); }
+  if (toasts.some((t) => t.id === id && t.card)) { cards.focus = id; drawToasts.was = null; return drawToasts(true); }
   if (id.startsWith('hermes:')) return toggleHermes(id.slice(7));
   if (id.startsWith('captain:')) return toggleCaptains(id.slice(8));
   if (id.startsWith('crew:')) {

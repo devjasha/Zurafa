@@ -153,4 +153,56 @@ final class ApprovalCardTests: XCTestCase {
             try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
         }
     }
+
+    /// apps/windows/approval.js in a real DOM: the keyboard goes to a card only on Ctrl+Shift+Y. A new card or a
+    /// redraw while a pane has it leaves it in the pane, and digits typed there never answer.
+    @MainActor func testWindowsCardsNeverTakeThePanesKeyboard() throws {
+        let win = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../windows").standardizedFileURL
+        let page = FileManager.default.temporaryDirectory.appendingPathComponent("zurafa-card-focus.html")
+        try """
+        <!doctype html><html><body><textarea id="pane"></textarea><div id="toasts"></div>
+        <script src="\(win.appendingPathComponent("model.js").absoluteString)"></script>
+        <script src="\(win.appendingPathComponent("look.js").absoluteString)"></script>
+        <script src="\(win.appendingPathComponent("approval.js").absoluteString)"></script>
+        <script>
+        function run() {
+          const pane = document.getElementById('pane'), box = document.getElementById('toasts'), answers = [], log = [];
+          const cards = approvalKeyboard(box), shown = [];
+          const record = (p) => ({ state: 'blocked', kind: 'permission', prompt: p, title: 'Run a command', options: ['Yes', 'Yes, and don\\u2019t ask again', 'No'] });
+          const draw = (claim = false) => {
+            cards.settle(claim);
+            cards.draw(shown.map((p) => approvalCard({ id: p, prompt: p, sub: 'W · T', m: { program: 'claude', permission: true, record: record(p) } },
+              { focused: cards.focus === p, press: (n) => answers.push([p, n]), no: () => answers.push([p, 'no']), leave() {}, open() {}, dismiss() {}, copy() {} })));
+          };
+          cards.onLeave = () => draw();
+          const type = (key) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+          const where = () => (document.activeElement === pane ? 'pane' : document.activeElement?.dataset?.pane || document.activeElement?.tagName);
+          pane.focus();
+          shown.push('t1'); draw();                    // a new card while the pane has the keyboard
+          log.push(where()); type('2');
+          draw(); log.push(where()); type('1');       // a redraw (a status update)
+          cards.focus = 't1'; draw(true);              // Ctrl+Shift+Y
+          log.push(where());
+          pane.focus(); log.push(cards.focus);         // back into the pane
+          shown.push('t2'); draw(); log.push(where()); type('2');
+          draw(); log.push(where()); type('Escape');
+          cards.focus = 't1'; draw(true); type('2');   // Ctrl+Shift+Y, then 2: the card answers
+          return JSON.stringify({ log, answers });
+        }
+        </script></body></html>
+        """.write(to: page, atomically: true, encoding: .utf8)
+        let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 600, height: 600))
+        let window = NSWindow(contentRect: web.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = web
+        web.loadFileURL(page, allowingReadAccessTo: URL(fileURLWithPath: "/"))
+        let until = Date().addingTimeInterval(10)
+        while web.isLoading, Date() < until { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        var result: String?, failure: Error?
+        web.evaluateJavaScript("run()") { r, e in result = r as? String; failure = e }
+        while result == nil, failure == nil { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        if let failure { throw failure }
+        let out = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(result!.utf8)) as? [String: Any])
+        XCTAssertEqual(out["log"] as? [String?], ["pane", "pane", "t1", nil, "pane", "pane"], "\(out)")
+        XCTAssertEqual(out["answers"] as? [[AnyHashable]], [["t1", 2]], "only the Ctrl+Shift+Y card's 2 answered: \(out)")
+    }
 }

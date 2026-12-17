@@ -453,6 +453,10 @@
     const lines = (record?.detail || '').split('\n'), detail = lines.slice(0, 4).join('\n') + (lines.length > 4 ? '\n…' : '');
     return { title: `${name} · ${record?.title || 'needs your permission'}`, body: [detail, record?.msg].filter(Boolean).join('\n') };
   }
+  /** Which card keeps the keyboard through a redraw: the focused one only when Ctrl+Shift+Y (or a notification's
+   *  click) just claimed it, or the keyboard is still in the cards. Once the user went back to a pane, none: a
+   *  status update must never pull the keyboard onto a card while they type. */
+  const cardFocus = (focus, { claim = false, inCards = false } = {}) => (claim || inCards ? focus : null);
   /** Option 1 says Yes, not "always" or auto mode. */
   const plainYes = (labels) => !!labels[0] && /^yes/i.test(labels[0]) && !isAutoMode(labels[0]) && alwaysOption(labels) !== 1;
   /** A card goes once its prompt is replaced, its pane stops asking, or its menu, once shown, has left the screen. */
@@ -466,6 +470,6 @@
     return [...new Uint8Array(digest).slice(0, 6)].map((b) => b.toString(16).padStart(2, '0')).join('');
   }
 
-  root.Model = { optionsHash, answerFor, toastItems, approvalNote, isAutoMode, pressOption, approvalKey, cardGone, alwaysOption, alwaysWarning, CODEX_RULES_WARNING, chatPages, pagesQuery, pagesEarlier, pagesTake, pagesPrepend, asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurId, zurNews, remoteTab, crewNews, zurLead, zurTree, zurTeam, zurBar, zurHome, zurWorkspace, zurSplit, zurRow, zurGoTo, zurClosing, zurCloseTab, zurInView, zurOpening, zurRail, zurDashboard, dashboardLead, zurAge, zurHistory, typing, theme, shells, base, staleChats };
+  root.Model = { optionsHash, answerFor, toastItems, approvalNote, cardFocus, isAutoMode, pressOption, approvalKey, cardGone, alwaysOption, alwaysWarning, CODEX_RULES_WARNING, chatPages, pagesQuery, pagesEarlier, pagesTake, pagesPrepend, asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurId, zurNews, remoteTab, crewNews, zurLead, zurTree, zurTeam, zurBar, zurHome, zurWorkspace, zurSplit, zurRow, zurGoTo, zurClosing, zurCloseTab, zurInView, zurOpening, zurRail, zurDashboard, dashboardLead, zurAge, zurHistory, typing, theme, shells, base, staleChats };
   if (typeof module !== 'undefined') module.exports = root.Model;
 })(globalThis);

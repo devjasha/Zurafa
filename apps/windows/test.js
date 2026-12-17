@@ -121,6 +121,14 @@ test('approval card: auto mode needs a second press, plain Enter never approves,
   assert.equal(M.cardGone({ prompt: 'aaa' }, { permission: true, record: { prompt: 'aaa' } }), false, 'menu not drawn yet');
 });
 
+test('a card keeps the keyboard only while the user is in the cards', () => {
+  assert.equal(M.cardFocus('t1', { claim: true }), 't1', 'Ctrl+Shift+Y claims it');
+  assert.equal(M.cardFocus('t1', { inCards: true }), 't1', 'a redraw while the card has the keyboard');
+  // Ctrl+Shift+Y, then a click into the terminal, then a status update redraws: the card must not take the keyboard back.
+  assert.equal(M.cardFocus('t1', { inCards: false }), null);
+  assert.equal(M.cardFocus(null, { claim: true }), null);
+});
+
 test("a permission prompt's notification carries what it asks to do", () => {
   assert.deepEqual(M.approvalNote('Claude Code', { title: 'Run a command', detail: 'a\nb\nc\nd\ne', msg: 'Deploy' }),
     { title: 'Claude Code · Run a command', body: 'a\nb\nc\nd\n…\nDeploy' });
