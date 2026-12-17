@@ -1140,6 +1140,11 @@ extension Workspace {
     /// The workspace that holds `pane` now.
     func owner(of pane: String) -> String? { snapshot?.sessions.first { $0.value.blocks[pane] != nil }?.key }
 
+    /// The Zur whose pane this is, here or on the remote host of the workspace that holds it.
+    func zur(_ pane: String) -> Captain? {
+        Captains.zur(pane: pane, thread: meta(pane).thread?.session, sessions: snapshot?.sessions.values ?? [:].values, in: Captains.shared.list)
+    }
+
     /// The Zur on this Mac whose own pane this is; nil for any other pane, a remote Zur's tab here included.
     func localZur(_ pane: String) -> Captain? {
         guard let s = owner(of: pane).flatMap({ snapshot?.sessions[$0] }), s.remote == nil else { return nil }

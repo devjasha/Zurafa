@@ -584,11 +584,13 @@ struct VerticalTabSidebar: View {
 struct SidebarTabRow: View {
     let tab: Tab, on: Bool, selection: Namespace.ID, select: () -> Void
     @EnvironmentObject var ws: Workspace
+    /// A Zur's tab reads its name once the Zurs are read.
+    @ObservedObject private var zurs = Captains.shared
 
     var body: some View {
         let meta = ws.meta(tab.focus)
         let state = ws.taskState(for: tab)
-        let title = tab.name ?? meta.title
+        let title = tab.name ?? ws.zur(tab.focus)?.name ?? meta.title
         Button(action: select) {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 9) {
@@ -630,13 +632,15 @@ struct SidebarTabRow: View {
 }
 
 /// The focused pane's tile, with up to two other panes' tiles peeking out in the `tab-icon-stack` direction.
+/// A Zur's pane shows its face instead.
 struct TileStack: View {
     let tab: Tab
     var size: CGFloat = Tile.size
     @EnvironmentObject var ws: Workspace
+    @ObservedObject private var zurs = Captains.shared
 
     var body: some View {
-        let behind = tab.panes.filter { $0 != tab.focus }.prefix(2).map { ws.meta($0).program }
+        let behind = Array(tab.panes.filter { $0 != tab.focus }.prefix(2))
         // (x, y) step per tile behind, the side the tiles shrink toward, and where the front tile sits.
         let (dx, dy, anchor, front): (CGFloat, CGFloat, UnitPoint, Alignment) = switch ws.style.tabIconStack {
         case "left": (-1, 0, .leading, .trailing)
@@ -647,12 +651,17 @@ struct TileStack: View {
         let extra = 4 * CGFloat(behind.count)
         ZStack(alignment: front) {
             ForEach(Array(behind.enumerated()).reversed(), id: \.offset) { k, p in
-                Tile(program: p, size: size).scaleEffect(1 - 0.12 * CGFloat(k + 1), anchor: anchor)
+                icon(p).scaleEffect(1 - 0.12 * CGFloat(k + 1), anchor: anchor)
                     .offset(x: 4 * dx * CGFloat(k + 1), y: 4 * dy * CGFloat(k + 1))
             }
-            Tile(program: ws.meta(tab.focus).program, size: size)
+            icon(tab.focus)
         }
         .frame(width: size + (dx == 0 ? 0 : extra), height: size + (dy == 0 ? 0 : extra), alignment: front)
+    }
+
+    @ViewBuilder private func icon(_ pane: String) -> some View {
+        // The pixel avatar's backing is see-through: a tile behind must not show through it.
+        if let c = ws.zur(pane) { zurs.face(c, size: size, badge: false).background(Circle().fill(Theme.background)) } else { Tile(program: ws.meta(pane).program, size: size) }
     }
 }
 
@@ -755,12 +764,14 @@ struct TabItem: View {
     /// The agents spawned from this tab, which open beside it from the hover popover.
     let agents: [String], natives: [NativeAgent]
     @EnvironmentObject var ws: Workspace
+    /// A Zur's tab reads its name once the Zurs are read.
+    @ObservedObject private var zurs = Captains.shared
     @State private var hovering = false
 
     var body: some View {
         let m = ws.meta(tab.focus)
         let state = ws.taskState(for: tab)
-        let title = tab.name ?? m.title
+        let title = tab.name ?? ws.zur(tab.focus)?.name ?? m.title
         HStack(spacing: 8) {
             TileStack(tab: tab, size: 20)
                 .overlay(alignment: .topTrailing) {

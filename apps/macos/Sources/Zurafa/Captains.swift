@@ -141,6 +141,12 @@ enum ZurPaneAction: Equatable { case close, sendBack, confirmStop, move, focus, 
         }
     }
 
+    /// The Zur a tab's pane shows, by the remote of the workspace that holds the pane: a tab may be in the sidebar for
+    /// another workspace than the current one.
+    static func zur(pane: String, thread: String?, sessions: some Sequence<SessionSnapshot>, in list: [Captain]) -> Captain? {
+        zur(pane: pane, thread: thread, host: sessions.first { $0.blocks[pane] != nil }?.remote?.id, in: list)
+    }
+
     /// The workspace a Zur on this Mac lives in when it isn't opened elsewhere, as zurafa-orch makes it.
     static func home(_ c: Captain) -> String { "zur-\(c.name)" }
 

@@ -137,6 +137,31 @@ final class ZurTests: XCTestCase {
         XCTAssertNil(Captains.zur(pane: "t1", thread: "s1", host: "h1", in: list), "another host's pane with the same id")
     }
 
+    /// A tab shows the Zur of its pane, looked up on the host of the workspace that holds the pane.
+    @MainActor func testATabFindsItsZurByTheWorkspaceThatHoldsThePane() throws {
+        func zur(_ name: String, pane: String, session: String, host: ZurHost? = nil) throws -> Captain {
+            let fields: [String: Any] = ["name": name, "agent": "claude", "cwd": "/", "dir": "/", "status": "idle", "message": "", "digest": "",
+                                         "crew": [] as [Any], "pane": pane, "session": session]
+            var c = try JSONDecoder().decode(Captain.self, from: JSONSerialization.data(withJSONObject: fields))
+            c.host = host
+            return c
+        }
+        func workspace(_ id: String, panes: [String], remote: RemoteHost? = nil) throws -> SessionSnapshot {
+            let blocks = Dictionary(uniqueKeysWithValues: panes.map { ($0, ["block_id": $0, "running": true, "statuses": ["records": [:] as [String: Any]]] as [String: Any]) })
+            let fields: [String: Any] = ["session_id": id, "label": id, "revision": 1, "windows": [] as [Any], "blocks": blocks]
+            var s = try JSONDecoder().decode(SessionSnapshot.self, from: JSONSerialization.data(withJSONObject: fields))
+            s.remote = remote
+            return s
+        }
+        let box = ZurHost(id: "h1", name: "stuart", session: "ws2")
+        let list = [try zur("giratina", pane: "t1", session: "s1"), try zur("web", pane: "t1", session: "s3", host: box)]
+        let sessions = [try workspace("default", panes: ["t1", "t2"]),
+                        try workspace("ws2", panes: ["t7"], remote: RemoteHost(id: "h1", label: "box", hostname: "box", user: nil, port: 22))]
+        XCTAssertEqual(Captains.zur(pane: "t1", thread: "s1", sessions: sessions, in: list)?.name, "giratina", "moved into a user workspace")
+        XCTAssertNil(Captains.zur(pane: "t2", thread: "s9", sessions: sessions, in: list), "a plain Claude pane")
+        XCTAssertEqual(Captains.zur(pane: "t7", thread: "s3", sessions: sessions, in: list)?.id, "web@h1", "a remote Zur's tab, by its chat")
+    }
+
     /// Closing a Zur's pane sends it home, and asks before it stops in its home; Open in Pane moves it here, but only
     /// on this Mac and not into another Zur's workspace. A lead gets the same as a member.
     @MainActor func testAZursPaneGoesHomeRatherThanEnds() throws {
