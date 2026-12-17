@@ -349,7 +349,7 @@ struct RootView: View {
                 AgentPeek(pane: peek)
                     .frame(minWidth: 320, idealWidth: 480, maxWidth: 640)
             } else if let preview = ws.preview {
-                FilePreviewPane(preview: preview) { ws.closePreview() }
+                FilePreviewPane(preview: preview, program: preview.pane.map { ws.meta($0).program } ?? .shell) { ws.closePreview() }
                     .frame(minWidth: 280, idealWidth: 420, maxWidth: 560)
             }
         }

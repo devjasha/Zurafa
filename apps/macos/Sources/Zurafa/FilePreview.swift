@@ -73,7 +73,11 @@ struct FilePreview: Identifiable {
 
 struct FilePreviewPane: View {
     let preview: FilePreview
+    /// The foreground program of the pane that opened the preview.
+    var program: Program = .shell
     let close: () -> Void
+    /// A shell pane's question from the page, pasted only when the user clicks Paste.
+    @State var ask: String?
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -91,6 +95,21 @@ struct FilePreviewPane: View {
             .foregroundStyle(Theme.ink)
             .padding(.leading, 14).padding(.trailing, 8).frame(height: 44)
 
+            if let ask, let pane = preview.pane {
+                HStack(spacing: 8) {
+                    Text("Ask: \(ask)").font(.system(size: 11)).lineLimit(2).truncationMode(.tail)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button("Paste") {
+                        TerminalStore.shared.paste(ask, into: pane)
+                        self.ask = nil
+                    }
+                    .controlSize(.small)
+                    .help("Paste this question into the pane, without pressing Return")
+                }
+                .foregroundStyle(Theme.ink)
+                .padding(.leading, 14).padding(.trailing, 8).padding(.bottom, 8)
+            }
+
             Divider().opacity(0.35)
 
             content
@@ -101,6 +120,7 @@ struct FilePreviewPane: View {
         .overlay(shape.strokeBorder(Theme.paneStroke, lineWidth: 1))
         .shadow(color: .black.opacity(0.08), radius: 10, y: 3)
         .padding(4)
+        .onChange(of: preview.id) { ask = nil }
     }
 
     @Environment(\.colorScheme) private var colorScheme
@@ -127,7 +147,7 @@ struct FilePreviewPane: View {
                     .padding(.horizontal, 6)
             }
         case .html:
-            HTMLPreview(url: preview.url, pane: preview.pane)
+            HTMLPreview(url: preview.url, pane: preview.pane, program: program) { ask = $0 }
                 .id(preview.id)
         case .text(let text):
             ScrollView([.vertical, .horizontal]) {

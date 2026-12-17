@@ -1,5 +1,6 @@
 import AgentChat
 import XCTest
+import SwiftUI
 @testable import Zurafa
 
 final class FilePreviewTests: XCTestCase {
@@ -42,6 +43,41 @@ final class FilePreviewTests: XCTestCase {
         XCTAssertEqual(HTMLPreview.promptText("Explain\n the \u{1b}[201~ solver\r"), "Explain the [201~ solver")
         XCTAssertNil(HTMLPreview.promptText("\n\t "))
         XCTAssertEqual(HTMLPreview.promptText(String(repeating: "a", count: 900))?.count, 500)
+    }
+
+    func testPageMessagesNeedARecentClickAndGoOnceASecond() {
+        let now = Date()
+        // At load: no click or key press yet, so the page is acting alone.
+        XCTAssertEqual(HTMLPreview.decide(program: .claude, focused: true, lastInput: nil, lastSent: nil, now: now), .drop)
+        XCTAssertEqual(HTMLPreview.decide(program: .claude, focused: true, lastInput: now - 3, lastSent: nil, now: now), .drop)
+        XCTAssertEqual(HTMLPreview.decide(program: .claude, focused: false, lastInput: now, lastSent: nil, now: now), .drop)
+        XCTAssertEqual(HTMLPreview.decide(program: .codex, focused: true, lastInput: now - 1, lastSent: nil, now: now), .paste)
+        // A shell gets the Ask bar, never typing; other programs get nothing.
+        XCTAssertEqual(HTMLPreview.decide(program: .shell, focused: true, lastInput: now, lastSent: nil, now: now), .ask)
+        XCTAssertEqual(HTMLPreview.decide(program: .tool("vim"), focused: true, lastInput: now, lastSent: nil, now: now), .drop)
+        // Two messages within 1 s: the first pastes, the second is dropped.
+        var lastSent: Date?
+        let clicks = [now, now + 0.5].map { time -> HTMLPreview.Click in
+            let click = HTMLPreview.decide(program: .pi, focused: true, lastInput: now, lastSent: lastSent, now: time)
+            if click != .drop { lastSent = time }
+            return click
+        }
+        XCTAssertEqual(clicks, [.paste, .drop])
+    }
+
+    @MainActor func testAskBarRendersInHeader() throws {
+        let preview = FilePreview(url: URL(fileURLWithPath: "/Users/me/zurs/mockup.html"), kind: .text("<h1>Solver</h1>"), pane: "t5")
+        let pane = FilePreviewPane(preview: preview, program: .shell, close: {}, ask: "Explain the solver step by step")
+            .frame(width: 420, height: 160)
+        let renderer = ImageRenderer(content: pane)
+        renderer.scale = 2
+        let image = try XCTUnwrap(renderer.nsImage)
+        XCTAssertEqual(image.size.width, 420)
+        // FILE_PREVIEW_SNAPSHOT=/path/ask.png swift test --filter testAskBarRendersInHeader: eyeball the bar.
+        if let path = ProcessInfo.processInfo.environment["FILE_PREVIEW_SNAPSHOT"] {
+            let bitmap = try XCTUnwrap(image.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:)))
+            try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: path))
+        }
     }
 
     func testConvertsOrgToMarkdown() {
