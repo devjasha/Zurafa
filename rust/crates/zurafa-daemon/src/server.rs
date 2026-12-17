@@ -400,6 +400,12 @@ enum Request {
         block: String,
         path: String,
     },
+    /// A remote tab's bridge: this connection takes the tab's permission answers to the host.
+    #[serde(rename = "permission.bridge")]
+    PermissionBridge { id: u64, terminal: String },
+    /// The host's verdict on a permission answer handed to this bridge: whether it typed.
+    #[serde(rename = "permission.verdict")]
+    PermissionVerdict { id: u64, call: u64, typed: bool },
     /// An OSC 7501 report for a pane, from a program that cannot write to the pane's terminal,
     /// like hooks Codex runs in its own background server.
     #[serde(rename = "status.report")]
@@ -513,7 +519,8 @@ async fn request(
 ) -> Option<Value> {
     let id = v.get("id").cloned();
     let ty = v.get("type").and_then(Value::as_str).unwrap_or("");
-    if !ty.starts_with("events.") && !ty.starts_with("layout.") && !ty.starts_with("hosts.") && !ty.starts_with("status.") && !ty.starts_with("server.") && !ty.starts_with("ui.") && !ty.starts_with("push.") {
+    let bridge = ty == "permission.bridge" || ty == "permission.verdict";
+    if !bridge && !ty.starts_with("events.") && !ty.starts_with("layout.") && !ty.starts_with("hosts.") && !ty.starts_with("status.") && !ty.starts_with("server.") && !ty.starts_with("ui.") && !ty.starts_with("push.") {
         let (t, client) = (terms.clone(), client.to_owned());
         return match serde_json::from_value::<Msg>(v) {
             Ok(m) => tokio::task::spawn_blocking(move || reply(m, &t, &client))
@@ -881,6 +888,14 @@ async fn request(
                 Err(e) => error(id, e),
             }
         }
+        Request::PermissionBridge { id, terminal } => match terms.register_bridge(&terminal, late) {
+            Ok(()) => json!({"id":id,"type":"ok"}),
+            Err(e) => error(id, e),
+        },
+        Request::PermissionVerdict { id, call, typed } => match terms.verdict(late, call, typed) {
+            true => json!({"id":id,"type":"ok"}),
+            false => error(id, "no such answer for this bridge"),
+        },
         Request::StatusReport {
             id,
             block,
@@ -1213,6 +1228,44 @@ mod tests {
         let old = c.send(json!({"id":5,"type":"permission_answer"})).await.unwrap();
         assert_eq!(old["type"], "error", "an unknown request is an error, so older apps open the pane");
         terms.kill(&pane).unwrap();
+    }
+    #[tokio::test]
+    async fn a_remote_tabs_answer_goes_only_to_its_bridge_and_never_becomes_keys() {
+        use base64::Engine;
+        let terms = Terminals::new();
+        let host = zurafa_events::RemoteHost { id: "h1".into(), label: "Build".into(), hostname: "build.example".into(), user: None, port: 22 };
+        terms.dispatcher.command(zurafa_events::Command::CreateSession { session: "r".into(), label: "Build".into(), remote: Some(host) }).unwrap();
+        let (mut app, mut bridge, mut other) = (Conn::new(&terms), Conn::new(&terms), Conn::new(&terms));
+        // The tab's keys land in a file, so whatever reaches it as input shows.
+        let typed = std::env::temp_dir().join(format!("zurafa-bridge-test-{}", std::process::id()));
+        let script = format!("stty raw -echo; exec cat > '{}'", typed.display());
+        let tab = app.send(json!({"id":1,"type":"layout.tab","session":"r","cols":80,"rows":24,"command":["/bin/sh","-c",script]})).await.unwrap();
+        let pane = tab["terminal"].as_str().unwrap().to_string();
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        // The tab's copy of the host's record, as its bridge forwards it.
+        let labels = ["Yes".to_owned(), "No".into()];
+        let options = base64::engine::general_purpose::STANDARD.encode(labels.join("\n"));
+        app.send(json!({"id":2,"type":"status.report","block":pane,"body":format!("state=blocked:kind=permission:prompt=aaa:options={options}:seen=5:cursor=1")})).await;
+        let answer = json!({"id":3,"type":"permission.answer","terminal":pane,"prompt":"aaa","options_hash":zurafa_events::status::options_hash(&labels),"key":"1"});
+        // An older bridge never registered: stale, and nothing is typed.
+        assert_eq!(app.send(answer.clone()).await.unwrap()["type"], "stale");
+        assert!(other.send(json!({"id":4,"type":"permission.bridge","terminal":"t-local"})).await.unwrap()["type"] == "error", "only a remote tab has a bridge");
+        assert_eq!(bridge.send(json!({"id":5,"type":"permission.bridge","terminal":pane})).await.unwrap()["type"], "ok");
+        // Answering while the user types in the tab: the bridge gets the answer on its own connection.
+        let host_side = async {
+            let ask = bridge.next().await;
+            assert_eq!((ask["type"].as_str(), ask["prompt"].as_str(), ask["key"].as_str()), (Some("permission.forward"), Some("aaa"), Some("1")));
+            other.send(json!({"type":"input","terminal":pane,"data":base64::engine::general_purpose::STANDARD.encode("abc")})).await;
+            let forged = other.send(json!({"id":6,"type":"permission.verdict","call":ask["call"],"typed":true})).await.unwrap();
+            assert_eq!(forged["type"], "error", "only the bridge the answer went to may give its verdict");
+            bridge.send(json!({"id":7,"type":"permission.verdict","call":ask["call"],"typed":true})).await.unwrap()
+        };
+        let (reply, verdict) = tokio::join!(app.send(answer), host_side);
+        assert_eq!((reply.unwrap()["type"].as_str(), verdict["type"].as_str()), (Some("ok"), Some("ok")));
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        assert_eq!(std::fs::read_to_string(&typed).unwrap(), "abc", "the tab got the user's keys and nothing of the answer");
+        terms.kill(&pane).unwrap();
+        let _ = std::fs::remove_file(typed);
     }
     #[tokio::test]
     async fn appearance_is_kept_and_broadcast() {

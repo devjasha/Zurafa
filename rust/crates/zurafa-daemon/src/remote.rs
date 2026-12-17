@@ -595,18 +595,46 @@ fn status_reports(frame: &Value, block: &str, sent: &mut BTreeSet<String>) -> Ve
     }
 }
 
-/// What the local daemon writes into a remote tab's input to answer a permission prompt there:
-/// the bridge passes it to the host's daemon, which checks its own record (the tab's copy lags).
-pub(crate) fn answer_request(prompt: &str, hash: &str, key: &str) -> Vec<u8> {
-    format!("\x1b]7501;answer;{prompt};{hash};{key}\x1b\\").into_bytes()
+/// Host request ids for permission answers: the local daemon's call number plus this, so they
+/// never meet the bridge's own requests (1–4).
+const ANSWER_IDS: u64 = 1 << 32;
+
+/// The tab's own connection to the local daemon, over which it takes the tab's permission answers
+/// (`permission.forward`) and hands them to the host's daemon, which checks its own record (the
+/// tab's copy lags) and types. An answer never travels as the tab's input, so it can never reach
+/// the host as keys. Returns the connection's writer, for the verdicts the host sends back.
+fn serve_answers(writer: Arc<Writer>, terminal: Arc<Mutex<Option<String>>>) -> Option<Arc<Mutex<LocalStream>>> {
+    let pane = env::var("ZURAFA_PANE").ok()?;
+    let mut stream = LocalStream::connect(crate::socket_path()).ok()?;
+    write_frame(&mut stream, &json!({"id":1,"type":"hello","protocol":2})).ok()?;
+    write_frame(&mut stream, &json!({"id":2,"type":"permission.bridge","terminal":pane})).ok()?;
+    let local = Arc::new(Mutex::new(stream.try_clone().ok()?));
+    thread::spawn(move || {
+        // A local daemon without bridges replies an error to the registration; no answers come then.
+        while let Ok(v) = read_frame(&mut stream) {
+            let Some(call) = v["call"].as_u64().filter(|_| v["type"] == "permission.forward") else { continue };
+            let Some(t) = terminal.lock().unwrap().clone() else { continue };
+            writer.send(json!({"id":ANSWER_IDS + call,"type":"permission.answer","terminal":t,
+                "prompt":v["prompt"],"options_hash":v["options_hash"],"key":v["key"]}));
+        }
+    });
+    Some(local)
 }
 
-/// The host request for an `answer_request` read from the tab's input, if that is what `input` is.
-fn answer_frame(input: &[u8], terminal: &str) -> Option<Value> {
-    let body = std::str::from_utf8(input.strip_prefix(b"\x1b]7501;answer;")?.strip_suffix(b"\x1b\\")?).ok()?;
-    let [prompt, hash, key] = body.split(';').collect::<Vec<_>>()[..] else { return None };
-    Some(json!({"id":5,"type":"permission.answer","terminal":terminal,"prompt":prompt,"options_hash":hash,"key":key}))
+/// Passes the host's reply to a permission answer back to the local daemon as its verdict.
+fn verdict(local: &Option<Arc<Mutex<LocalStream>>>, reply: &Value) -> bool {
+    let Some(call) = reply["id"].as_u64().and_then(|id| id.checked_sub(ANSWER_IDS)) else { return false };
+    if let Some(local) = local {
+        let typed = reply["type"] == "ok"; // an older host replies with an error: nothing typed
+        let _ = write_frame(&mut *local.lock().unwrap(), &json!({"id":3,"type":"permission.verdict","call":call,"typed":typed}));
+    }
+    true
 }
+
+#[cfg(unix)]
+type LocalStream = std::os::unix::net::UnixStream;
+#[cfg(windows)]
+type LocalStream = uds_windows::UnixStream;
 
 /// Closes the remote terminal (and its block in the remote layout), then exits with `code`.
 fn finish(writer: &Writer, terminal: &str, code: i32) -> ! {
@@ -638,6 +666,7 @@ pub fn run(dest: Vec<String>) -> ! {
     let attach = env::var("ZURAFA_REMOTE_ATTACH").ok().filter(|t| !t.is_empty());
     ATTACHED.store(attach.is_some(), Ordering::Relaxed);
     let terminal: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(attach));
+    let local = serve_answers(writer.clone(), terminal.clone());
 
     // Keys: the local PTY closing (EOF) means the tab is gone, same as a hangup.
     let (w, t) = (writer.clone(), terminal.clone());
@@ -646,10 +675,7 @@ pub fn run(dest: Vec<String>) -> ! {
         let mut stdin = io::stdin().lock();
         while let Ok(n @ 1..) = stdin.read(&mut buf) {
             if let Some(t) = t.lock().unwrap().as_deref() {
-                match answer_frame(&buf[..n], t) {
-                    Some(answer) => w.send(answer),
-                    None => w.send(json!({"type":"input","terminal":t,"data":B64.encode(&buf[..n])})),
-                }
+                w.send(json!({"type":"input","terminal":t,"data":B64.encode(&buf[..n])}));
             }
         }
         HANGUP.store(true, Ordering::Relaxed);
@@ -753,9 +779,7 @@ pub fn run(dest: Vec<String>) -> ! {
                     }
                 }
                 // The host's verdict on a permission answer, for the local daemon waiting on it.
-                if v["id"] == 5 {
-                    let verdict = if v["type"] == "ok" { "typed" } else { "stale" };
-                    let _ = write!(out, "\x1b]7501;answered;{verdict}\x1b\\").and_then(|_| out.flush());
+                if verdict(&local, &v) {
                     continue;
                 }
                 match v["type"].as_str() {
@@ -810,11 +834,11 @@ pub fn run(dest: Vec<String>) -> ! {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn a_permission_answer_goes_to_the_host_and_a_paste_never_does() {
-        let frame = super::answer_frame(&super::answer_request("0a1b", "c0ffee", "2"), "t43").unwrap();
-        assert_eq!(frame, serde_json::json!({"id":5,"type":"permission.answer","terminal":"t43","prompt":"0a1b","options_hash":"c0ffee","key":"2"}));
-        assert!(super::answer_frame(b"\x1b[200~\x1b]7501;answer;a;b;1\x1b\\\x1b[201~", "t43").is_none());
-        assert!(super::answer_frame(b"2", "t43").is_none());
+    fn only_the_hosts_replies_to_answers_become_verdicts() {
+        use serde_json::json;
+        assert!(super::verdict(&None, &json!({"id":super::ANSWER_IDS + 3,"type":"stale"})));
+        assert!(!super::verdict(&None, &json!({"id":2,"type":"attached"})), "the bridge's own requests pass on");
+        assert!(!super::verdict(&None, &json!({"type":"output"})));
     }
     use super::*;
 

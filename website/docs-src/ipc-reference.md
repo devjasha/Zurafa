@@ -216,8 +216,12 @@ while the pane's shown record is that prompt, with that menu, confirmed with not
 printed since (`seen` equals the pane's output end), and for `"yes"` with the
 marker on option 1. The check and the typing hold the pane's output, so nothing
 can be printed in between. The reply is `ok` when it typed and `stale` when it
-didn't: open the pane instead. For a tab attached to another machine, the tab's
-bridge asks that machine's daemon, which checks its own record:
+didn't: open the pane instead. For a tab on another machine, the daemon hands the
+answer to the tab's bridge, which asks that machine's daemon to check its own record
+and type. The bridge takes answers over its own connection: it registers with
+`{type:"permission.bridge",terminal}`, gets `{type:"permission.forward",call,prompt,options_hash,key}`
+and replies `{type:"permission.verdict",call,typed}`. An answer never goes into the
+tab's input, and a tab whose bridge never registered (an older one) replies `stale`:
 
 ```json
 {"id":14,"type":"permission.answer","terminal":"t1","prompt":"0a1b2c3d4e5f","options_hash":"9f86d081884c","key":"2"}

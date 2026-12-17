@@ -152,8 +152,12 @@ pub struct Terminals {
     pub owners: Mutex<crate::server::Owners>,
     /// UI actions the connected apps offer, for `zurafa do`.
     pub actions: crate::actions::Apps,
-    /// Permission answers sent through a remote tab's bridge, waiting for the host's verdict.
-    answers: Mutex<HashMap<String, mpsc::Sender<bool>>>,
+    /// Remote tabs' bridges that take permission answers, by the tab's pane: each registered over
+    /// its own connection (`permission.bridge`), so an answer never travels as the tab's input.
+    bridges: Mutex<HashMap<String, tokio::sync::mpsc::Sender<Value>>>,
+    /// Answers handed to a bridge, waiting for the host's verdict: the bridge's connection and the waiter.
+    verdicts: Mutex<HashMap<u64, (tokio::sync::mpsc::Sender<Value>, mpsc::Sender<bool>)>>,
+    calls: AtomicU64,
 }
 
 fn err(e: impl ToString) -> String {
@@ -269,7 +273,9 @@ impl Terminals {
             push: Mutex::new(crate::push::Devices::load()),
             owners: Mutex::default(),
             actions: Default::default(),
-            answers: Mutex::default(),
+            bridges: Mutex::default(),
+            verdicts: Mutex::default(),
+            calls: AtomicU64::new(0),
         })
     }
 
@@ -346,11 +352,6 @@ impl Terminals {
                 self.dispatcher.report(terminal, report);
             }
             Action::Lifecycle(reason) => self.dispatcher.lifecycle(terminal, reason),
-            Action::Answered(typed) => {
-                if let Some(tx) = self.answers.lock().unwrap().get(terminal) {
-                    let _ = tx.send(typed);
-                }
-            }
             Action::Event(event) => self.dispatcher.terminal_event(terminal, event),
             Action::Resume(body) => {
                 let Some(session) = self.get(terminal).and_then(|t| crate::osc7501::hermes_session(&body, &t.token)) else { return };
@@ -666,7 +667,7 @@ impl Terminals {
     pub fn answer_permission(&self, id: &str, prompt: &str, hash: &str, key: &str) -> Result<bool, String> {
         let t = self.get(id).ok_or("unknown terminal")?;
         if self.dispatcher.shown_status(id).is_some_and(|(_, remote)| remote) {
-            return Ok(self.forward_answer(id, &t, prompt, hash, key));
+            return Ok(self.forward_answer(id, prompt, hash, key));
         }
         let replay = t.replay.lock().unwrap();
         let record = self.dispatcher.shown_status(id).and_then(|(r, _)| r);
@@ -678,19 +679,35 @@ impl Terminals {
         Ok(typed)
     }
 
-    /// Hands the answer to the tab's bridge, which asks the host's daemon and writes back its verdict.
-    fn forward_answer(&self, id: &str, t: &Term, prompt: &str, hash: &str, key: &str) -> bool {
-        let safe = |s: &str| !s.is_empty() && s.len() <= 32 && s.bytes().all(|b| b.is_ascii_alphanumeric());
-        if ![prompt, hash, key].iter().all(|s| safe(s)) {
-            return false;
-        }
+    /// Hands the answer to the remote tab's bridge, which asks the host's daemon and sends back its
+    /// verdict. Only a bridge that registered for the tab gets it: an older one never did, so its
+    /// tab's answers are stale and the app opens the pane.
+    fn forward_answer(&self, id: &str, prompt: &str, hash: &str, key: &str) -> bool {
+        let Some(bridge) = self.bridges.lock().unwrap().get(id).filter(|b| !b.is_closed()).cloned() else { return false };
+        let call = self.calls.fetch_add(1, Ordering::Relaxed) + 1;
         let (tx, rx) = mpsc::channel();
-        self.answers.lock().unwrap().insert(id.to_owned(), tx);
-        let sent = t.input.try_send(crate::remote::answer_request(prompt, hash, key)).is_ok();
-        // An older bridge or host never answers: then nothing was typed.
-        let typed = sent && rx.recv_timeout(Duration::from_secs(3)).unwrap_or(false);
-        self.answers.lock().unwrap().remove(id);
+        self.verdicts.lock().unwrap().insert(call, (bridge.clone(), tx));
+        let ask = json!({"type":"permission.forward","call":call,"prompt":prompt,"options_hash":hash,"key":key});
+        let typed = bridge.try_send(ask).is_ok() && rx.recv_timeout(Duration::from_secs(3)).unwrap_or(false);
+        self.verdicts.lock().unwrap().remove(&call);
         typed
+    }
+
+    /// Makes the connection behind `tx` the bridge that answers for remote tab `id`.
+    pub fn register_bridge(&self, id: &str, tx: &tokio::sync::mpsc::Sender<Value>) -> Result<(), String> {
+        if !self.dispatcher.shown_status(id).is_some_and(|(_, remote)| remote) {
+            return Err("not a remote tab".into());
+        }
+        self.bridges.lock().unwrap().insert(id.to_owned(), tx.clone());
+        Ok(())
+    }
+
+    /// A bridge's verdict on answer `call`; only the bridge it went to may give it.
+    pub fn verdict(&self, tx: &tokio::sync::mpsc::Sender<Value>, call: u64, typed: bool) -> bool {
+        let verdicts = self.verdicts.lock().unwrap();
+        let Some((bridge, waiter)) = verdicts.get(&call).filter(|(b, _)| b.same_channel(tx)) else { return false };
+        let _ = (bridge, waiter.send(typed));
+        true
     }
 
     pub fn input(&self, id: &str, data: &[u8]) {
