@@ -184,6 +184,11 @@ fn reply(msg: Msg, t: &Arc<Terminals>, client: &str) -> Option<Value> {
             t.sized(&terminal, size);
             return None;
         }
+        Msg::PermissionAnswer { id, terminal, prompt, options_hash, key } => match t.answer_permission(&terminal, &prompt, &options_hash, &key) {
+            Ok(true) => json!({"id":id,"type":"ok"}),
+            Ok(false) => json!({"id":id,"type":"stale"}),
+            Err(e) => error(id, e),
+        },
         Msg::Release { terminal } => {
             let size = t.owners.lock().unwrap().release(client, &terminal);
             t.sized(&terminal, size);
@@ -1170,6 +1175,43 @@ mod tests {
         assert!(matches!(block.statuses.records["a"].state, zurafa_events::status::State::Working));
         let gone = c.send(json!({"id":5,"type":"status.report","session":"zur-x","block":"t-gone","body":"state=working"})).await.unwrap();
         assert_eq!((gone["type"].as_str(), gone["message"].as_str()), (Some("error"), Some("unknown block")));
+        terms.kill(&pane).unwrap();
+    }
+    #[tokio::test]
+    async fn a_permission_answer_types_only_into_the_menu_the_watcher_confirmed() {
+        use base64::Engine;
+        let terms = Terminals::new();
+        let mut c = Conn::new(&terms);
+        // Prints its menu, then holds still with the terminal's echo off, as an agent's prompt does.
+        let tab = c.send(json!({"id":1,"type":"layout.tab","session":"default","cols":80,"rows":24,
+            "command":["/bin/sh","-c","stty -echo; printf 'menu'; exec cat >/dev/null"]})).await.unwrap();
+        let pane = tab["terminal"].as_str().unwrap().to_string();
+        let mut end = 0;
+        for _ in 0..100 {
+            end = terms.attach(&pane, 0).unwrap().0;
+            if end >= 4 { break }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let labels = ["Yes".to_owned(), "Yes, and always allow".into(), "No".into()];
+        let hash = zurafa_events::status::options_hash(&labels);
+        let report = |seen: u64| {
+            let options = base64::engine::general_purpose::STANDARD.encode(labels.join("\n"));
+            json!({"id":2,"type":"status.report","block":pane,"body":format!("state=blocked:kind=permission:prompt=aaa:options={options}:seen={seen}:cursor=1")})
+        };
+        let answer = |prompt: &str, key: &str| json!({"id":3,"type":"permission.answer","terminal":pane,"prompt":prompt,"options_hash":hash,"key":key});
+        // Output since the menu was confirmed (B's dialog under A's record): stale.
+        c.send(report(end - 1)).await;
+        assert_eq!(c.send(answer("aaa", "2")).await.unwrap()["type"], "stale");
+        c.send(report(end)).await;
+        assert_eq!(c.send(answer("bbb", "2")).await.unwrap()["type"], "stale", "another prompt's card");
+        assert_eq!(c.send(answer("aaa", "7")).await.unwrap()["type"], "stale", "no such option");
+        assert_eq!(c.send(answer("aaa", "2")).await.unwrap()["type"], "ok");
+        // The watcher's guarded report for a prompt the pane moved on from is dropped.
+        let guarded = json!({"id":4,"type":"status.report","block":pane,"body":"state=blocked:kind=permission:prompt=bbb:ifprompt=bbb"});
+        assert_eq!(c.send(guarded).await.unwrap()["type"], "stale");
+        let old = c.send(json!({"id":5,"type":"permission_answer"})).await.unwrap();
+        assert_eq!(old["type"], "error", "an unknown request is an error, so older apps open the pane");
         terms.kill(&pane).unwrap();
     }
     #[tokio::test]

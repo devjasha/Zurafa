@@ -595,6 +595,19 @@ fn status_reports(frame: &Value, block: &str, sent: &mut BTreeSet<String>) -> Ve
     }
 }
 
+/// What the local daemon writes into a remote tab's input to answer a permission prompt there:
+/// the bridge passes it to the host's daemon, which checks its own record (the tab's copy lags).
+pub(crate) fn answer_request(prompt: &str, hash: &str, key: &str) -> Vec<u8> {
+    format!("\x1b]7501;answer;{prompt};{hash};{key}\x1b\\").into_bytes()
+}
+
+/// The host request for an `answer_request` read from the tab's input, if that is what `input` is.
+fn answer_frame(input: &[u8], terminal: &str) -> Option<Value> {
+    let body = std::str::from_utf8(input.strip_prefix(b"\x1b]7501;answer;")?.strip_suffix(b"\x1b\\")?).ok()?;
+    let [prompt, hash, key] = body.split(';').collect::<Vec<_>>()[..] else { return None };
+    Some(json!({"id":5,"type":"permission.answer","terminal":terminal,"prompt":prompt,"options_hash":hash,"key":key}))
+}
+
 /// Closes the remote terminal (and its block in the remote layout), then exits with `code`.
 fn finish(writer: &Writer, terminal: &str, code: i32) -> ! {
     if !ATTACHED.load(Ordering::Relaxed) {
@@ -633,7 +646,10 @@ pub fn run(dest: Vec<String>) -> ! {
         let mut stdin = io::stdin().lock();
         while let Ok(n @ 1..) = stdin.read(&mut buf) {
             if let Some(t) = t.lock().unwrap().as_deref() {
-                w.send(json!({"type":"input","terminal":t,"data":B64.encode(&buf[..n])}));
+                match answer_frame(&buf[..n], t) {
+                    Some(answer) => w.send(answer),
+                    None => w.send(json!({"type":"input","terminal":t,"data":B64.encode(&buf[..n])})),
+                }
             }
         }
         HANGUP.store(true, Ordering::Relaxed);
@@ -736,6 +752,12 @@ pub fn run(dest: Vec<String>) -> ! {
                         let _ = out.write_all(r.as_bytes()).and_then(|_| out.flush());
                     }
                 }
+                // The host's verdict on a permission answer, for the local daemon waiting on it.
+                if v["id"] == 5 {
+                    let verdict = if v["type"] == "ok" { "typed" } else { "stale" };
+                    let _ = write!(out, "\x1b]7501;answered;{verdict}\x1b\\").and_then(|_| out.flush());
+                    continue;
+                }
                 match v["type"].as_str() {
                     Some("output") if v["terminal"] == id.as_str() => {
                         let chunk_end = v["end"].as_u64().unwrap_or(0);
@@ -787,6 +809,13 @@ pub fn run(dest: Vec<String>) -> ! {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_permission_answer_goes_to_the_host_and_a_paste_never_does() {
+        let frame = super::answer_frame(&super::answer_request("0a1b", "c0ffee", "2"), "t43").unwrap();
+        assert_eq!(frame, serde_json::json!({"id":5,"type":"permission.answer","terminal":"t43","prompt":"0a1b","options_hash":"c0ffee","key":"2"}));
+        assert!(super::answer_frame(b"\x1b[200~\x1b]7501;answer;a;b;1\x1b\\\x1b[201~", "t43").is_none());
+        assert!(super::answer_frame(b"2", "t43").is_none());
+    }
     use super::*;
 
     #[test]

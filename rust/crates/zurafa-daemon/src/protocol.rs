@@ -57,6 +57,17 @@ pub enum Msg {
     Release {
         terminal: String,
     },
+    /// Answers the pane's permission prompt `prompt`, whose menu the app showed (`options_hash`),
+    /// with `key`: a digit, "yes" or "no". Replies `ok` when it typed, `stale` when the pane no
+    /// longer shows that menu.
+    #[serde(rename = "permission.answer")]
+    PermissionAnswer {
+        id: u64,
+        terminal: String,
+        prompt: String,
+        options_hash: String,
+        key: String,
+    },
 }
 
 pub async fn read_frame<R: AsyncRead + Unpin>(r: &mut R) -> Result<Vec<u8>> {

@@ -569,6 +569,13 @@ impl Dispatcher {
         let i = self.inner.lock().unwrap();
         (i.snapshot.clone(), i.tx.subscribe())
     }
+    /// The record that stands for `block` (its shown one), and whether its workspace is on another host.
+    pub fn shown_status(&self, block: &str) -> Option<(Option<status::Record>, bool)> {
+        let i = self.inner.lock().unwrap();
+        let s = i.snapshot.sessions.values().find(|s| s.blocks.contains_key(block))?;
+        let statuses = &s.blocks[block].statuses;
+        Some((statuses.shown.as_ref().and_then(|id| statuses.records.get(id)).cloned(), s.remote.is_some()))
+    }
     /// Whether some workspace holds `block`, wherever it has moved since it started.
     pub fn has_block(&self, block: &str) -> bool {
         self.inner.lock().unwrap().snapshot.sessions.values().any(|s| s.blocks.contains_key(block))

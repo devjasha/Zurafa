@@ -152,6 +152,8 @@ pub struct Terminals {
     pub owners: Mutex<crate::server::Owners>,
     /// UI actions the connected apps offer, for `zurafa do`.
     pub actions: crate::actions::Apps,
+    /// Permission answers sent through a remote tab's bridge, waiting for the host's verdict.
+    answers: Mutex<HashMap<String, mpsc::Sender<bool>>>,
 }
 
 fn err(e: impl ToString) -> String {
@@ -267,6 +269,7 @@ impl Terminals {
             push: Mutex::new(crate::push::Devices::load()),
             owners: Mutex::default(),
             actions: Default::default(),
+            answers: Mutex::default(),
         })
     }
 
@@ -343,6 +346,11 @@ impl Terminals {
                 self.dispatcher.report(terminal, report);
             }
             Action::Lifecycle(reason) => self.dispatcher.lifecycle(terminal, reason),
+            Action::Answered(typed) => {
+                if let Some(tx) = self.answers.lock().unwrap().get(terminal) {
+                    let _ = tx.send(typed);
+                }
+            }
             Action::Event(event) => self.dispatcher.terminal_event(terminal, event),
             Action::Resume(body) => {
                 let Some(session) = self.get(terminal).and_then(|t| crate::osc7501::hermes_session(&body, &t.token)) else { return };
@@ -649,6 +657,40 @@ impl Terminals {
         }
         let r = t.killer.lock().unwrap().kill();
         r.map_err(err)
+    }
+
+    /// Answers the permission prompt `prompt` in pane `id` with `key` (a digit, "yes" or "no"), and
+    /// whether it typed. It types only while the pane still shows that prompt's menu, unchanged
+    /// (see `status::answer_keys`); the output lock is held from the check to the write, so no
+    /// output can slip in between. A pane on another host is checked by that host's daemon.
+    pub fn answer_permission(&self, id: &str, prompt: &str, hash: &str, key: &str) -> Result<bool, String> {
+        let t = self.get(id).ok_or("unknown terminal")?;
+        if self.dispatcher.shown_status(id).is_some_and(|(_, remote)| remote) {
+            return Ok(self.forward_answer(id, &t, prompt, hash, key));
+        }
+        let replay = t.replay.lock().unwrap();
+        let record = self.dispatcher.shown_status(id).and_then(|(r, _)| r);
+        let Some(keys) = record.and_then(|r| zurafa_events::status::answer_keys(&r, prompt, hash, key, replay.end)) else {
+            return Ok(false);
+        };
+        let typed = t.input.try_send(keys).is_ok();
+        drop(replay);
+        Ok(typed)
+    }
+
+    /// Hands the answer to the tab's bridge, which asks the host's daemon and writes back its verdict.
+    fn forward_answer(&self, id: &str, t: &Term, prompt: &str, hash: &str, key: &str) -> bool {
+        let safe = |s: &str| !s.is_empty() && s.len() <= 32 && s.bytes().all(|b| b.is_ascii_alphanumeric());
+        if ![prompt, hash, key].iter().all(|s| safe(s)) {
+            return false;
+        }
+        let (tx, rx) = mpsc::channel();
+        self.answers.lock().unwrap().insert(id.to_owned(), tx);
+        let sent = t.input.try_send(crate::remote::answer_request(prompt, hash, key)).is_ok();
+        // An older bridge or host never answers: then nothing was typed.
+        let typed = sent && rx.recv_timeout(Duration::from_secs(3)).unwrap_or(false);
+        self.answers.lock().unwrap().remove(id);
+        typed
     }
 
     pub fn input(&self, id: &str, data: &[u8]) {

@@ -10,6 +10,8 @@ pub enum Action {
     Event(TerminalEvent),
     /// An OSC 7577 body, not yet checked against the pane's token.
     Resume(String),
+    /// A remote tab's bridge passing on the host's verdict on a permission answer: typed or not.
+    Answered(bool),
 }
 #[derive(Default)]
 pub struct Filter {
@@ -87,6 +89,8 @@ impl Filter {
                                     ancestors: Vec::new(),
                                 }));
                             }
+                        } else if let Some(verdict) = body.strip_prefix("answered;") {
+                            actions.push(Action::Answered(verdict == "typed"));
                         } else if let Some(report) = status::parse(body) {
                             actions.push(Action::Report(report));
                         }
