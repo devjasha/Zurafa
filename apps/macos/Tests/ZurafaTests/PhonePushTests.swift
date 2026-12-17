@@ -1,3 +1,4 @@
+import UserNotifications
 import XCTest
 @testable import Zurafa
 
@@ -109,5 +110,16 @@ final class PhonePushTests: XCTestCase {
                                 prompt: "a1", detail: "a\nb\nc\nd\ne")
         XCTAssertEqual(Attention.text(run), "a\nb\nc\nd\n…\nDeploy")
         XCTAssertEqual(Attention.text(ProgramStatus(state: "blocked", kind: "permission", msg: "Why")), "Why")
+    }
+
+    func testMacNotificationAnswersAskToUnlock() {
+        let categories = Dictionary(uniqueKeysWithValues: Attention.categories.map { ($0.identifier, $0) })
+        XCTAssertEqual(categories[Attention.permission]?.actions.map(\.identifier), ["yes", "no", "show"])
+        XCTAssertEqual(categories[Attention.permissionAlways]?.actions.map(\.identifier), ["yes", "always", "no", "show"])
+        for category in categories.values {
+            for action in category.actions {
+                XCTAssertEqual(action.options.contains(.authenticationRequired), action.identifier != "show", "\(category.identifier) \(action.identifier)")
+            }
+        }
     }
 }

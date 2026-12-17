@@ -22,16 +22,19 @@ import AppKit
         self.onOpen = onOpen
         self.onAnswer = onAnswer
         center?.delegate = self
-        // Answering a permission prompt from the banner should not pull you into the app; Show does.
-        // Never auto mode from here: that needs the card's second press.
-        let yes = UNNotificationAction(identifier: "yes", title: "Yes")
-        let always = UNNotificationAction(identifier: "always", title: "Yes, always allow this")
-        let no = UNNotificationAction(identifier: "no", title: "No", options: .destructive)
+        center?.setNotificationCategories(Self.categories)
+    }
+
+    /// The permission prompts' buttons. Answering from the banner doesn't pull you into the app; Show does.
+    /// Every answer asks to unlock the Mac first, as on the phone: it runs a command. Never auto mode from
+    /// here: that needs the card's second press.
+    nonisolated static var categories: Set<UNNotificationCategory> {
+        let yes = UNNotificationAction(identifier: "yes", title: "Yes", options: .authenticationRequired)
+        let always = UNNotificationAction(identifier: "always", title: "Yes, always allow this", options: .authenticationRequired)
+        let no = UNNotificationAction(identifier: "no", title: "No", options: [.destructive, .authenticationRequired])
         let show = UNNotificationAction(identifier: "show", title: "Show", options: .foreground)
-        center?.setNotificationCategories([
-            UNNotificationCategory(identifier: Self.permission, actions: [yes, no, show], intentIdentifiers: []),
-            UNNotificationCategory(identifier: Self.permissionAlways, actions: [yes, always, no, show], intentIdentifiers: []),
-        ])
+        return [UNNotificationCategory(identifier: permission, actions: [yes, no, show], intentIdentifiers: []),
+                UNNotificationCategory(identifier: permissionAlways, actions: [yes, always, no, show], intentIdentifiers: [])]
     }
 
     nonisolated static let permission = "permission", permissionAlways = "permission-always"
