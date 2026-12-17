@@ -1,0 +1,9 @@
+- **Answer permission prompts from anywhere.** When an agent asks for permission, an approval card appears in the corner of the window with what it wants to run and its choices. Press ⇧⌘Y to bring it up and answer from the keyboard. Notifications say what the prompt wants and answer it too, and on the iPhone you can answer from the lock screen, the Live Activity or the Zurs page. An answer only ever goes to the prompt it was shown for, and secrets in a prompt are masked before it leaves your Mac.
+- **Approvals in the chat.** A pane's chat shows the same approval card, so you can answer without switching to the terminal.
+- **Zurs page on the iPhone.** Every agent shows its status, you can hide the team, and a Waiting on you section collects compact approval rows.
+- **One status palette.** The Mac uses the same status colours as the iPhone, and the team panel lists everyone it counts.
+- **A Zur's face on its tab.** A Zur's tab shows its picture and name in the tab bar and sidebar.
+- **Truer status.** A background task or a subagent's tool call no longer shows an agent as working, and notes from other Zurs show each Zur's picture, colour and host.
+- **Attach files to chats in remote workspaces.** A file you attach in a remote workspace's chat is copied to that workspace's device, and pasted images are saved there too.
+- **Previews from remote workspaces.** A page an agent previews on another device now opens here, with the files it uses. On the iPhone, a chip in the chat shows the pane's preview.
+- This release changes Zurafa's background service: choose **Restart Server to Finish Update** after updating.

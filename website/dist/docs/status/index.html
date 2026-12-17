@@ -24,6 +24,7 @@
 <a href="/docs/" data-page="overview">Overview</a>
 <a href="/docs/install/" data-page="install">Install on macOS</a>
 <a href="/docs/windows/" data-page="windows">Windows preview</a>
+<a href="/docs/linux/" data-page="linux">Linux preview</a>
 <a href="/docs/quickstart/" data-page="quickstart">Quick start</a>
 <a href="/docs/agents/" data-page="agents">Connect your agents</a>
 <a href="/docs/personal-agent/" data-page="personal-agent">Your personal agent</a>
@@ -54,6 +55,7 @@
 <a href="/docs/" data-page="overview">Overview</a>
 <a href="/docs/install/" data-page="install">Install on macOS</a>
 <a href="/docs/windows/" data-page="windows">Windows preview</a>
+<a href="/docs/linux/" data-page="linux">Linux preview</a>
 <a href="/docs/quickstart/" data-page="quickstart">Quick start</a>
 <a href="/docs/agents/" data-page="agents">Connect your agents</a>
 <a href="/docs/personal-agent/" data-page="personal-agent">Your personal agent</a>
@@ -89,7 +91,7 @@
 <h2 id="send-a-report">Send a report</h2>
 <p><code>zurafa report working &quot;Building&quot; --progress 40</code> sends a report from a shell or an agent. See the <a href="/docs/cli/">CLI</a>. A program without the pane&#x27;s terminal can send the same report through the daemon&#x27;s <code>status.report</code> request instead; see the <a href="/docs/ipc-reference/">IPC reference</a>.</p>
 <p>Agents report the subagents they run inside themselves as <code>agent/&lt;id&gt;</code> records on their own pane. Zurafa shows those records as rows in the agent&#x27;s card rather than as the pane&#x27;s own status. See <a href="/docs/agents/#subagents">Subagents</a>.</p>
-<p>The current wire format is <code>ESC ] 7501 ; key=value (: key=value)* ST</code>. Here <code>ST</code> can be BEL or <code>ESC</code> followed by <code>\</code>. Fields include <code>state</code>, <code>id</code>, base64-encoded <code>msg</code> and <code>title</code>, optional <code>kind</code>, <code>progress</code>, and <code>app</code>. IDs form a bounded slash-separated hierarchy; omitting <code>id</code> targets the root record. Each report replaces that record rather than merging missing fields.</p>
+<p>The current wire format is <code>ESC ] 7501 ; key=value (: key=value)* ST</code>. Here <code>ST</code> can be BEL or <code>ESC</code> followed by <code>\</code>. Fields include <code>state</code>, <code>id</code>, base64-encoded <code>msg</code> and <code>title</code>, optional <code>kind</code>, <code>progress</code>, and <code>app</code>, and for a permission prompt <code>prompt</code>, <code>detail</code>, <code>options</code>, <code>seen</code> and <code>cursor</code>. IDs form a bounded slash-separated hierarchy; omitting <code>id</code> targets the root record. Each report replaces that record rather than merging missing fields.</p>
 <p>For a complete explanation of validation, hierarchy, clear semantics, lifetime, and limits, read the <a href="/docs/ipc-reference/#osc-7501-records">OSC 7501 section of the IPC reference</a> and the <a href="https://www.superlogical.com/rex/docs/build/program-status">Rex Program Status Protocol</a>.</p>
 <h2 id="lifecycle">Lifecycle</h2>
 <p>Clear removes a record and its descendants. Full terminal reset removes all records. A shell-prompt marker or child exit removes active <code>working</code> and <code>blocked</code> records; stable <code>idle</code>, <code>done</code>, and <code>error</code> records can remain until another lifecycle operation removes them. The daemon publishes changed and removed events only after the record store actually changes.</p>

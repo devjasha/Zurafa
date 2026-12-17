@@ -24,6 +24,7 @@
 <a href="/docs/" data-page="overview">Overview</a>
 <a href="/docs/install/" data-page="install">Install on macOS</a>
 <a href="/docs/windows/" data-page="windows">Windows preview</a>
+<a href="/docs/linux/" data-page="linux">Linux preview</a>
 <a href="/docs/quickstart/" data-page="quickstart">Quick start</a>
 <a href="/docs/agents/" data-page="agents">Connect your agents</a>
 <a href="/docs/personal-agent/" data-page="personal-agent">Your personal agent</a>
@@ -54,6 +55,7 @@
 <a href="/docs/" data-page="overview">Overview</a>
 <a href="/docs/install/" data-page="install">Install on macOS</a>
 <a href="/docs/windows/" data-page="windows">Windows preview</a>
+<a href="/docs/linux/" data-page="linux">Linux preview</a>
 <a href="/docs/quickstart/" data-page="quickstart">Quick start</a>
 <a href="/docs/agents/" data-page="agents">Connect your agents</a>
 <a href="/docs/personal-agent/" data-page="personal-agent">Your personal agent</a>
@@ -134,11 +136,11 @@
 <p>The app asks for notifications after it first connects to a Mac.</p>
 <ul>
 <li>When an agent finishes, fails or needs you and you are away from the Mac (no keyboard or mouse for two minutes, or its lid is closed), the phone gets a push. Tap it to open that pane.</li>
-<li>A Claude Code permission prompt has <strong>Approve</strong> and <strong>Deny</strong> on the notification. Both ask you to unlock the phone first, since approving runs a command on the Mac.</li>
+<li>A permission prompt (Claude Code or Codex) shows the command or file, with secrets such as tokens and passwords masked; for an edit, only the file&#x27;s path. Its notification has <strong>Yes</strong>, <strong>No</strong> and <strong>Open</strong>, and <strong>Yes, always allow this</strong> where the prompt offers it (never auto mode, and never for Codex). Answering asks you to unlock the phone first, since approving runs a command on the Mac, and it answers only the prompt the notification was sent for.</li>
 <li>With the app open, notifications show as banners.</li>
 </ul>
 <h2 id="live-activity">Live Activity</h2>
-<p>While agents work or wait on you, the Mac starts a <strong>Zurafa agents</strong> Live Activity on the Lock Screen and in the Dynamic Island. It shows a summary (&quot;3 working · 1 needs you&quot;) and up to three agents with their place and message. An agent waiting on a permission prompt gets <strong>Deny</strong> and <strong>Approve</strong> buttons. When no agent is working or waiting, the activity ends.</p>
+<p>While agents work or wait on you, the Mac starts a <strong>Zurafa agents</strong> Live Activity on the Lock Screen and in the Dynamic Island. It shows a summary (&quot;3 working · 1 needs you&quot;) and up to three agents with their place and message. An agent waiting on a permission prompt shows its command, masked, with <strong>No</strong>, <strong>Yes</strong> and <strong>More…</strong>, which opens it in the app. When no agent is working or waiting, the activity ends.</p>
 <h2 id="your-personal-agent">Your personal agent</h2>
 <p>If you set up a <a href="/docs/personal-agent/">personal agent</a>, the app shows it too: a row at the top of Sessions and a button in the pane bar open its chat. Its avatar sits in the toolbar and bobs while it works; tap it to open the busy chat. Switch between its chats from the title menu, and attach photos and files with the paperclip.</p>
 <h2 id="settings">Settings</h2>

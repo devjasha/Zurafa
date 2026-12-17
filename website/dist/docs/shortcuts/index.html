@@ -24,6 +24,7 @@
 <a href="/docs/" data-page="overview">Overview</a>
 <a href="/docs/install/" data-page="install">Install on macOS</a>
 <a href="/docs/windows/" data-page="windows">Windows preview</a>
+<a href="/docs/linux/" data-page="linux">Linux preview</a>
 <a href="/docs/quickstart/" data-page="quickstart">Quick start</a>
 <a href="/docs/agents/" data-page="agents">Connect your agents</a>
 <a href="/docs/personal-agent/" data-page="personal-agent">Your personal agent</a>
@@ -54,6 +55,7 @@
 <a href="/docs/" data-page="overview">Overview</a>
 <a href="/docs/install/" data-page="install">Install on macOS</a>
 <a href="/docs/windows/" data-page="windows">Windows preview</a>
+<a href="/docs/linux/" data-page="linux">Linux preview</a>
 <a href="/docs/quickstart/" data-page="quickstart">Quick start</a>
 <a href="/docs/agents/" data-page="agents">Connect your agents</a>
 <a href="/docs/personal-agent/" data-page="personal-agent">Your personal agent</a>
@@ -87,6 +89,7 @@
 <tr><th>Action</th><th>Shortcut</th></tr>
 <tr><td>Command picker</td><td><code>⌘K</code></td></tr>
 <tr><td>Jump to the next pane needing you</td><td><code>⌘J</code></td></tr>
+<tr><td>Answer the next approval card: the oldest first, then the next (<code>Ctrl+Shift+Y</code> on Windows and Linux)</td><td><code>⇧⌘Y</code></td></tr>
 <tr><td>New tab</td><td><code>⌘T</code></td></tr>
 <tr><td>Close focused pane</td><td><code>⌘W</code></td></tr>
 <tr><td>Close tab</td><td><code>⌥⌘W</code></td></tr>
@@ -115,9 +118,11 @@
 </table></div>
 <h2 id="command-picker-actions">Command picker actions</h2>
 <p>You can change or rename a workspace, rename a tab, add a remote host, create workspaces and tabs, open a directory in a new local tab, close a tab or workspace, refresh workspaces, switch the tab layout, choose Follow System / Light / Dark, import or clear Ghostty settings, set and toggle a dithered background image, split panes, toggle pane zoom, float, dock or hide a pane, and show hidden panes.</p>
+<h2 id="approval-cards">Approval cards</h2>
+<p>When an agent you aren&#x27;t looking at asks for permission, a card in the window&#x27;s corner shows what it wants to do and every option of its prompt. With a card focused (<code>⇧⌘Y</code>), <code>1</code>–<code>9</code> picks an option, <code>Esc</code> says No, and <code>⌘↩</code> (<code>Ctrl+Enter</code>) says Yes. Plain Return never approves. The option that switches to auto mode needs a second press within 4 seconds. A card answers only the prompt it was drawn for; if the agent moved on, the pane opens instead.</p>
 <h2 id="input-focus">Input focus</h2>
 <p>Keyboard input goes to the focused terminal pane when no picker or editor is open. Click inside a pane to focus it. The Rust daemon receives terminal input and owns the PTY process; the Swift app does not launch a second process for a pane.</p></div><nav class="page-adjacent" aria-label="More documentation"><a href="/docs/iphone/"><small>← Previous</small><strong>iPhone app</strong></a><a href="/docs/previews/"><small>Next →</small><strong>Files &amp; images</strong></a></nav></main>
-    <aside class="docs-toc" aria-label="On this page"><p>On this page</p><a href="#keyboard-shortcuts">Keyboard shortcuts</a><a href="#command-picker-actions">Command picker actions</a><a href="#input-focus">Input focus</a><a class="edit-link" href="https://github.com/devjasha/Zurafa/issues/new">Suggest an improvement</a></aside>
+    <aside class="docs-toc" aria-label="On this page"><p>On this page</p><a href="#keyboard-shortcuts">Keyboard shortcuts</a><a href="#command-picker-actions">Command picker actions</a><a href="#approval-cards">Approval cards</a><a href="#input-focus">Input focus</a><a class="edit-link" href="https://github.com/devjasha/Zurafa/issues/new">Suggest an improvement</a></aside>
   </div>
   <footer class="site-footer"><div class="shell footer-inner"><div><a class="brand" href="/"><img src="/assets/zurafa-icon.png" alt=""><span>zurafa</span></a><p>A calm terminal workspace for coding agents.</p></div><div class="footer-links"><a href="/docs/">Documentation</a><a href="/docs/changelog/">Changelog</a><a href="https://github.com/devjasha/Zurafa">GitHub</a></div></div></footer>
   <script src="/assets/site.js" defer></script>

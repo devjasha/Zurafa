@@ -24,6 +24,7 @@
 <a href="/docs/" data-page="overview">Overview</a>
 <a href="/docs/install/" data-page="install">Install on macOS</a>
 <a href="/docs/windows/" data-page="windows">Windows preview</a>
+<a href="/docs/linux/" data-page="linux">Linux preview</a>
 <a href="/docs/quickstart/" data-page="quickstart">Quick start</a>
 <a href="/docs/agents/" data-page="agents">Connect your agents</a>
 <a href="/docs/personal-agent/" data-page="personal-agent">Your personal agent</a>
@@ -54,6 +55,7 @@
 <a href="/docs/" data-page="overview">Overview</a>
 <a href="/docs/install/" data-page="install">Install on macOS</a>
 <a href="/docs/windows/" data-page="windows">Windows preview</a>
+<a href="/docs/linux/" data-page="linux">Linux preview</a>
 <a href="/docs/quickstart/" data-page="quickstart">Quick start</a>
 <a href="/docs/agents/" data-page="agents">Connect your agents</a>
 <a href="/docs/personal-agent/" data-page="personal-agent">Your personal agent</a>
@@ -146,8 +148,10 @@
 <p>In a remote workspace, <code>layout.tab</code> also takes <code>attach</code>: a terminal id on that workspace&#x27;s host. The tab then shows that terminal (a Zur&#x27;s pane) instead of starting a shell there, and closing the tab leaves it running on the host.</p>
 <p>Ask clients to show a file in the preview beside a block. <code>path</code> must be absolute; the reply is <code>ok</code> and subscribers receive <code>terminal.preview_requested</code>:</p>
 <pre><code>{&quot;id&quot;:12,&quot;type&quot;:&quot;layout.preview&quot;,&quot;session&quot;:&quot;default&quot;,&quot;block&quot;:&quot;t1&quot;,&quot;path&quot;:&quot;/tmp/notes.md&quot;}</code></pre>
-<p>Set a status record on a block for a program that can&#x27;t write to the block&#x27;s terminal, such as hooks Codex runs in its own background server. <code>body</code> is an OSC 7501 report body, validated and applied as if the block&#x27;s program had printed it. The block is found in whichever session holds it now, so <code>session</code> may still name the one it started in. The reply is <code>ok</code>, or an error for a block that exists in no session or an invalid body:</p>
+<p>Set a status record on a block for a program that can&#x27;t write to the block&#x27;s terminal, such as hooks Codex runs in its own background server. <code>body</code> is an OSC 7501 report body, validated and applied as if the block&#x27;s program had printed it. The block is found in whichever session holds it now, so <code>session</code> may still name the one it started in. The reply is <code>ok</code>, or an error for a block that exists in no session or an invalid body. A body with <code>ifprompt=ID</code> applies only while the record it replaces has that <code>prompt</code> id; otherwise it is dropped and the reply is <code>stale</code>:</p>
 <pre><code>{&quot;id&quot;:13,&quot;type&quot;:&quot;status.report&quot;,&quot;session&quot;:&quot;default&quot;,&quot;block&quot;:&quot;t1&quot;,&quot;body&quot;:&quot;state=working:id=agent/a1:app=codex&quot;}</code></pre>
+<p>Answer a pane&#x27;s permission prompt with <code>permission.answer</code>. <code>prompt</code> is the record&#x27;s prompt id, <code>options_hash</code> the hash of the menu the app showed, and <code>key</code> a digit (an option&#x27;s number), <code>&quot;yes&quot;</code> (Enter) or <code>&quot;no&quot;</code> (Esc). The daemon types only while the pane&#x27;s shown record is that prompt, with that menu, confirmed with nothing printed since (<code>seen</code> equals the pane&#x27;s output end) and no input sent to the pane since, and for <code>&quot;yes&quot;</code> with the marker on option 1. The check and the typing hold the pane&#x27;s output, so nothing can be printed in between. The reply is <code>ok</code> when it typed and <code>stale</code> when it didn&#x27;t: open the pane instead. For a tab on another machine, the daemon hands the answer to the tab&#x27;s bridge, which asks that machine&#x27;s daemon to check its own record and type. The bridge takes answers over its own connection: it registers with <code>{type:&quot;permission.bridge&quot;,terminal}</code>, gets <code>{type:&quot;permission.forward&quot;,call,prompt,options_hash,key}</code> and replies <code>{type:&quot;permission.verdict&quot;,call,typed}</code>. An answer never goes into the tab&#x27;s input, and a tab whose bridge never registered (an older one) replies <code>stale</code>:</p>
+<pre><code>{&quot;id&quot;:14,&quot;type&quot;:&quot;permission.answer&quot;,&quot;terminal&quot;:&quot;t1&quot;,&quot;prompt&quot;:&quot;0a1b2c3d4e5f&quot;,&quot;options_hash&quot;:&quot;9f86d081884c&quot;,&quot;key&quot;:&quot;2&quot;}</code></pre>
 <p>Other changes use <code>{id,type:&quot;layout.command&quot;,command:&lt;one of the following&gt;}</code> and reply with <code>ok</code>:</p>
 <pre><code>{&quot;op&quot;:&quot;focus&quot;,&quot;session&quot;:&quot;default&quot;,&quot;block&quot;:&quot;t1&quot;}
 {&quot;op&quot;:&quot;zoom&quot;,&quot;session&quot;:&quot;default&quot;,&quot;block&quot;:&quot;t1&quot;,&quot;enabled&quot;:true}
@@ -260,6 +264,19 @@
 <p>indeterminate. It is absent for other states.</p>
 <li><code>app</code> is a 1–32 byte token using letters, digits, <code>_ . + -</code>. A record without</li>
 <p>one resolves the nearest ancestor&#x27;s <code>app</code>; <code>Records::effective_app</code> implements this dynamically. Snapshots retain only explicitly reported fields.</p>
+<li>A permission prompt&#x27;s record carries what the approval card shows and checks:</li>
+<li><code>prompt</code>: the prompt&#x27;s id, 1–32 lowercase hex digits, made fresh by the hook</li>
+<p>for each prompt</p>
+<li><code>detail</code>: base64 text that may hold line breaks and tabs, at most 2048 bytes</li>
+<p>decoded: the command, the file or the address</p>
+<li><code>options</code>: base64 of the menu&#x27;s labels joined by newlines, 1–9 non-empty</li>
+<p>labels, at most 1024 bytes decoded</p>
+<li><code>seen</code>: the pane&#x27;s output offset up to which the watcher has confirmed the menu</li>
+<li><code>cursor</code>: the option, 1–9, that the menu&#x27;s marker is on</li>
+</ul>
+<p><code>options</code>, <code>seen</code> and <code>cursor</code> are there only while the menu is on screen. An answer names the options by their hash instead of the labels: the first 12 hex digits of sha256 over the labels joined by newlines.</p>
+<ul>
+<li><code>ifprompt</code> guards a report (see <code>status.report</code>); it is not stored.</li>
 <li>IDs are slash-separated 1–32 byte tokens with the same character set, at most</li>
 <p>128 bytes and eight levels. Invalid IDs never fall back to root.</p>
 <li><code>clear</code> removes the addressed record and all descendants; root clear removes</li>

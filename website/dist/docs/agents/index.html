@@ -24,6 +24,7 @@
 <a href="/docs/" data-page="overview">Overview</a>
 <a href="/docs/install/" data-page="install">Install on macOS</a>
 <a href="/docs/windows/" data-page="windows">Windows preview</a>
+<a href="/docs/linux/" data-page="linux">Linux preview</a>
 <a href="/docs/quickstart/" data-page="quickstart">Quick start</a>
 <a href="/docs/agents/" data-page="agents">Connect your agents</a>
 <a href="/docs/personal-agent/" data-page="personal-agent">Your personal agent</a>
@@ -54,6 +55,7 @@
 <a href="/docs/" data-page="overview">Overview</a>
 <a href="/docs/install/" data-page="install">Install on macOS</a>
 <a href="/docs/windows/" data-page="windows">Windows preview</a>
+<a href="/docs/linux/" data-page="linux">Linux preview</a>
 <a href="/docs/quickstart/" data-page="quickstart">Quick start</a>
 <a href="/docs/agents/" data-page="agents">Connect your agents</a>
 <a href="/docs/personal-agent/" data-page="personal-agent">Your personal agent</a>
@@ -89,26 +91,33 @@
 <h2 id="claude-code">Claude Code</h2>
 <p>Run this once from any terminal:</p>
 <pre><code>zurafa setup claude</code></pre>
-<p>It adds the nine hooks below to <code>~/.claude/settings.json</code> (or <code>$CLAUDE_CONFIG_DIR/settings.json</code>), keeps your other settings and hooks, and saves the old file as <code>settings.json.zurafa-backup</code>. Running it again changes nothing. To set it up by hand instead, add these hooks to <code>~/.claude/settings.json</code>. If the file already has a <code>hooks</code> object, merge the nine entries into it.</p>
+<p>It adds the ten hooks below to <code>~/.claude/settings.json</code> (or <code>$CLAUDE_CONFIG_DIR/settings.json</code>), keeps your other settings and hooks, and saves the old file as <code>settings.json.zurafa-backup</code>. Running it again changes nothing. To set it up by hand instead, add these hooks to <code>~/.claude/settings.json</code>. If the file already has a <code>hooks</code> object, merge the ten entries into it.</p>
 <pre><code>{
   &quot;hooks&quot;: {
     &quot;UserPromptSubmit&quot;: [
       {
         &quot;hooks&quot;: [
-          { &quot;type&quot;: &quot;command&quot;, &quot;command&quot;: &quot;zurafa report working&quot; }
+          { &quot;type&quot;: &quot;command&quot;, &quot;command&quot;: &quot;zurafa hook claude&quot; }
         ]
       }
     ],
     &quot;PostToolUse&quot;: [
       {
         &quot;hooks&quot;: [
-          { &quot;type&quot;: &quot;command&quot;, &quot;command&quot;: &quot;zurafa report working&quot; }
+          { &quot;type&quot;: &quot;command&quot;, &quot;command&quot;: &quot;zurafa hook claude&quot; }
         ]
       }
     ],
     &quot;Notification&quot;: [
       {
         &quot;matcher&quot;: &quot;permission_prompt|elicitation_dialog&quot;,
+        &quot;hooks&quot;: [
+          { &quot;type&quot;: &quot;command&quot;, &quot;command&quot;: &quot;zurafa hook claude&quot; }
+        ]
+      }
+    ],
+    &quot;PermissionRequest&quot;: [
+      {
         &quot;hooks&quot;: [
           { &quot;type&quot;: &quot;command&quot;, &quot;command&quot;: &quot;zurafa hook claude&quot; }
         ]
@@ -160,6 +169,7 @@
   }
 }</code></pre>
 <p>Restart Claude Code in a Zurafa pane. The pane now turns <strong>working</strong> when you send a prompt, <strong>blocked</strong> when Claude asks for permission or asks you a question, back to <strong>working</strong> once you answer, <strong>done</strong> with Claude&#x27;s final answer as the message when it finishes, and <strong>error</strong> when the turn fails on an API error. Running <code>zurafa setup claude</code> again replaces the hooks an older Zurafa set up.</p>
+<p>The <code>PermissionRequest</code> hook makes no decision: it prints nothing, so Claude asks you as usual. It reports the prompt at once with what it asks (the command, the file or the address) and gives the prompt an id of its own. A small watcher then reads the prompt&#x27;s options off the pane, so Zurafa&#x27;s approval card can offer each of them. Zurafa types an answer only while that prompt&#x27;s menu is still on screen, unchanged.</p>
 <h2 id="codex">Codex</h2>
 <p>Run this once:</p>
 <pre><code>zurafa setup codex</code></pre>
@@ -184,7 +194,7 @@
 <h2 id="your-personal-agent">Your personal agent</h2>
 <p>To chat with your own Hermes Agent from the Mac and iPhone, and let it drive Zurafa over your tailnet, see <a href="/docs/personal-agent/">Your personal agent</a>.</p>
 <h2 id="when-an-agent-needs-you">When an agent needs you</h2>
-<p>A blocked or finished pane sends a macOS notification while you are looking elsewhere. Click it to go straight to that pane. When Claude Code asks for permission, hover the notification and choose <strong>Approve</strong> or <strong>Deny</strong> to answer without leaving what you&#x27;re doing. If the prompt was already answered or changed, Zurafa takes you to the pane instead of pressing anything. The Dock icon counts the panes waiting on you, and <code>⌘J</code> jumps to the next one.</p>
+<p>A blocked or finished pane sends a macOS notification while you are looking elsewhere. Click it to go straight to that pane. When Claude Code or Codex asks for permission, the notification says what it wants to do and shows the command or file. Once the prompt&#x27;s menu is on screen, hover the notification and choose <strong>Yes</strong>, <strong>No</strong> or <strong>Show</strong>, or <strong>Yes, always allow this</strong> where the prompt offers it (never auto mode, and never Codex&#x27;s option, which writes your global Codex rules). If the prompt was already answered or changed, Zurafa takes you to the pane instead of pressing anything. On Windows and Linux the notification shows the command, and clicking it brings up the prompt&#x27;s card in Zurafa, ready for the keyboard. The Dock icon counts the panes waiting on you, and <code>⌘J</code> jumps to the next one.</p>
 <h2 id="how-it-works">How it works</h2>
 <p><code>zurafa report</code> writes an OSC 7501 sequence straight to the pane&#x27;s terminal, so it works from hooks whose output the agent captures. Outside Zurafa the sequence is ignored. The <a href="/docs/status/">Program status</a> page covers the protocol, nested tasks, and when reports clear themselves.</p></div><nav class="page-adjacent" aria-label="More documentation"><a href="/docs/quickstart/"><small>← Previous</small><strong>Quick start</strong></a><a href="/docs/personal-agent/"><small>Next →</small><strong>Your personal agent</strong></a></nav></main>
     <aside class="docs-toc" aria-label="On this page"><p>On this page</p><a href="#before-you-start">Before you start</a><a href="#claude-code">Claude Code</a><a href="#codex">Codex</a><a href="#pi">Pi</a><a href="#other-agents">Other agents</a><a href="#let-agents-drive-zurafa">Let agents drive Zurafa</a><a href="#subagents">Subagents</a><a href="#your-personal-agent">Your personal agent</a><a href="#when-an-agent-needs-you">When an agent needs you</a><a href="#how-it-works">How it works</a><a class="edit-link" href="https://github.com/devjasha/Zurafa/issues/new">Suggest an improvement</a></aside>

@@ -1,0 +1,42 @@
+{
+ "version": "0.1.65",
+ "channel": "preview",
+ "preview": 1,
+ "tag": "v0.1.65-linux-preview.1",
+ "released": "2026-12-17",
+ "notes": "https://github.com/devjasha/Zurafa/releases/tag/v0.1.65-linux-preview.1",
+ "files": [
+  {
+   "arch": "arm64",
+   "kind": "appimage",
+   "primary": true,
+   "url": "https://github.com/devjasha/Zurafa/releases/download/v0.1.65-linux-preview.1/Zurafa-0.1.65-linux-arm64.AppImage",
+   "size": 131270895,
+   "sha256": "cd44643f68d0f93e4e77d7ff727ce1ddc8d3b37949c3c1c0523c24113a9fc39e"
+  },
+  {
+   "arch": "arm64",
+   "kind": "deb",
+   "primary": true,
+   "url": "https://github.com/devjasha/Zurafa/releases/download/v0.1.65-linux-preview.1/Zurafa-0.1.65-linux-arm64.deb",
+   "size": 110736204,
+   "sha256": "e0abf1dc0a28162663f5a29ab90c6a922e41f618beb674366c3b136e5d3b1140"
+  },
+  {
+   "arch": "x64",
+   "kind": "appimage",
+   "primary": true,
+   "url": "https://github.com/devjasha/Zurafa/releases/download/v0.1.65-linux-preview.1/Zurafa-0.1.65-linux-x64.AppImage",
+   "size": 131860349,
+   "sha256": "be9fee49a990b4945ddb949d031278ff17471f85a1563e95115ea4883da7396c"
+  },
+  {
+   "arch": "x64",
+   "kind": "deb",
+   "primary": true,
+   "url": "https://github.com/devjasha/Zurafa/releases/download/v0.1.65-linux-preview.1/Zurafa-0.1.65-linux-x64.deb",
+   "size": 117357096,
+   "sha256": "22954451003e1805385807eb11c75bd73e27cd902c3abf1e82809612d1fba0ba"
+  }
+ ]
+}

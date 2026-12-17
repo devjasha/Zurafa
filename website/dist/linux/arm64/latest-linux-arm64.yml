@@ -1,0 +1,12 @@
+version: 0.1.65
+files:
+  - url: https://github.com/devjasha/Zurafa/releases/download/v0.1.65-linux-preview.1/Zurafa-0.1.65-linux-arm64.AppImage
+    sha512: wj9rH9pqp9W9VyYVJnYh3a9jK7LsmzDcCW9v/QDzjJbnDr8p4IT3m9AgPaR5kgAaqufyv8BetlLPKEMG7qXITw==
+    size: 131270895
+  - url: https://github.com/devjasha/Zurafa/releases/download/v0.1.65-linux-preview.1/Zurafa-0.1.65-linux-arm64.deb
+    sha512: 9uwV+VWuXnCaTKJ7lVofK+hwFiQWyPteFxwZPCAN3ptB7L8FOyOs3OiPH/7JZiQNEEIZkNuEiw7eKPuCo/dcDw==
+    size: 110736204
+path: https://github.com/devjasha/Zurafa/releases/download/v0.1.65-linux-preview.1/Zurafa-0.1.65-linux-arm64.AppImage
+sha512: wj9rH9pqp9W9VyYVJnYh3a9jK7LsmzDcCW9v/QDzjJbnDr8p4IT3m9AgPaR5kgAaqufyv8BetlLPKEMG7qXITw==
+releaseDate: '2026-12-17T18:25:57.000Z'
+signature: cNwrHOvxK2sq4ShhuDf9qrpVhbrQ97NxR1EQNFFGdplESbHJJmW+gLNeOlEU52TSuUPMVcnopEDsuw6GErfFAQ==

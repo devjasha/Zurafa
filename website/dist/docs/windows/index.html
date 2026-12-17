@@ -24,6 +24,7 @@
 <a href="/docs/" data-page="overview">Overview</a>
 <a href="/docs/install/" data-page="install">Install on macOS</a>
 <a href="/docs/windows/" data-page="windows">Windows preview</a>
+<a href="/docs/linux/" data-page="linux">Linux preview</a>
 <a href="/docs/quickstart/" data-page="quickstart">Quick start</a>
 <a href="/docs/agents/" data-page="agents">Connect your agents</a>
 <a href="/docs/personal-agent/" data-page="personal-agent">Your personal agent</a>
@@ -54,6 +55,7 @@
 <a href="/docs/" data-page="overview">Overview</a>
 <a href="/docs/install/" data-page="install">Install on macOS</a>
 <a href="/docs/windows/" data-page="windows">Windows preview</a>
+<a href="/docs/linux/" data-page="linux">Linux preview</a>
 <a href="/docs/quickstart/" data-page="quickstart">Quick start</a>
 <a href="/docs/agents/" data-page="agents">Connect your agents</a>
 <a href="/docs/personal-agent/" data-page="personal-agent">Your personal agent</a>
@@ -84,18 +86,18 @@
     <main id="main" class="docs-article"><div class="doc-breadcrumb"><a href="/docs/">Docs</a><span>/</span>Start here</div><h1>Windows preview</h1><div class="prose"><p>A first test build of Zurafa for Windows. It is <strong>not code signed</strong> and has not been tried on a Windows desktop yet, so do not keep important work in it yet.</p>
 <h2 id="download-and-install">Download and install</h2>
 <ol>
-<li>Download <a href="https://github.com/devjasha/Zurafa/releases/download/v0.1.64-windows-preview.17/Zurafa-0.1.64-windows-x64-setup.exe">the installer for Intel and AMD PCs</a>, or <a href="https://github.com/devjasha/Zurafa/releases/download/v0.1.64-windows-preview.17/Zurafa-0.1.64-windows-arm64-setup.exe">the one for ARM PCs</a>.</li>
+<li>Download <a href="https://github.com/devjasha/Zurafa/releases/download/v0.1.65-windows-preview.18/Zurafa-0.1.65-windows-x64-setup.exe">the installer for Intel and AMD PCs</a>, or <a href="https://github.com/devjasha/Zurafa/releases/download/v0.1.65-windows-preview.18/Zurafa-0.1.65-windows-arm64-setup.exe">the one for ARM PCs</a>.</li>
 <li>Check the file, as described below.</li>
 <li>Run it. Windows will probably warn about an unknown publisher. If the checksum matches, choose <strong>More info → Run anyway</strong>.</li>
 </ol>
-<p>It installs for your user only. Zip files and release notes are on the <a href="https://github.com/devjasha/Zurafa/releases/tag/v0.1.64-windows-preview.17">release page</a>.</p>
+<p>It installs for your user only. Zip files and release notes are on the <a href="https://github.com/devjasha/Zurafa/releases/tag/v0.1.65-windows-preview.18">release page</a>.</p>
 <h2 id="verify-the-download">Verify the download</h2>
 <p>In PowerShell, in the folder that holds the file:</p>
-<pre><code>Get-FileHash .\Zurafa-0.1.64-windows-x64-setup.exe</code></pre>
+<pre><code>Get-FileHash .\Zurafa-0.1.65-windows-x64-setup.exe</code></pre>
 <p>The expected SHA-256 values are:</p>
 <ul>
-<li>Intel and AMD: <code>4f377d0af6bcde5093026a50c9adc5674fd931ed26528203b52763ec9fda252e</code></li>
-<li>ARM: <code>37b41b79d3532a1f4afe5725f4f9c57761eec354b9231b61920ebbb19f86de90</code></li>
+<li>Intel and AMD: <code>ddcea6f2430041e67b21019d47e57546fdfbbf6b6f2ea020ceaa6d0d1e21e718</code></li>
+<li>ARM: <code>cecb86e569f54dfa657e68f5f809a9cf4a7c7d81cf84b5a666f6f113dc5d1a19</code></li>
 </ul>
 <h2 id="what-it-includes">What it includes</h2>
 <ul>
@@ -127,7 +129,7 @@
 <h2 id="updating-and-removing-it">Updating and removing it</h2>
 <p>From preview 2 on, Zurafa checks for updates when it starts and every six hours, and downloads them in the background. When one is ready it asks first, because installing ends your running Zurafa server and its terminals. Choose <strong>Later</strong> to keep working; it asks again at the next check. Preview 1 can&#x27;t update itself: install the current preview by hand once.</p>
 <p>To remove Zurafa, use <strong>Settings → Apps</strong>. That also ends the server and its terminals.</p>
-<p>Found a problem? <a href="https://github.com/devjasha/Zurafa/issues">Report it on GitHub</a>.</p></div><nav class="page-adjacent" aria-label="More documentation"><a href="/docs/install/"><small>← Previous</small><strong>Install on macOS</strong></a><a href="/docs/quickstart/"><small>Next →</small><strong>Quick start</strong></a></nav></main>
+<p>Found a problem? <a href="https://github.com/devjasha/Zurafa/issues">Report it on GitHub</a>.</p></div><nav class="page-adjacent" aria-label="More documentation"><a href="/docs/install/"><small>← Previous</small><strong>Install on macOS</strong></a><a href="/docs/linux/"><small>Next →</small><strong>Linux preview</strong></a></nav></main>
     <aside class="docs-toc" aria-label="On this page"><p>On this page</p><a href="#download-and-install">Download and install</a><a href="#verify-the-download">Verify the download</a><a href="#what-it-includes">What it includes</a><a href="#shortcuts">Shortcuts</a><a href="#not-there-yet">Not there yet</a><a href="#updating-and-removing-it">Updating and removing it</a><a class="edit-link" href="https://github.com/devjasha/Zurafa/issues/new">Suggest an improvement</a></aside>
   </div>
   <footer class="site-footer"><div class="shell footer-inner"><div><a class="brand" href="/"><img src="/assets/zurafa-icon.png" alt=""><span>zurafa</span></a><p>A calm terminal workspace for coding agents.</p></div><div class="footer-links"><a href="/docs/">Documentation</a><a href="/docs/changelog/">Changelog</a><a href="https://github.com/devjasha/Zurafa">GitHub</a></div></div></footer>
