@@ -245,7 +245,8 @@ function card(t) {
     open: () => { const x = home(t.id); if (x) reveal(x, t.id); }, dismiss: () => { dismiss(t.id); drawToasts(); },
   });
   box.onkeydown = (e) => {
-    const k = Model.approvalKey(e);
+    // Only after Ctrl+Shift+Y: a card focused by a click takes no keys.
+    const k = Model.approvalKey(e, approvalFocus === t.id, options);
     if (k === null) return;
     e.preventDefault();
     e.stopPropagation();

@@ -5,7 +5,7 @@
 function approvalCard(t, { focused, armed, press, open, dismiss, copy }) {
   const r = t.m.record?.prompt === t.prompt ? t.m.record : null, options = r?.options || [];
   const name = Model.program(t.m.program).title, box = el('div', `toast approval glass${focused ? ' focus' : ''}`);
-  box.tabIndex = 0;
+  if (focused) box.tabIndex = 0; // only Ctrl+Shift+Y brings the keyboard here
   box.dataset.pane = t.id;
   box.setAttribute('role', 'group');
   box.setAttribute('aria-label', `${name} asks: ${r?.title || 'permission'}`);

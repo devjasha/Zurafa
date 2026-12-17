@@ -20,16 +20,26 @@ struct ApprovalPress {
     func isArmed(_ n: Int, now: Date = Date()) -> Bool { armed.map { $0.option == n && now < $0.until } ?? false }
 }
 
-/// What a key does on a focused card: a digit picks its option, Esc says No, ⌘↩ says Yes (option 1).
-/// Plain Return does nothing: it never approves.
+/// What a key does on a card: a digit picks its option, Esc says No, ⌘↩ says Yes (option 1, only
+/// while that is a plain Yes). Plain Return does nothing: it never approves. Only a card the keyboard
+/// was brought to with ⌘⇧Y (`armed`) takes keys: one focused by a click never does, so typing meant
+/// for a pane can't answer it.
 enum ApprovalKey: Equatable {
     case option(Int), no, swallow
 
-    static func of(characters: String, escape: Bool, isReturn: Bool, command: Bool) -> ApprovalKey? {
+    static func of(characters: String, escape: Bool, isReturn: Bool, command: Bool, otherModifiers: Bool = false,
+                   armed: Bool, labels: [String]) -> ApprovalKey? {
+        guard armed else { return nil }
         if escape { return .no }
-        if isReturn { return command ? .option(1) : .swallow }
-        guard !command, characters.count == 1, let n = Int(characters), (1...9).contains(n) else { return nil }
+        if isReturn { return command ? (plainYes(labels) ? .option(1) : .swallow) : .swallow }
+        guard !command, !otherModifiers, characters.count == 1, let n = Int(characters), (1...9).contains(n) else { return nil }
         return .option(n)
+    }
+
+    /// Option 1 says Yes, not "always" or auto mode.
+    static func plainYes(_ labels: [String]) -> Bool {
+        guard let first = labels.first else { return false }
+        return first.lowercased().hasPrefix("yes") && !ApprovalPress.isAutoMode(first) && ProgramStatus.alwaysOption(labels) != 1
     }
 }
 
@@ -68,11 +78,13 @@ struct ApprovalCardView: View {
         }
         .padding(14)
         .frame(width: Self.width, alignment: .leading)
-        .focusable()
+        // Only ⌘⇧Y brings the keyboard here: a click never does.
+        .focusable(focused)
         .focusEffectDisabled()
         .onKeyPress(phases: .down) { k in
             let options = record?.options ?? []
-            switch ApprovalKey.of(characters: k.characters, escape: k.key == .escape, isReturn: k.key == .return, command: k.modifiers.contains(.command)) {
+            switch ApprovalKey.of(characters: k.characters, escape: k.key == .escape, isReturn: k.key == .return, command: k.modifiers.contains(.command),
+                                  otherModifiers: !k.modifiers.isDisjoint(with: [.control, .option]), armed: focused, labels: options) {
             case .option(let n)?: if !options.isEmpty { tap(n, options) }
             case .no?: if options.isEmpty { leave() } else { answer("no") }
             case .swallow?: break

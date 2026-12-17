@@ -102,13 +102,17 @@ test('approval card: auto mode needs a second press, plain Enter never approves,
   assert.equal(p.answer, null, 'after 4 s it arms again');
   assert.equal(M.pressOption(p.armed, 1, labels, 5100).answer, 1);
   assert.equal(M.pressOption(null, 9, labels).answer, null);
-  assert.equal(M.approvalKey({ key: 'Enter' }), 'swallow');
-  assert.equal(M.approvalKey({ key: ' ' }), 'swallow');
-  assert.equal(M.approvalKey({ key: 'Enter', ctrlKey: true }), 1);
-  assert.equal(M.approvalKey({ key: 'Escape' }), 'no');
-  assert.equal(M.approvalKey({ key: '2' }), 2);
-  assert.equal(M.approvalKey({ key: '2', ctrlKey: true }), null);
-  assert.equal(M.approvalKey({ key: 'Y', ctrlKey: true, shiftKey: true }), null, 'Ctrl+Shift+Y moves on to the next card');
+  const yesNo = ['Yes', 'No'];
+  assert.equal(M.approvalKey({ key: 'Enter' }, true, yesNo), 'swallow');
+  assert.equal(M.approvalKey({ key: ' ' }, true, yesNo), 'swallow');
+  assert.equal(M.approvalKey({ key: 'Enter', ctrlKey: true }, true, yesNo), 1);
+  assert.equal(M.approvalKey({ key: 'Enter', ctrlKey: true }, true, ['Yes, and switch to auto mode', 'No']), 'swallow', 'Ctrl+Enter only for a plain Yes');
+  assert.equal(M.approvalKey({ key: 'Escape' }, true, yesNo), 'no');
+  assert.equal(M.approvalKey({ key: '2' }, true, yesNo), 2);
+  assert.equal(M.approvalKey({ key: '2', ctrlKey: true }, true, yesNo), null);
+  assert.equal(M.approvalKey({ key: 'Y', ctrlKey: true, shiftKey: true }, true, yesNo), null, 'Ctrl+Shift+Y moves on to the next card');
+  // A card focused by a click, then typing meant for a pane: nothing is answered.
+  for (const e of [{ key: '2' }, { key: '1' }, { key: 'Escape' }, { key: 'Enter', ctrlKey: true }]) assert.equal(M.approvalKey(e, false, yesNo), null);
   const asking = { permission: true, record: { prompt: 'aaa', options: ['Yes', 'No'] } };
   assert.equal(M.cardGone({ prompt: 'aaa' }, asking), false);
   assert.equal(M.cardGone({ prompt: 'aaa' }, { ...asking, record: { prompt: 'bbb' } }), true, 'another prompt');

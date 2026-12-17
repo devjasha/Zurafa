@@ -21,13 +21,28 @@ final class ApprovalCardTests: XCTestCase {
     }
 
     func testKeysNeverApproveOnPlainReturn() {
-        XCTAssertEqual(ApprovalKey.of(characters: "\r", escape: false, isReturn: true, command: false), .swallow)
-        XCTAssertEqual(ApprovalKey.of(characters: "\r", escape: false, isReturn: true, command: true), .option(1))
-        XCTAssertEqual(ApprovalKey.of(characters: "\u{1b}", escape: true, isReturn: false, command: false), .no)
-        XCTAssertEqual(ApprovalKey.of(characters: "2", escape: false, isReturn: false, command: false), .option(2))
-        XCTAssertNil(ApprovalKey.of(characters: "2", escape: false, isReturn: false, command: true), "⌘2 stays the app's")
-        XCTAssertNil(ApprovalKey.of(characters: "0", escape: false, isReturn: false, command: false))
-        XCTAssertNil(ApprovalKey.of(characters: "y", escape: false, isReturn: false, command: false))
+        let labels = ["Yes", "Yes, and don’t ask again for git commands in /repo", "No"]
+        let key = { (c: String, esc: Bool, ret: Bool, cmd: Bool) in
+            ApprovalKey.of(characters: c, escape: esc, isReturn: ret, command: cmd, armed: true, labels: labels)
+        }
+        XCTAssertEqual(key("\r", false, true, false), .swallow)
+        XCTAssertEqual(key("\r", false, true, true), .option(1))
+        XCTAssertEqual(key("\u{1b}", true, false, false), .no)
+        XCTAssertEqual(key("2", false, false, false), .option(2))
+        XCTAssertNil(key("2", false, false, true), "⌘2 stays the app's")
+        XCTAssertNil(ApprovalKey.of(characters: "2", escape: false, isReturn: false, command: false, otherModifiers: true, armed: true, labels: labels), "⌃2, ⌥2")
+        XCTAssertNil(key("0", false, false, false))
+        XCTAssertNil(key("y", false, false, false))
+        // ⌘↩ says Yes only while option 1 is a plain Yes.
+        XCTAssertEqual(ApprovalKey.of(characters: "\r", escape: false, isReturn: true, command: true, armed: true,
+                                      labels: ["Yes, and switch to auto mode", "No"]), .swallow)
+    }
+
+    func testACardFocusedByAClickTakesNoKeys() {
+        // Typing meant for a pane, after clicking the card: nothing is answered.
+        for (c, esc, ret, cmd) in [("2", false, false, false), ("\u{1b}", true, false, false), ("\r", false, true, true), ("1", false, false, false)] {
+            XCTAssertNil(ApprovalKey.of(characters: c, escape: esc, isReturn: ret, command: cmd, armed: false, labels: ["Yes", "No"]), c)
+        }
     }
 
     /// Off-screen shots of the card with fake data, when ZURAFA_SHOTS names a folder.

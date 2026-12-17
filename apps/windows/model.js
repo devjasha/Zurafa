@@ -435,15 +435,20 @@
     if (armed && armed.option === n && now < armed.until) return { answer: n, armed: null };
     return { answer: null, armed: { option: n, until: now + 4000 } };
   }
-  /** A key on a focused card: a digit picks its option, Esc says No, Ctrl+Enter says Yes (option 1). Plain Enter
-   *  and Space are swallowed: they never approve, not even on a focused button. Null: not the card's key. */
-  function approvalKey(e) {
+  /** A key on a card: a digit picks its option, Esc says No, Ctrl+Enter says Yes (option 1, only while that is a
+   *  plain Yes). Plain Enter and Space are swallowed: they never approve, not even on a focused button. Only a card
+   *  the keyboard was brought to with Ctrl+Shift+Y (`armed`) takes keys; one focused by a click never does, so typing
+   *  meant for a pane can't answer it. Null: not the card's key. */
+  function approvalKey(e, armed, labels = []) {
+    if (!armed) return null;
     if (e.key === 'Escape') return 'no';
-    if (e.key === 'Enter') return e.ctrlKey && !e.shiftKey && !e.altKey ? 1 : 'swallow';
+    if (e.key === 'Enter') return e.ctrlKey && !e.shiftKey && !e.altKey && plainYes(labels) ? 1 : 'swallow';
     if (e.key === ' ') return 'swallow';
     if (!e.ctrlKey && !e.altKey && !e.metaKey && /^[1-9]$/.test(e.key)) return Number(e.key);
     return null;
   }
+  /** Option 1 says Yes, not "always" or auto mode. */
+  const plainYes = (labels) => !!labels[0] && /^yes/i.test(labels[0]) && !isAutoMode(labels[0]) && alwaysOption(labels) !== 1;
   /** A card goes once its prompt is replaced, its pane stops asking, or its menu, once shown, has left the screen. */
   function cardGone(toast, meta) {
     const r = meta?.record;
