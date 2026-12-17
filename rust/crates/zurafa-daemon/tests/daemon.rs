@@ -723,3 +723,68 @@ fn only_the_size_owner_answers_terminal_queries() {
     let out = String::from_utf8_lossy(&output(&msgs)).into_owned();
     assert!(out.contains("^[[?1;2c^[[27u^[[?62;22c|"), "{out:?}");
 }
+
+/// The hook's watcher (`zurafa prompt-watch`) against a pane that draws Claude's real permission
+/// dialog: it adds the menu, an answer for it types, and when the menu leaves it clears it, then
+/// says the agent is idle (no hook follows a No).
+#[test]
+fn the_prompt_watcher_reads_the_menu_and_sees_it_go() {
+    let cli = std::path::Path::new(env!("CARGO_BIN_EXE_zurafa-daemon")).with_file_name("zurafa");
+    if !cli.exists() {
+        eprintln!("skipped: build zurafa-cli first (cargo test at the workspace does)");
+        return;
+    }
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../zurafa-cli/tests/prompt/claude-bash.txt");
+    let d = Daemon::start("watch");
+    let mut c = d.connect();
+    let mut next_id = 10;
+    let mut request = |c: &mut Client, mut v: Value| {
+        next_id += 1;
+        v["id"] = next_id.into();
+        c.send(v);
+        c.collect(|m| m.last().is_some_and(|m| m["id"] == next_id)).pop().unwrap()
+    };
+    assert_eq!(request(&mut c, json!({"type":"hello","protocol":2}))["type"], "hello_ok");
+    let script = format!("stty -echo; cat '{}'; read x; printf '\\033[2J\\033[H❯ \\n'; exec cat >/dev/null", fixture.display());
+    let pane = request(&mut c, json!({"type":"layout.tab","session":"default","cols":80,"rows":24,"command":["/bin/sh","-c",script]}))["terminal"].as_str().unwrap().to_owned();
+    let detail = B64.encode("touch /tmp/zurafa-approval-gate.MqQb/f1");
+    let body = format!("state=blocked:kind=permission:prompt=abc123:app=claude:detail={detail}");
+    assert_eq!(request(&mut c, json!({"type":"status.report","block":pane,"body":body}))["type"], "ok");
+    let mut watcher = Command::new(&cli).args(["prompt-watch", &pane, "abc123"]).env("ZURAFA_SOCKET", &d.1).spawn().unwrap();
+    let record = |c: &mut Client, request: &mut dyn FnMut(&mut Client, Value) -> Value| {
+        let snap = request(c, json!({"type":"events.snapshot"}));
+        snap["snapshot"]["sessions"]["default"]["blocks"][&pane]["statuses"]["records"][""].clone()
+    };
+    let until = |c: &mut Client, request: &mut dyn FnMut(&mut Client, Value) -> Value, ok: &dyn Fn(&Value) -> bool| {
+        let start = Instant::now();
+        loop {
+            let r = record(c, request);
+            if ok(&r) {
+                return r;
+            }
+            assert!(start.elapsed() < Duration::from_secs(10), "record stayed {r}");
+            thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let r = until(&mut c, &mut request, &|r| r["options"].is_array());
+    let labels: Vec<String> = serde_json::from_value(r["options"].clone()).unwrap();
+    assert_eq!((labels.len(), labels[0].as_str(), r["cursor"].as_u64()), (4, "Yes", Some(1)));
+    assert_eq!(r["detail"], "touch /tmp/zurafa-approval-gate.MqQb/f1", "the hook's record is kept");
+    use sha2::{Digest, Sha256};
+    let hash: String = Sha256::digest(labels.join("\n")).iter().take(6).map(|b| format!("{b:02x}")).collect();
+    let answer = |key: &str, prompt: &str| json!({"type":"permission.answer","terminal":pane,"prompt":prompt,"options_hash":hash,"key":key});
+    assert_eq!(request(&mut c, answer("1", "other"))["type"], "stale");
+    assert_eq!(request(&mut c, answer("4", "abc123"))["type"], "ok");
+    // The answer's Enter for `read`, standing in for the agent taking the answer: the dialog goes.
+    c.send(json!({"type":"input","terminal":pane,"data":B64.encode("\n")}));
+    let r = until(&mut c, &mut request, &|r| r["options"].is_null());
+    assert_eq!((r["state"].as_str(), r["prompt"].as_str()), (Some("blocked"), Some("abc123")), "answered in the terminal, still blocked");
+    assert_eq!(request(&mut c, answer("1", "abc123"))["type"], "stale", "no menu, no typing");
+    let r = until(&mut c, &mut request, &|r| r["state"] == "idle");
+    assert!(r["prompt"].is_null());
+    let start = Instant::now();
+    while watcher.try_wait().unwrap().is_none() {
+        assert!(start.elapsed() < Duration::from_secs(5), "the watcher exits once its prompt is over");
+        thread::sleep(Duration::from_millis(50));
+    }
+}

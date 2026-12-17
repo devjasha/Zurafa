@@ -187,6 +187,10 @@ fn run(global: Global, args: Vec<String>) -> Result<(), (i32, String)> {
     if args[0] == "mcp" {
         return cmd_mcp(global.socket);
     }
+    // Hidden: started by the PermissionRequest hook.
+    if args[0] == "prompt-watch" {
+        return prompt::watch(global.socket, &args[1..]);
+    }
     let mut client = Client::connect(global.socket).map_err(|e| (4, e))?;
     match args[0].as_str() {
         "ls" | "sessions" => cmd_ls(&mut client, global.json),
