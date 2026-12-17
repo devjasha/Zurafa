@@ -168,6 +168,10 @@ function take(s) {
     if (m.state !== 'done') seen.delete(id);
     if (was !== undefined && was !== m.state && ['blocked', 'error', 'done'].includes(m.state)) tell(x, id, m);
     if (m.state !== 'blocked' && m.state !== 'error' && was !== m.state && m.state !== 'done') dismiss(id);
+    for (const t of toasts.filter((t) => t.id === id && t.card)) {
+      if (m.record?.prompt === t.prompt && m.record?.options?.length) t.menu = true;
+      if (Model.cardGone(t, m)) dismiss(id);
+    }
     states.set(id, m.state);
   }
   for (const id of states.keys()) if (!now.has(id)) { states.delete(id); dismiss(id); switched.delete(id); }
@@ -178,20 +182,42 @@ function tell(x, id, m) {
   const w = x.windows.find((t) => Model.panes(t).includes(id)), where = [x.label, w && tabName(w, m)].filter(Boolean).join(' · ');
   if (!document.hasFocus()) return zurafa.notify({ pane: id, title: `${Model.program(m.program).title} ${verb(m)}`, subtitle: where, body: m.record?.msg || m.title });
   if (x.session_id === space && tab() && Model.panes(tab()).includes(id)) return; // in front of you already
-  // The prompt it was drawn for: its Approve answers that prompt or none.
-  const t = { id, where, prompt: m.permission ? m.record?.prompt : undefined };
+  // A permission prompt is a card, which answers the prompt it was drawn for or none.
+  const t = { id, where, card: m.permission, prompt: m.permission ? m.record?.prompt : undefined, at: Date.now() };
   dismiss(id);
   toasts.unshift(t);
   toasts.length = Math.min(toasts.length, 4);
   if (m.state === 'done') setTimeout(() => { if (toasts.includes(t)) { dismiss(id); drawToasts(); } }, 8000);
 }
-function dismiss(id) { const i = toasts.findIndex((t) => t.id === id); if (i >= 0) toasts.splice(i, 1); }
+function dismiss(id) {
+  const i = toasts.findIndex((t) => t.id === id);
+  if (i >= 0) toasts.splice(i, 1);
+  armed.delete(id);
+  if (approvalFocus === id) approvalFocus = null;
+}
+/** The card the keyboard answers (its pane), from Ctrl+Shift+Y; auto-mode presses waiting for their second press. */
+let approvalFocus = null;
+const armed = new Map();
+/** Ctrl+Shift+Y, "Answer Next Approval": the keyboard goes to the oldest waiting card, then on to the next. */
+function answerNextApproval() {
+  const cards = toasts.filter((t) => t.card).map((t) => t.id).reverse(); // newest first in `toasts`
+  if (!cards.length) return;
+  approvalFocus = cards[(cards.indexOf(approvalFocus) + 1) % cards.length];
+  drawToasts();
+}
+/** The keyboard back to the focused pane after a card. */
+function leaveApproval() {
+  approvalFocus = null;
+  drawToasts();
+  panes.get(focused())?.term.focus();
+}
 function drawToasts() {
   const all = Model.toastItems(toasts, metaOf).map((t) => ({ ...t, title: `${Model.program(t.m.program).title} ${verb(t.m)}`, body: t.m.record?.msg || t.m.title })),
-    now = JSON.stringify(all);
+    now = JSON.stringify([all, approvalFocus, [...armed]]);
   if (drawToasts.was === now) return;
   drawToasts.was = now;
   $('toasts').replaceChildren(...all.map((t) => {
+    if (t.card) return card(t);
     const box = el('div', 'toast glass'), col = el('div', 'col'), g = glyph(t.m.program, 18);
     g.style.color = t.m.state === 'done' ? 'var(--green)' : 'var(--red)';
     col.append(el('b', '', t.title), el('div', '', t.sub), el('div', '', t.body));
@@ -203,6 +229,30 @@ function drawToasts() {
     box.onclick = () => { const x = home(t.id); if (x) reveal(x, t.id); };
     return box;
   }));
+  if (approvalFocus) $('toasts').querySelector(`[data-pane="${approvalFocus}"]`)?.focus();
+}
+/** A permission toast as its approval card, with its keys. */
+function card(t) {
+  const options = (t.m.record?.prompt === t.prompt && t.m.record?.options) || [];
+  const answer = (key) => { if (approvalFocus === t.id) leaveApproval(); answerPermission(t.id, key, t.prompt); };
+  const press = (n) => {
+    const p = Model.pressOption(armed.get(t.id), n, options);
+    if (p.armed) { armed.set(t.id, p.armed); setTimeout(() => { if (armed.get(t.id) === p.armed) { armed.delete(t.id); drawToasts(); } }, 4050); } else armed.delete(t.id);
+    if (p.answer) answer(p.answer); else drawToasts();
+  };
+  const box = approvalCard({ ...t, since: `since ${new Date(t.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` }, {
+    focused: approvalFocus === t.id, armed: armed.get(t.id), press, copy: zurafa.copy,
+    open: () => { const x = home(t.id); if (x) reveal(x, t.id); }, dismiss: () => { dismiss(t.id); drawToasts(); },
+  });
+  box.onkeydown = (e) => {
+    const k = Model.approvalKey(e);
+    if (k === null) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (k === 'no') return options.length ? answer(false) : leaveApproval();
+    if (k !== 'swallow' && options.length) press(k);
+  };
+  return box;
 }
 /** Answers permission prompt `prompt` (the one the toast or chat showed): `key` is an option's number, or
  *  true/false for Yes/No. The daemon types only while the pane still shows that prompt's menu; otherwise,
@@ -632,7 +682,7 @@ function keys(e, pane) {
     else if (k === 'z' || k === 'enter') toggleZoom();
     else if (k === 'p') palette(); else if (k === 'k') sessionPicker(); else if (k === 'n') newSpace().catch(say); else if (k === 'o') newChat();
     else if (k === 'l') toggleLayout(); else if (k === 'b') toggleSidebar(); else if (k === 'f') toggleFloat(); else if (k === 'm') toggleChat(focused());
-    else if (k === 'a') toggleDark(); else if (k === 'j') jumpToAttention(); else if (k === 'g') toggleHermes(); else if (k === 'u') toggleCaptains(); else if (k === 's') toggleDashboard(); else if (k === 'i') toggleZurPane();
+    else if (k === 'a') toggleDark(); else if (k === 'j') jumpToAttention(); else if (k === 'y') answerNextApproval(); else if (k === 'g') toggleHermes(); else if (k === 'u') toggleCaptains(); else if (k === 's') toggleDashboard(); else if (k === 'i') toggleZurPane();
     else if (k === 'h') focused() && command({ op: 'hide', session: space, block: focused() });
     else if (k === 'c') pane && zurafa.copy(pane.term.getSelection()); else if (k === 'v') pane?.paste();
     else if (k === 'tab') cycle(-1); else did = false;
@@ -728,7 +778,7 @@ function palette() {
     [null, 'Pane'], ...(w ? [['Split Pane Right', '', 'Ctrl+Shift+D', () => split('horizontal')], ['Split Pane Down', '', 'Ctrl+Shift+E', () => split('vertical')], ['Toggle Pane Zoom', '', 'Ctrl+Shift+Z', toggleZoom], ['Float or Dock Pane', '', 'Ctrl+Shift+F', toggleFloat], m.hasChat && ['Chat or Terminal', '', 'Ctrl+Shift+M', () => toggleChat(focused())], ['Hide Pane', 'It keeps running', 'Ctrl+Shift+H', () => command({ op: 'hide', session: space, block: focused() })], ['Close Pane', '', 'Ctrl+Shift+W', () => closePanes([focused()])]] : []),
     ['New Chat', 'Claude, Codex or Pi', 'Ctrl+Shift+O', newChat], [hermesName(), 'Your personal agent', 'Ctrl+Shift+G', () => toggleHermes()], ['Zurs', 'Agents that lead a crew', 'Ctrl+Shift+U', () => toggleCaptains()], captains.list.length && ['Team Dashboard', 'A lead Zur\'s whole team', 'Ctrl+Shift+S', toggleDashboard],
     ...captains.list.map((c) => [`Zur Chat: ${c.name}`, c.host?.name || '', c === shownCaptain() ? 'Ctrl+Shift+I' : '', () => openZur(c)]),
-    zurClosing(focused()) === 'sendBack' && ['Send Zur Back', localZur(focused()).name, 'Ctrl+Shift+W', () => sendZurBack(focused()).catch(say)], ['New Zur…', '', '', newCaptain], ['Jump to Pane Needing You', '', 'Ctrl+Shift+J', jumpToAttention], ...(s.hidden || []).map((id) => [`Show Hidden Pane: ${metaOf(id).title}`, metaOf(id).cwd, '', () => command({ op: 'float', session: space, block: id })]),
+    zurClosing(focused()) === 'sendBack' && ['Send Zur Back', localZur(focused()).name, 'Ctrl+Shift+W', () => sendZurBack(focused()).catch(say)], ['New Zur…', '', '', newCaptain], ['Jump to Pane Needing You', '', 'Ctrl+Shift+J', jumpToAttention], ['Answer Next Approval', '', 'Ctrl+Shift+Y', () => answerNextApproval()], ...(s.hidden || []).map((id) => [`Show Hidden Pane: ${metaOf(id).title}`, metaOf(id).cwd, '', () => command({ op: 'float', session: space, block: id })]),
   ].filter(Boolean);
   const row = (title, detail, short, click) => { const b = el('div', 'item'); add(b, el('span', 't', title), detail && el('small', '', detail), short && el('small', '', short)); b.setAttribute('role', 'option'); b.onclick = click; return b; };
   const show = picker(input, rows, (q) => {
@@ -854,7 +904,7 @@ function newChat() {
 }
 
 const SETTINGS = [['General', 'gear', '#8e8e93'], ['Server', 'server', '#5856d6'], ['Remote', 'globe', '#af52de'], ['Hermes', 'spark', '#7a5af8'], null, ['Interface', 'window', '#32ade6'], ['Themes', 'palette', '#ff2d55'], null, ['Terminal', 'terminal', '#333333'], ['Shortcuts', 'command', '#8e8e93']];
-const SHORTCUTS = [['Command palette', 'P'], ['Change session', 'K'], ['New session', 'N'], ['New tab', 'T'], ['New chat', 'O'], ['Hermes', 'G'], ['Chat or terminal', 'M'], ['Split right', 'D'], ['Split down', 'E'], ['Close pane', 'W'], ['Zoom pane', 'Z'], ['Float or dock pane', 'F'], ['Hide pane', 'H'], ['Jump to pane needing you', 'J'], ['Vertical or horizontal tabs', 'L'], ['Toggle sidebar', 'B'], ['Light or dark', 'A'], ['Copy', 'C'], ['Paste', 'V']];
+const SHORTCUTS = [['Command palette', 'P'], ['Change session', 'K'], ['New session', 'N'], ['New tab', 'T'], ['New chat', 'O'], ['Hermes', 'G'], ['Chat or terminal', 'M'], ['Split right', 'D'], ['Split down', 'E'], ['Close pane', 'W'], ['Zoom pane', 'Z'], ['Float or dock pane', 'F'], ['Hide pane', 'H'], ['Jump to pane needing you', 'J'], ['Answer next approval', 'Y'], ['Vertical or horizontal tabs', 'L'], ['Toggle sidebar', 'B'], ['Light or dark', 'A'], ['Copy', 'C'], ['Paste', 'V']];
 async function settings(pane = settings.pane || 'General') {
   settings.pane = pane;
   const d = $('dialog'), nav = el('nav'), page = el('section'), err = el('p', 'err');

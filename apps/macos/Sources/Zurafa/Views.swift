@@ -439,10 +439,21 @@ struct BarStatus: View {
 /// Panes that need you or finished elsewhere while Zurafa is in front; click one to jump to it.
 struct ToastStack: View {
     @EnvironmentObject var ws: Workspace
+    @FocusState private var card: String?
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 8) {
             ForEach(ws.toasts) { toast in
+                if toast.permission {
+                    ApprovalCardView(toast: toast, record: ws.cardRecord(toast), focused: ws.approvalFocus == toast.pane,
+                                     answer: { key in ws.answerPermission(toast, key: key) },
+                                     open: { ws.jump(to: toast.pane) }, dismiss: { ws.dismissToast(toast.pane) }, leave: { ws.leaveApproval() })
+                        .focused($card, equals: toast.pane)
+                        .zurafaGlass(in: RoundedRectangle(cornerRadius: 14))
+                        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(ws.approvalFocus == toast.pane ? Color.accentColor : .white.opacity(0.6),
+                                                                                lineWidth: ws.approvalFocus == toast.pane ? 2 : 0.5))
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                } else {
                 HStack(alignment: .top, spacing: 10) {
                     ProgramGlyph(program: toast.program).frame(width: 18, height: 18)
                         .foregroundStyle(ZurStatus.color(toast.blocked ? "blocked" : "done"))
@@ -450,13 +461,6 @@ struct ToastStack: View {
                         Text(toast.title).font(.system(size: 11, weight: .semibold))
                         if !toast.subtitle.isEmpty { Text(toast.subtitle).font(.system(size: 10)).foregroundStyle(.secondary) }
                         Text(toast.body).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(2)
-                        if toast.permission {
-                            HStack {
-                                Button("Approve") { ws.answerPermission(toast, approve: true) }
-                                Button("Deny", role: .destructive) { ws.answerPermission(toast, approve: false) }
-                            }
-                            .controlSize(.small).padding(.top, 4)
-                        }
                     }
                     Spacer(minLength: 0)
                     Button { ws.dismissToast(toast.pane) } label: { Image(systemName: "xmark") }
@@ -471,9 +475,12 @@ struct ToastStack: View {
                 .onTapGesture { ws.jump(to: toast.pane) }
                 .help("Open this pane")
                 .transition(.move(edge: .trailing).combined(with: .opacity))
+                }
             }
         }
         .animation(.snappy(duration: 0.2), value: ws.toasts)
+        .onChange(of: ws.approvalFocus) { _, pane in card = pane }
+        .onChange(of: card) { _, pane in if pane == nil, ws.approvalFocus != nil { ws.approvalFocus = nil } }
     }
 }
 

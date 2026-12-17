@@ -8,6 +8,7 @@ The command picker is the quickest way to discover an action. Press `⌘K`, type
 | --- | --- |
 | Command picker | `⌘K` |
 | Jump to the next pane needing you | `⌘J` |
+| Answer the next approval card: the oldest first, then the next (`Ctrl+Shift+Y` on Windows and Linux) | `⇧⌘Y` |
 | New tab | `⌘T` |
 | Close focused pane | `⌘W` |
 | Close tab | `⌥⌘W` |
@@ -37,6 +38,10 @@ The command picker is the quickest way to discover an action. Press `⌘K`, type
 ## Command picker actions
 
 You can change or rename a workspace, rename a tab, add a remote host, create workspaces and tabs, open a directory in a new local tab, close a tab or workspace, refresh workspaces, switch the tab layout, choose Follow System / Light / Dark, import or clear Ghostty settings, set and toggle a dithered background image, split panes, toggle pane zoom, float, dock or hide a pane, and show hidden panes.
+
+## Approval cards
+
+When an agent you aren't looking at asks for permission, a card in the window's corner shows what it wants to do and every option of its prompt. With a card focused (`⇧⌘Y`), `1`–`9` picks an option, `Esc` says No, and `⌘↩` (`Ctrl+Enter`) says Yes. Plain Return never approves. The option that switches to auto mode needs a second press within 4 seconds. A card answers only the prompt it was drawn for; if the agent moved on, the pane opens instead.
 
 ## Input focus
 

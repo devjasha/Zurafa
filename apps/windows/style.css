@@ -134,6 +134,17 @@ hr { border: 0; height: 1px; background: color-mix(in srgb, var(--soft) 25%, tra
 #detail { width: 280px; border-radius: 14px; padding: 10px 14px; color: var(--soft); overflow-wrap: anywhere; } #detail b { color: var(--ink); font-size: 13px; } #detail .two { display: flex; justify-content: space-between; gap: 16px; }
 #toasts { position: fixed; top: 46px; right: 12px; z-index: 20; display: grid; gap: 8px; } .toast { width: 300px; padding: 12px; border-radius: 12px; display: flex; gap: 10px; align-items: flex-start; animation: slide 0.25s var(--ease); } @keyframes slide { from { opacity: 0; transform: translateX(40px); } }
 .toast .col { flex: 1; min-width: 0; font-size: 10px; color: var(--soft); overflow-wrap: anywhere; } .toast b { display: block; font: 600 11px var(--ui); color: var(--ink); } .toast .bar { display: flex; gap: 6px; margin-top: 6px; }
+/* The approval card (approval.js): a permission prompt, 430 px, as on the Mac. */
+.toast.approval { width: 430px; padding: 14px; border-radius: 14px; flex-direction: column; align-items: stretch; gap: 8px; font-size: 13px; color: var(--ink); }
+.toast.approval:focus { outline: none; } .toast.approval.focus { box-shadow: 0 0 0 2px var(--pick), 0 6px 22px #0000004d; }
+.approval .head { display: flex; gap: 10px; align-items: flex-start; } .approval .head .col { flex: 1; min-width: 0; display: grid; gap: 2px; } .approval .head b { font: 600 13px var(--ui); } .approval small { font-size: 11px; color: var(--soft); }
+.approval .detail { position: relative; background: var(--i6); border-radius: 6px; } .approval .detail .tool { position: absolute; top: 4px; right: 4px; }
+.approval pre { margin: 0; padding: 8px 30px 8px 8px; font: 12px/15px var(--mono); max-height: 136px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.approval .ask { font-weight: 500; margin-top: 2px; } .approval .wait { color: var(--soft); font-size: 12px; }
+.approval .opt { display: flex; gap: 8px; align-items: baseline; text-align: left; white-space: normal; padding: 7px 10px; border-radius: 8px; font: 400 13px var(--ui); } .approval .opt .n { font-weight: 600; opacity: 0.7; font-variant-numeric: tabular-nums; }
+.approval .opt.warn, .approval .warning { color: #ff9f0a; } :root[data-scheme=light] .approval .opt.warn, :root[data-scheme=light] .approval .warning { color: #b35900; }
+.approval .warning { display: flex; gap: 6px; align-items: flex-start; font-size: 11px; margin: -3px 2px 0; } .approval .warning svg { flex: none; margin-top: 1px; }
+.approval .foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 2px; } .approval .link { color: var(--pick); font-size: 12px; white-space: nowrap; }
 .prow { display: flex; gap: 10px; width: 100%; padding: 7px 10px; border-radius: 8px; align-items: center; } .prow .col { flex: 1; display: grid; gap: 3px; } .prow:hover:not(:disabled) { background: var(--i6); } .prow.on { background: var(--i10); }
 .btn { padding: 3px 12px; border-radius: 7px; background: var(--i10); font-weight: 500; white-space: nowrap; } .btn:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 16%, transparent); } .btn.primary { background: var(--pick); color: var(--on); } .btn.danger { color: #ff6961; } :root[data-scheme=light] .btn.danger { color: #c4262e; }
 

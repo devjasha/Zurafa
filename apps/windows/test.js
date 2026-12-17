@@ -92,6 +92,31 @@ test("a toast's buttons keep the prompt it was drawn with", async () => {
   assert.equal(await M.answerFor(meta.record, drawn.prompt), null, "A's button opens the pane");
 });
 
+test('approval card: auto mode needs a second press, plain Enter never approves, the card goes with its prompt', () => {
+  const labels = ['Yes', 'Yes, allow all edits during this session', 'Yes, and switch to auto mode', 'No'];
+  let p = M.pressOption(null, 3, labels, 1000);
+  assert.equal(p.answer, null, 'one press types nothing');
+  p = M.pressOption(p.armed, 3, labels, 2000);
+  assert.equal(p.answer, 3);
+  p = M.pressOption(M.pressOption(null, 3, labels, 0).armed, 3, labels, 5000);
+  assert.equal(p.answer, null, 'after 4 s it arms again');
+  assert.equal(M.pressOption(p.armed, 1, labels, 5100).answer, 1);
+  assert.equal(M.pressOption(null, 9, labels).answer, null);
+  assert.equal(M.approvalKey({ key: 'Enter' }), 'swallow');
+  assert.equal(M.approvalKey({ key: ' ' }), 'swallow');
+  assert.equal(M.approvalKey({ key: 'Enter', ctrlKey: true }), 1);
+  assert.equal(M.approvalKey({ key: 'Escape' }), 'no');
+  assert.equal(M.approvalKey({ key: '2' }), 2);
+  assert.equal(M.approvalKey({ key: '2', ctrlKey: true }), null);
+  assert.equal(M.approvalKey({ key: 'Y', ctrlKey: true, shiftKey: true }), null, 'Ctrl+Shift+Y moves on to the next card');
+  const asking = { permission: true, record: { prompt: 'aaa', options: ['Yes', 'No'] } };
+  assert.equal(M.cardGone({ prompt: 'aaa' }, asking), false);
+  assert.equal(M.cardGone({ prompt: 'aaa' }, { ...asking, record: { prompt: 'bbb' } }), true, 'another prompt');
+  assert.equal(M.cardGone({ prompt: 'aaa' }, { permission: false, record: { prompt: 'aaa' } }), true, 'answered');
+  assert.equal(M.cardGone({ prompt: 'aaa', menu: true }, { permission: true, record: { prompt: 'aaa' } }), true, 'the menu left the screen');
+  assert.equal(M.cardGone({ prompt: 'aaa' }, { permission: true, record: { prompt: 'aaa' } }), false, 'menu not drawn yet');
+});
+
 test('codex prompts are permission prompts too', () => {
   const m = M.meta({ running: true, foreground: { name: 'codex', argv: [] }, statuses: { shown: '', records: { '': { state: 'blocked', kind: 'permission' } } } }, false);
   assert.equal(m.permission, true);

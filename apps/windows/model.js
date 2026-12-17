@@ -423,7 +423,31 @@
   /** The toasts as drawn: each item keeps the prompt its toast was drawn for, so its buttons answer that one
    * even once the pane's toast is replaced by another prompt's. */
   function toastItems(toasts, metaOf) {
-    return toasts.map((t) => ({ id: t.id, prompt: t.prompt, m: metaOf(t.id), sub: t.where }));
+    return toasts.map((t) => ({ id: t.id, prompt: t.prompt, card: !!t.card, at: t.at, m: metaOf(t.id), sub: t.where }));
+  }
+
+  const isAutoMode = (label) => /auto mode/i.test(label);
+  /** A press on an approval card, by key or click: auto mode needs a second press of the same option within 4 s.
+   *  `answer` is the option to send, or null; `armed` is what waits for the second press. */
+  function pressOption(armed, n, labels, now = Date.now()) {
+    if (!(n >= 1 && n <= labels.length)) return { answer: null, armed };
+    if (!isAutoMode(labels[n - 1])) return { answer: n, armed: null };
+    if (armed && armed.option === n && now < armed.until) return { answer: n, armed: null };
+    return { answer: null, armed: { option: n, until: now + 4000 } };
+  }
+  /** A key on a focused card: a digit picks its option, Esc says No, Ctrl+Enter says Yes (option 1). Plain Enter
+   *  and Space are swallowed: they never approve, not even on a focused button. Null: not the card's key. */
+  function approvalKey(e) {
+    if (e.key === 'Escape') return 'no';
+    if (e.key === 'Enter') return e.ctrlKey && !e.shiftKey && !e.altKey ? 1 : 'swallow';
+    if (e.key === ' ') return 'swallow';
+    if (!e.ctrlKey && !e.altKey && !e.metaKey && /^[1-9]$/.test(e.key)) return Number(e.key);
+    return null;
+  }
+  /** A card goes once its prompt is replaced, its pane stops asking, or its menu, once shown, has left the screen. */
+  function cardGone(toast, meta) {
+    const r = meta?.record;
+    return !meta?.permission || r?.prompt !== toast.prompt || (!!toast.menu && !r?.options?.length);
   }
 
   async function optionsHash(labels) {
@@ -431,6 +455,6 @@
     return [...new Uint8Array(digest).slice(0, 6)].map((b) => b.toString(16).padStart(2, '0')).join('');
   }
 
-  root.Model = { optionsHash, answerFor, toastItems, alwaysOption, alwaysWarning, CODEX_RULES_WARNING, chatPages, pagesQuery, pagesEarlier, pagesTake, pagesPrepend, asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurId, zurNews, remoteTab, crewNews, zurLead, zurTree, zurTeam, zurBar, zurHome, zurWorkspace, zurSplit, zurRow, zurGoTo, zurClosing, zurCloseTab, zurInView, zurOpening, zurRail, zurDashboard, dashboardLead, zurAge, zurHistory, typing, theme, shells, base, staleChats };
+  root.Model = { optionsHash, answerFor, toastItems, isAutoMode, pressOption, approvalKey, cardGone, alwaysOption, alwaysWarning, CODEX_RULES_WARNING, chatPages, pagesQuery, pagesEarlier, pagesTake, pagesPrepend, asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurId, zurNews, remoteTab, crewNews, zurLead, zurTree, zurTeam, zurBar, zurHome, zurWorkspace, zurSplit, zurRow, zurGoTo, zurClosing, zurCloseTab, zurInView, zurOpening, zurRail, zurDashboard, dashboardLead, zurAge, zurHistory, typing, theme, shells, base, staleChats };
   if (typeof module !== 'undefined') module.exports = root.Model;
 })(globalThis);

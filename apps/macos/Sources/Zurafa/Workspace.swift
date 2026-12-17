@@ -24,6 +24,7 @@ struct Toast: Identifiable, Equatable {
     let program: Program
     let title, subtitle, body: String
     let blocked, permission: Bool
+    let at = Date()
     /// The permission prompt it was drawn for, and its menu's hash once confirmed: its buttons answer only that.
     var prompt: String? = nil
     var hash: String? = nil
@@ -111,6 +112,8 @@ enum EditorKind: String, Identifiable {
     @Published private(set) var notice: String?
     /// In-app banners for panes that need you or finished while Zurafa is in front, newest first.
     @Published private(set) var toasts: [Toast] = []
+    /// The approval card the keyboard answers (its pane), from ⌘⇧Y.
+    @Published var approvalFocus: String?
     @Published private(set) var workspaceBackground: Color?
     @Published private(set) var style = ZurafaStyle()
     /// Measured by `WindowConfig`; the defaults are the compact title bar's, used until the first layout.
@@ -334,6 +337,11 @@ enum EditorKind: String, Identifiable {
                 }
                 // A pane that went back to work, or was answered in place, no longer needs its banner.
                 else if after != "blocked", after != "completed" { dismissToast(id) }
+                // An approval card goes once its prompt is replaced, or its menu has left the screen.
+                if let card = toasts.first(where: { $0.pane == id && $0.permission }), let m = metas[id],
+                   !m.waitingForPermission || m.record?.prompt != card.prompt || (card.hash != nil && m.record?.options == nil) {
+                    dismissToast(id)
+                }
             }
         case "terminal.program_status_removed":
             if let id = event.blockID, case .array(let keys)? = event.payload.object?["ids"] {
@@ -611,7 +619,28 @@ enum EditorKind: String, Identifiable {
         }
     }
 
-    func dismissToast(_ pane: String) { toasts.removeAll { $0.pane == pane } }
+    func dismissToast(_ pane: String) {
+        toasts.removeAll { $0.pane == pane }
+        if approvalFocus == pane { leaveApproval() }
+    }
+
+    /// The pane's record while it still shows the card's prompt: what the card draws.
+    func cardRecord(_ toast: Toast) -> ProgramStatus? {
+        metas[toast.pane]?.record.flatMap { $0.prompt == toast.prompt ? $0 : nil }
+    }
+
+    /// ⌘⇧Y, "Answer Next Approval": the keyboard goes to the oldest waiting card, then on to the next.
+    func answerNextApproval() {
+        let cards = toasts.filter(\.permission).map(\.pane).reversed() as [String] // newest first in `toasts`
+        guard !cards.isEmpty else { return NSSound.beep() }
+        approvalFocus = approvalFocus.flatMap { cards.firstIndex(of: $0) }.map { cards[($0 + 1) % cards.count] } ?? cards.first
+    }
+
+    /// The keyboard back to the focused pane after a card.
+    func leaveApproval() {
+        approvalFocus = nil
+        if !tab.focus.isEmpty { focus(tab.focus) }
+    }
 
     /// The prompt each pane last pushed to the phone: a prompt is pushed once.
     private var pushedPrompts: [String: String] = [:]
@@ -677,8 +706,10 @@ enum EditorKind: String, Identifiable {
         }
     }
 
-    func answerPermission(_ toast: Toast, approve: Bool) {
-        answerPermission(toast.pane, key: approve ? "yes" : "no", prompt: toast.prompt, hash: toast.hash)
+    /// From an approval card: `key` is an option's number or "no", for the card's own prompt.
+    func answerPermission(_ toast: Toast, key: String) {
+        if approvalFocus == toast.pane { leaveApproval() }
+        answerPermission(toast.pane, key: key, prompt: toast.prompt, hash: toast.hash)
     }
 
     /// Answers permission prompt `prompt` (the one the toast, notification or chat showed) with `key`
@@ -1120,6 +1151,7 @@ struct Command: Identifiable {
     }
     static let all: [Command] = [
         Command(title: "Toggle Light/Dark", key: "a", mods: [.command, .shift]) { $0.toggleAppearance() },
+        Command(title: "Answer Next Approval", key: "y", mods: [.command, .shift]) { $0.answerNextApproval() },
         Command(title: "New Session", key: "n", mods: [.command, .shift]) { $0.editor = .newSession },
         Command(title: "Rename Session", key: "e", mods: [.command, .shift]) { $0.editor = .renameSession },
         Command(title: "Delete Workspace", key: "w", mods: [.command, .option, .shift]) { $0.confirmCloseSession = true },
