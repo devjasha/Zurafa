@@ -73,7 +73,19 @@ enum PreviewRules {
         let final = cache.appendingPathComponent(name)
         try? fm.removeItem(at: final)
         try fm.moveItem(at: temp, to: final)
+        prune(cache, keeping: final)
         return (written.contains(page) ? final.appendingPathComponent(page) : nil, final, skipped)
+    }
+
+    /// Keeps the newest 20 copies, as the bridge does, and always the one just written.
+    static func prune(_ cache: URL, keeping current: URL, limit: Int = 20) {
+        let fm = FileManager.default
+        let key = URLResourceKey.contentModificationDateKey
+        let date = { (u: URL) in (try? u.resourceValues(forKeys: [key]))?.contentModificationDate ?? .distantPast }
+        let copies = ((try? fm.contentsOfDirectory(at: cache, includingPropertiesForKeys: [key])) ?? [])
+            .filter { !$0.lastPathComponent.hasPrefix(".") && $0.lastPathComponent != current.lastPathComponent }
+            .sorted { date($0) > date($1) }
+        for old in copies.dropFirst(limit - 1) { try? fm.removeItem(at: old) }
     }
 
     #if DEBUG
@@ -102,6 +114,9 @@ enum PreviewRules {
         assert(out.page?.lastPathComponent == "index.html" && out.skipped == ["..\\x", "CON"])
         assert(FileManager.default.fileExists(atPath: out.folder.appendingPathComponent("img/a.png").path))
         assert(try! FileManager.default.contentsOfDirectory(atPath: cache.path) == ["abc"], "temp folder left behind")
+        for i in 0..<22 { _ = try! write([("index.html", Data())], page: "index.html", into: cache, folder: "f\(i)") }
+        let kept = try! FileManager.default.contentsOfDirectory(atPath: cache.path)
+        assert(kept.count == 20 && kept.contains("f21"), "keeps 20, the newest among them")
     }()
     #endif
 }
