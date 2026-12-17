@@ -83,6 +83,15 @@ test("a toast answers only the prompt it was drawn for", async () => {
   assert.equal(await M.answerFor({ ...b, options: undefined }, 'bbb'), null, 'menu not confirmed yet');
 });
 
+test("a toast's buttons keep the prompt it was drawn with", async () => {
+  const toasts = [{ id: 't1', where: 'W · T', prompt: 'aaa' }];
+  const meta = { record: { state: 'blocked', kind: 'permission', prompt: 'bbb', options: ['Yes', 'No'] } };
+  const [drawn] = M.toastItems(toasts, () => meta);
+  toasts[0] = { id: 't1', where: 'W · T', prompt: 'bbb' }; // B's toast replaces A's before a redraw
+  assert.equal(drawn.prompt, 'aaa');
+  assert.equal(await M.answerFor(meta.record, drawn.prompt), null, "A's button opens the pane");
+});
+
 test('codex prompts are permission prompts too', () => {
   const m = M.meta({ running: true, foreground: { name: 'codex', argv: [] }, statuses: { shown: '', records: { '': { state: 'blocked', kind: 'permission' } } } }, false);
   assert.equal(m.permission, true);

@@ -187,10 +187,8 @@ function tell(x, id, m) {
 }
 function dismiss(id) { const i = toasts.findIndex((t) => t.id === id); if (i >= 0) toasts.splice(i, 1); }
 function drawToasts() {
-  const all = toasts.map((t) => {
-    const m = metaOf(t.id);
-    return { id: t.id, m, sub: t.where, title: `${Model.program(m.program).title} ${verb(m)}`, body: m.record?.msg || m.title };
-  }), now = JSON.stringify(all);
+  const all = Model.toastItems(toasts, metaOf).map((t) => ({ ...t, title: `${Model.program(t.m.program).title} ${verb(t.m)}`, body: t.m.record?.msg || t.m.title })),
+    now = JSON.stringify(all);
   if (drawToasts.was === now) return;
   drawToasts.was = now;
   $('toasts').replaceChildren(...all.map((t) => {
@@ -198,7 +196,7 @@ function drawToasts() {
     g.style.color = t.m.state === 'done' ? 'var(--green)' : 'var(--red)';
     col.append(el('b', '', t.title), el('div', '', t.sub), el('div', '', t.body));
     if (t.m.permission) {
-      const b = (text, ok) => { const x = el('button', `btn${ok ? '' : ' danger'}`, text); x.onclick = (e) => { e.stopPropagation(); answerPermission(t.id, ok, toasts.find((s) => s.id === t.id)?.prompt); }; return x; };
+      const b = (text, ok) => { const x = el('button', `btn${ok ? '' : ' danger'}`, text); x.onclick = (e) => { e.stopPropagation(); answerPermission(t.id, ok, t.prompt); }; return x; };
       col.append(add(el('div', 'bar'), b('Approve', true), b('Deny', false)));
     }
     box.append(g, col, tool('x', 'Dismiss', () => { dismiss(t.id); drawToasts(); }, 9));
