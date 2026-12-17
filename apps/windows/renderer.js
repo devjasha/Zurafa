@@ -291,6 +291,9 @@ const chatHost = (id) => {
     press: async (keys) => { for (const k of keys) { zurafa.send({ type: 'input', terminal: id, data: b64(k) }); await new Promise((r) => setTimeout(r, 250)); } },
     // The chat redraws with the record, so it answers the prompt shown now.
     answerPermission: (ok) => answerPermission(id, ok, metaOf(id).record?.prompt),
+    // The chat's approval card: an option's number or 'no', for the card's own prompt (typed only while the pane shows its menu).
+    answerOption: (key, prompt) => answerPermission(id, key === 'no' ? false : Number(key), prompt),
+    optionWarning: (n) => Model.alwaysWarning(metaOf(id).record, n, metaOf(id).program),
     showTerminal: () => toggleChat(id),
     change: (c) => request({ type: 'ui.orch', args: ['set', id, ...Object.entries(c).flatMap(([k, v]) => [`--${k}`, v])] }),
     zurs: () => zursFor(id),

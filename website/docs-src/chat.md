@@ -27,7 +27,7 @@ Chats are laid out in a reading column, so a wide pane centers the chat instead 
 ## When the agent needs you
 
 - **Questions.** When the agent asks a question with options, a card shows it with its options to pick, one question at a time. Pick one or more, or choose **Other** and type your own answer, then **Continue** or **Submit**. Zurafa answers in the terminal for you. **Skip** dismisses the question, as Esc does in the terminal.
-- **Permission prompts.** Claude Code's permission prompt shows **Deny** and **Allow** above the composer. Return allows.
+- **Permission prompts.** A Claude Code or Codex permission prompt is a card above the composer: what it wants to do, the command or file, and the prompt's options, numbered as in the terminal. Click one to answer. For the keyboard, press **⇧⌘Y** (Ctrl+Shift+Y on Windows and Linux) in the chat; then **1**–**4** pick, **Esc** says No, and **⌘↩** (Ctrl+Enter) says Yes when option 1 is a plain Yes. What you type in the message box is never an answer, and Return never approves. Auto mode takes a second press, and Codex's "don't ask again" warns that it writes your global Codex rules. If the prompt was answered elsewhere or changed meanwhile, the card answers nothing and the keyboard goes back to the message box.
 - **Anything else** that waits on you shows its message and **Answer in Terminal**, which flips the pane to its terminal.
 
 ## The composer

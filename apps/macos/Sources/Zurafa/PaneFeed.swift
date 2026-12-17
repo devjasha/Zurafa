@@ -150,6 +150,16 @@ extension ChatAgent {
         let id = m.thread?.agent ?? { switch m.program { case .claude: "claude"; case .codex: "codex"; case .pi: "pi"; default: "" } }()
         let state: ChatAgent.State = switch m.record?.state { case "working": .working; case "blocked": .blocked; default: .idle }
         self.init(id: id, name: m.agentName, icon: ChatIcon(image: AgentIcon.brandGlyph(m.program), symbol: m.program.icon, color: m.program.badge.color),
-                  dir: m.pwd, folder: m.cwd, state: state, message: m.statusMessage, asksPermission: m.waitingForPermission)
+                  dir: m.pwd, folder: m.cwd, state: state, message: m.statusMessage, asksPermission: m.waitingForPermission,
+                  permission: Self.permission(m, agent: id))
+    }
+
+    /// The permission prompt the chat's card shows: what it wants, the command, and its menu once confirmed,
+    /// with Codex's warning under its "always".
+    static func permission(_ m: PaneMeta, agent: String) -> ChatPermission? {
+        guard m.waitingForPermission, let r = m.record, let prompt = r.prompt else { return nil }
+        let options = r.options ?? []
+        let warnings = Dictionary(uniqueKeysWithValues: options.indices.compactMap { i in r.alwaysWarning(i + 1, agent: agent).map { (i + 1, $0) } })
+        return ChatPermission(prompt: prompt, title: r.title, detail: r.detail, options: options, warnings: warnings)
     }
 }

@@ -1,4 +1,5 @@
 import UserNotifications
+import AgentChat
 import XCTest
 @testable import Zurafa
 
@@ -146,5 +147,20 @@ final class PhonePushTests: XCTestCase {
         XCTAssertEqual(line("Fetch docs.example.com", "https://docs.example.com/a?token=xyz"), "↗ docs.example.com")
         XCTAssertEqual(line("Use github · create_issue", #"{"title":"x"}"#), "Use github · create_issue")
         XCTAssertEqual(line(nil, nil), "Needs approval")
+    }
+
+    /// The chat's card gets the prompt, what it wants, the command and its menu; Codex's "always" its warning.
+    func testChatCardGetsThePrompt() {
+        var m = PaneMeta()
+        m.shown = "claude"
+        XCTAssertNil(ChatAgent.permission(m, agent: "claude"))
+        m.setStatus("claude", ProgramStatus(state: "blocked", kind: "permission", title: "Run a command", msg: "Push it", prompt: "a1", detail: "git push"))
+        XCTAssertEqual(ChatAgent.permission(m, agent: "claude"), ChatPermission(prompt: "a1", title: "Run a command", detail: "git push"), "menu not confirmed yet")
+        let codex = ["Yes, proceed (y)", "Yes, and don't ask again for commands that start with `git push` (p)", "No, and tell Codex what to do differently (esc)"]
+        m.setStatus("claude", ProgramStatus(state: "blocked", kind: "permission", title: "Run a command", prompt: "a1", detail: "git push", options: codex))
+        XCTAssertEqual(ChatAgent.permission(m, agent: "codex"),
+                       ChatPermission(prompt: "a1", title: "Run a command", detail: "git push", options: codex, warnings: [2: ProgramStatus.codexRulesWarning]))
+        m.setStatus("claude", ProgramStatus(state: "working"))
+        XCTAssertNil(ChatAgent.permission(m, agent: "codex"))
     }
 }

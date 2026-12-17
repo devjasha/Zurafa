@@ -486,6 +486,9 @@ enum EditorKind: String, Identifiable {
         } joinZur: { name in
             let remote = self.snapshot?.sessions.values.first { $0.blocks[pane] != nil }?.remote?.id
             Task { await Captains.shared.adopt(pane: pane, thread: self.meta(pane).thread?.session, host: remote, into: name) }
+        } answerOption: { key, prompt in
+            // The chat card's own prompt: typed only while the pane still shows its menu (P4).
+            self.answerPermission(pane, key: key, prompt: prompt)
         }
     }
     /// Types `text` into the pane's agent the way `zurafa send` does: a paste (bracketed when the
