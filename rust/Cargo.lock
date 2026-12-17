@@ -772,6 +772,7 @@ dependencies = [
  "base64",
  "libc",
  "serde_json",
+ "sha2",
  "uds_windows",
  "vt100",
 ]

@@ -1,4 +1,5 @@
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
+mod prompt;
 use serde_json::{json, Value};
 use std::{
     env,
@@ -1619,8 +1620,24 @@ fn cmd_hook(args: &[String]) -> Result<(), (i32, String)> {
     }
     let mut input = String::new();
     std::io::stdin().read_to_string(&mut input).map_err(|e| (1, e.to_string()))?;
+    // For checking what an agent's hooks get: ZURAFA_HOOK_LOG=FILE in its environment.
+    if let Some(log) = env::var_os("ZURAFA_HOOK_LOG") {
+        let _ = std::fs::OpenOptions::new().create(true).append(true).open(log).and_then(|mut f| writeln!(f, "{}", input.trim_end()));
+    }
     let event: Value = serde_json::from_str(&input).map_err(|e| (1, format!("hook input is not JSON: {e}")))?;
-    let (output, fields) = agent_hook(agent, &event);
+    let (output, mut fields) = agent_hook(agent, &event);
+    // The prompt's pane: Claude runs hooks in it; Codex in a server shared by its sessions.
+    let prompt = fields.as_ref().and_then(|f| f.iter().find_map(|f| f.strip_prefix("prompt="))).map(str::to_owned);
+    let pane = prompt.as_ref().and_then(|_| match agent.name {
+        "claude" => env::var("ZURAFA_PANE").ok(),
+        _ => Client::connect(None).and_then(|mut c| c.snapshot()).ok()
+            .and_then(|s| agent_pane(&s, agent.name, event["cwd"].as_str().unwrap_or(""), env::var("ZURAFA_PANE").ok().as_deref()))
+            .map(|(_, pane)| pane),
+    });
+    // The generic notice ~6 s after a PermissionRequest is the same prompt, already shown in full.
+    if event["hook_event_name"] == "Notification" && pane.as_deref().is_some_and(prompt::same_prompt) {
+        fields = None;
+    }
     if event["hook_event_name"] == "SessionStart" {
         let here = report_session(agent.name, &event).unwrap_or_else(|e| {
             eprintln!("zurafa: {e}");
@@ -1636,6 +1653,15 @@ fn cmd_hook(args: &[String]) -> Result<(), (i32, String)> {
         if write_report(&fields).is_err() {
             if let Err(e) = socket_report(agent.name, event["cwd"].as_str().unwrap_or(""), &fields) {
                 eprintln!("zurafa: {e}");
+            }
+        }
+        // Only a prompt whose detail can be matched on screen gets a watcher, and so options.
+        if let (Some(prompt), Some(pane)) = (prompt, pane) {
+            if event["hook_event_name"] == "PermissionRequest" {
+                prompt::remember(&pane, &prompt);
+            }
+            if fields.iter().any(|f| f.starts_with("detail=")) {
+                prompt::start_watcher(&pane, &prompt);
             }
         }
     }
@@ -1727,7 +1753,8 @@ fn agent_hook(agent: &AgentHooks, event: &Value) -> (Option<String>, Option<Vec<
         "SessionStart" => (None, Some(vec!["state=clear".into(), "id=agent".into()])),
         // The agent's own status, for Codex, whose hooks have no terminal to run `zurafa report` in.
         "UserPromptSubmit" | "PostToolUse" => (None, Some(vec!["state=working".into()])),
-        "PermissionRequest" => (None, Some(vec!["state=blocked".into(), "kind=permission".into()])),
+        // What the approval card shows, with a new id for this one prompt.
+        "PermissionRequest" => (None, Some(prompt::fields(event, &prompt::prompt_id(event)))),
         // The final answer goes with done, so `zurafa wait` hands it to whoever waits on this pane.
         "Stop" => (None, Some(with_msg(vec!["state=done".into()], text("last_assistant_message")))),
         // Claude ends a turn on an API error (rate limit, overload) with StopFailure instead of Stop.
@@ -1742,7 +1769,12 @@ fn agent_hook(agent: &AgentHooks, event: &Value) -> (Option<String>, Option<Vec<
                 "elicitation_dialog" => "question",
                 _ => return (None, None),
             };
-            (None, Some(with_msg(vec!["state=blocked".into(), format!("kind={kind}")], text("message"))))
+            let mut fields = vec!["state=blocked".into(), format!("kind={kind}")];
+            // A prompt the PermissionRequest hook did not see (a sandbox network prompt) is a prompt of its own.
+            if kind == "permission" {
+                fields.push(format!("prompt={}", prompt::prompt_id(event)));
+            }
+            (None, Some(with_msg(fields, text("message"))))
         }
         "PreToolUse" if text("tool_name") == "AskUserQuestion" => {
             let question = event["tool_input"]["questions"][0]["question"].as_str().unwrap_or("");
@@ -1823,6 +1855,8 @@ const CLAUDE_HOOKS: &Hooks = &[
     ("UserPromptSubmit", None, concat!(hook_cli!(), " report working")),
     ("PostToolUse", None, concat!(hook_cli!(), " report working")),
     ("Notification", Some("permission_prompt|elicitation_dialog"), concat!(hook_cli!(), " hook claude")),
+    // Reports the prompt at once, with what it asks; it makes no decision: it prints nothing.
+    ("PermissionRequest", None, concat!(hook_cli!(), " hook claude")),
     ("Stop", None, concat!(hook_cli!(), " hook claude")),
     ("StopFailure", None, concat!(hook_cli!(), " hook claude")),
     ("SessionStart", None, concat!(hook_cli!(), " hook claude")),
@@ -2358,7 +2392,9 @@ mod tests {
         assert_eq!(hook(&CODEX, json!({"hook_event_name": "Stop", "last_assistant_message": null})), ["state=done"]);
         assert_eq!(hook(&CLAUDE, json!({"hook_event_name": "StopFailure", "error": "rate_limit"})), ["state=error", &msg("rate_limit")]);
         let note = |kind: &str| hook(&CLAUDE, json!({"hook_event_name": "Notification", "notification_type": kind, "message": "Claude needs your permission to use Bash"}));
-        assert_eq!(note("permission_prompt"), ["state=blocked", "kind=permission", &msg("Claude needs your permission to use Bash")]);
+        let permission = note("permission_prompt");
+        assert_eq!([&permission[..2], &permission[3..]].concat(), ["state=blocked", "kind=permission", &msg("Claude needs your permission to use Bash")]);
+        assert!(permission[2].starts_with("prompt="), "a prompt without a PermissionRequest is a prompt of its own");
         assert_eq!(note("elicitation_dialog")[1], "kind=question");
         assert!(note("idle_prompt").is_empty(), "it follows every done and would hide its answer");
         let ask = json!({"hook_event_name": "PreToolUse", "tool_name": "AskUserQuestion", "tool_input": {"questions": [{"question": "Which branch?"}]}});
@@ -2409,7 +2445,9 @@ mod tests {
                            "agent_type": "default", "transcript_path": rollout.display().to_string()});
         let title = format!("title={}", B64.encode("find report text"));
         assert_eq!(agent_hook(&CODEX, &start).1.unwrap(), ["state=working", "id=agent/01a1884a6dc575f29d6527001bb15bc5", "app=codex", &title]);
-        assert_eq!(agent_hook(&CODEX, &json!({"hook_event_name": "PermissionRequest"})).1.unwrap(), ["state=blocked", "kind=permission"]);
+        // Codex's approvals, without the fields Claude's carry: "Needs approval", and no detail, so no watcher.
+        let codex = agent_hook(&CODEX, &json!({"hook_event_name": "PermissionRequest"})).1.unwrap();
+        assert_eq!([&codex[..2], &codex[3..]].concat(), ["state=blocked", "kind=permission", &format!("title={}", B64.encode("Needs approval"))]);
         let other = json!({"hook_event_name": "PreToolUse", "tool_name": "collaborationwait_agent", "tool_input": {}});
         assert_eq!(agent_hook(&CODEX, &other), (None, None));
         std::fs::remove_dir_all(dir).unwrap();
@@ -2441,7 +2479,7 @@ mod tests {
             "model": "opus",
             "hooks": { "Stop": [{ "hooks": [{ "type": "command", "command": "say done" }] }] }
         });
-        assert_eq!(add_hooks(&mut settings, CLAUDE_HOOKS).unwrap(), 9);
+        assert_eq!(add_hooks(&mut settings, CLAUDE_HOOKS).unwrap(), 10);
         assert_eq!(settings["model"], "opus");
         assert_eq!(settings["hooks"]["Stop"][0]["hooks"][0]["command"], "say done");
         assert_eq!(settings["hooks"]["Stop"][1]["hooks"][0]["command"], "zurafa hook claude");

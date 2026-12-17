@@ -20,7 +20,7 @@ Run this once from any terminal:
 zurafa setup claude
 ```
 
-It adds the nine hooks below to `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR/settings.json`), keeps your other settings and hooks, and saves the old file as `settings.json.zurafa-backup`. Running it again changes nothing. To set it up by hand instead, add these hooks to `~/.claude/settings.json`. If the file already has a `hooks` object, merge the nine entries into it.
+It adds the ten hooks below to `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR/settings.json`), keeps your other settings and hooks, and saves the old file as `settings.json.zurafa-backup`. Running it again changes nothing. To set it up by hand instead, add these hooks to `~/.claude/settings.json`. If the file already has a `hooks` object, merge the ten entries into it.
 
 ```
 {
@@ -42,6 +42,13 @@ It adds the nine hooks below to `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DI
     "Notification": [
       {
         "matcher": "permission_prompt|elicitation_dialog",
+        "hooks": [
+          { "type": "command", "command": "zurafa hook claude" }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
         "hooks": [
           { "type": "command", "command": "zurafa hook claude" }
         ]
@@ -95,6 +102,8 @@ It adds the nine hooks below to `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DI
 ```
 
 Restart Claude Code in a Zurafa pane. The pane now turns **working** when you send a prompt, **blocked** when Claude asks for permission or asks you a question, back to **working** once you answer, **done** with Claude's final answer as the message when it finishes, and **error** when the turn fails on an API error. Running `zurafa setup claude` again replaces the hooks an older Zurafa set up.
+
+The `PermissionRequest` hook makes no decision: it prints nothing, so Claude asks you as usual. It reports the prompt at once with what it asks (the command, the file or the address) and gives the prompt an id of its own. A small watcher then reads the prompt's options off the pane, so Zurafa's approval card can offer each of them. Zurafa types an answer only while that prompt's menu is still on screen, unchanged.
 
 ## Codex
 
