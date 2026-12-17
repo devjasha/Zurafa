@@ -289,8 +289,9 @@ pub fn osc(stored: &Stored) -> String {
 }
 
 /// The event for a pane's `preview;` line: only in a remote tab (`host` from its session), only
-/// for a copy in that host's cache whose nonce matches, and only once.
-pub fn opened(cache: &Path, host: Option<&str>, path: &str, nonce: &str, skipped: Vec<String>) -> Option<TerminalEvent> {
+/// for a copy in that host's cache whose nonce matches, and only once. The copy then counts as
+/// previewed in `pane`, so a phone can ask this daemon for its bundle like any other page.
+pub fn opened(recent: &Recent, pane: &str, cache: &Path, host: Option<&str>, path: &str, nonce: &str, skipped: Vec<String>) -> Option<TerminalEvent> {
     let host = host.filter(|h| safe_part(h))?;
     let base = cache.join(host).canonicalize().ok()?;
     let page = Path::new(path).canonicalize().ok()?;
@@ -303,6 +304,7 @@ pub fn opened(cache: &Path, host: Option<&str>, path: &str, nonce: &str, skipped
         return None;
     }
     fs::remove_file(&file).ok()?;
+    recent.remember(pane, &page.to_string_lossy());
     // Windows' canonical form starts with \\?\, which the app's file handling does not expect.
     let path = page.to_string_lossy();
     let path = path.strip_prefix(r"\\?\").filter(|p| p.as_bytes().get(1) == Some(&b':')).unwrap_or(&path).into();
@@ -433,13 +435,18 @@ mod tests {
         let h = hash("/Users/a/p.html");
         assert_eq!(tree, ["mac".into(), format!("mac/{h}"), format!("mac/{h}/.nonce"), format!("mac/{h}/img"), format!("mac/{h}/img/a.png"), format!("mac/{h}/p.html")]);
         let page = s.page.to_str().unwrap();
-        let open = |host: Option<&str>, path: &str, nonce: &str| opened(&cache, host, path, nonce, vec![]);
+        let recent = Recent::default();
+        let open = |host: Option<&str>, path: &str, nonce: &str| opened(&recent, "t7", &cache, host, path, nonce, vec![]);
         assert!(open(None, page, &s.nonce).is_none(), "not a remote tab");
         assert!(open(Some("other"), page, &s.nonce).is_none(), "another host's tab");
         assert!(open(Some("mac"), page, &"0".repeat(32)).is_none(), "wrong nonce");
         assert!(open(Some("mac"), "/etc/hosts", &s.nonce).is_none(), "outside the cache");
         assert!(matches!(open(Some("mac"), page, &s.nonce), Some(TerminalEvent::PreviewRequested { host: Some(h), .. }) if h == "mac"));
         assert!(open(Some("mac"), page, &s.nonce).is_none(), "a nonce works once");
+        // The phone sees the remote tab's pane through this daemon, and asks it for the copy.
+        let b = bundle(&recent, "t7", page).unwrap();
+        assert_eq!((b["page"].as_str(), paths(&b)), (Some("p.html"), vec!["p.html"]));
+        assert!(bundle(&recent, "t8", page).is_err(), "only for the tab's own pane");
         // A second fetch replaces the copy.
         let again = store(&cache, "mac", "/Users/a/p.html", &reply(&["p.html"])).unwrap();
         assert!(!folder.join("img").exists() && again.nonce != s.nonce);

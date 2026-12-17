@@ -1033,7 +1033,7 @@ mod tests {
         let (shown, actions) = crate::osc7501::Filter::default().feed(&out);
         assert!(shown.is_empty());
         let [crate::osc7501::Action::Preview { path, nonce, skipped }] = &actions[..] else { panic!("{actions:?}") };
-        let open = || crate::preview::opened(&cache, Some("mac"), path, nonce, skipped.clone());
+        let open = || crate::preview::opened(&crate::preview::Recent::default(), "t1", &cache, Some("mac"), path, nonce, skipped.clone());
         assert!(open().is_some());
         assert!(open().is_none(), "the same line again");
         // A host without `preview.bundle` writes nothing.

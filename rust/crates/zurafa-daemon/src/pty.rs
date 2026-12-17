@@ -362,7 +362,7 @@ impl Terminals {
                 let snap = self.dispatcher.snapshot();
                 let host = snap.sessions.values().find(|s| s.blocks.contains_key(terminal)).and_then(|s| s.remote.as_ref()).map(|r| r.hostname.as_str());
                 let cache = crate::preview::cache_root();
-                if let Some(event) = cache.and_then(|c| crate::preview::opened(&c, host, &path, &nonce, skipped)) {
+                if let Some(event) = cache.and_then(|c| crate::preview::opened(&self.previews, terminal, &c, host, &path, &nonce, skipped)) {
                     self.dispatcher.terminal_event(terminal, event);
                 }
             }
