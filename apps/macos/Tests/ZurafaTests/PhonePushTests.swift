@@ -77,6 +77,8 @@ final class PhonePushTests: XCTestCase {
         XCTAssertEqual(codex.alwaysWarning(2, agent: nil), ProgramStatus.codexRulesWarning, "the menu names Codex")
         XCTAssertNil(codex.alwaysWarning(1, agent: "codex"))
         XCTAssertNil(PhonePush.alwaysOption(codex.options!, program: .codex), "never in a notification")
+        XCTAssertNil(PhonePush.alwaysOption(codex.options!, program: .ssh), "nor where the Mac can't tell it is Codex")
+        XCTAssertNil(PhonePush.alwaysOption(codex.options!, program: .shell))
         let claude = ProgramStatus(state: "blocked", kind: "permission", prompt: "a2",
                                    options: ["Yes", "Yes, and don’t ask again for git commands in /repo", "No"])
         XCTAssertNil(claude.alwaysWarning(2, agent: "claude"))

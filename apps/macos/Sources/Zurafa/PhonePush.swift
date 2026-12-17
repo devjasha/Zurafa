@@ -56,9 +56,10 @@ enum PhonePush {
     // MARK: Approvals: what leaves the Mac, through the relay and Apple, about a permission prompt.
 
     /// The option a notification may offer as "Yes, always allow this". None for Codex: its option
-    /// writes the user's global Codex rules, so only the apps' cards offer it, with a warning.
+    /// writes the user's global Codex rules, so only the apps' cards offer it, with a warning. A menu
+    /// that names Codex counts too, for panes the Mac can't tell (remote tabs, unknown agents).
     static func alwaysOption(_ labels: [String], program: Program) -> Int? {
-        program == .codex ? nil : ProgramStatus.alwaysOption(labels)
+        program == .codex || labels.contains(where: { $0.contains("Codex") }) ? nil : ProgramStatus.alwaysOption(labels)
     }
 
     /// The push's text for a permission prompt: the command, file or address, then the agent's reason,
