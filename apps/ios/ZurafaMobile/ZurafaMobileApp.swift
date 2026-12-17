@@ -15,10 +15,18 @@ struct ZurafaMobileApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
-                .onAppear { if !address.isEmpty { MacClient.shared.connect(to: address) } }
-                .onChange(of: phase) { _, phase in if phase == .active { MacClient.shared.resume() } }
+            #if DEBUG
+            if UserDefaults.standard.bool(forKey: "sampleZurs") { SampleZurs() } else { app }
+            #else
+            app
+            #endif
         }
+    }
+
+    private var app: some View {
+        RootView()
+            .onAppear { if !address.isEmpty { MacClient.shared.connect(to: address) } }
+            .onChange(of: phase) { _, phase in if phase == .active { MacClient.shared.resume() } }
     }
 }
 

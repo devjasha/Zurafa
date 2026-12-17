@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		A10000000000000000000001 /* Protocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000001 /* Protocol.swift */; };
 		A10000000000000000000002 /* EventModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000002 /* EventModels.swift */; };
+		A100000000000000000000ZS /* ZurStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000000000000000000ZS /* ZurStatus.swift */; };
 		A10000000000000000000003 /* Layout.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000003 /* Layout.swift */; };
 		A10000000000000000000004 /* GhosttyVt in Frameworks */ = {isa = PBXBuildFile; productRef = A90000000000000000000001 /* GhosttyVt */; };
 		A10000000000000000000005 /* NerdFontFallback.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000004 /* NerdFontFallback.swift */; };
@@ -51,6 +52,7 @@
 /* Begin PBXFileReference section */
 		A20000000000000000000001 /* Protocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Protocol.swift; sourceTree = "<group>"; };
 		A20000000000000000000002 /* EventModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventModels.swift; sourceTree = "<group>"; };
+		A200000000000000000000ZS /* ZurStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZurStatus.swift; sourceTree = "<group>"; };
 		A20000000000000000000003 /* Layout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Layout.swift; sourceTree = "<group>"; };
 		A20000000000000000000004 /* NerdFontFallback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NerdFontFallback.swift; sourceTree = "<group>"; };
 		A20000000000000000000005 /* Resources/SymbolsNerdFontMono-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Resources/SymbolsNerdFontMono-Regular.ttf"; sourceTree = "<group>"; };
@@ -127,6 +129,7 @@
 			children = (
 				A20000000000000000000001 /* Protocol.swift */,
 				A20000000000000000000002 /* EventModels.swift */,
+				A200000000000000000000ZS /* ZurStatus.swift */,
 				A20000000000000000000003 /* Layout.swift */,
 				A20000000000000000000004 /* NerdFontFallback.swift */,
 				A20000000000000000000006 /* Program.swift */,
@@ -265,6 +268,7 @@
 				A10000000000000000000005 /* NerdFontFallback.swift in Sources */,
 				A10000000000000000000007 /* Program.swift in Sources */,
 				A10000000000000000000002 /* EventModels.swift in Sources */,
+				A100000000000000000000ZS /* ZurStatus.swift in Sources */,
 				A10000000000000000000003 /* Layout.swift in Sources */,
 				AE0000000000000000000001 /* GhosttyTerminal.swift in Sources */,
 				AE0000000000000000000002 /* TerminalRenderView.swift in Sources */,

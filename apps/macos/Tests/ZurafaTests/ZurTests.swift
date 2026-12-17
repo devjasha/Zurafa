@@ -165,4 +165,36 @@ final class ZurTests: XCTestCase {
         XCTAssertNil(Captains.inView("t7", tab: ["t1"]), "in another tab: the panel shows its chat and requests")
         XCTAssertNil(Captains.inView(nil, tab: ["t1"]), "not running")
     }
+
+    func testStatusWordsAreTheWidgets() {
+        let words = ["working", "blocked", "error", "done", "idle", "starting", "closed", "exited", "paused"].map(ZurStatus.word)
+        XCTAssertEqual(words, ["Working", "Needs you", "Error", "Done", "Idle", "Starting", "Not running", "Not running", "Paused"])
+    }
+
+    func testATeamSummaryCountsEachMemberOnce() {
+        let s = TeamSummary([("blocked", 1), ("idle", 2), ("working", 0), ("done", 0), ("working", 1)])
+        XCTAssertEqual([s.total, s.needsYou, s.working], [5, 3, 2], "blocked and asking counts once")
+        let none = TeamSummary([])
+        XCTAssertEqual([none.total, none.needsYou, none.working], [0, 0, 0])
+    }
+
+    func testEachRequestIsResolvedOnceToWhoAsked() throws {
+        func zur(_ name: String, lead: String? = nil, needs: [[String: Any]] = [], host: ZurHost? = nil) throws -> Captain {
+            var fields: [String: Any] = ["name": name, "agent": "claude", "cwd": "/", "dir": "/", "status": "idle", "message": "", "digest": "", "crew": [] as [Any],
+                                         "needs": needs.enumerated().map { i, n in n.merging(["id": i + 1, "kind": "question"]) { a, _ in a } }]
+            if let lead { fields["lead"] = lead }
+            var c = try JSONDecoder().decode(Captain.self, from: JSONSerialization.data(withJSONObject: fields))
+            c.host = host
+            return c
+        }
+        let box = ZurHost(id: "h1", name: "stuart", session: "ws2"), far = ZurHost(id: "h2", name: "far", session: "ws3")
+        // boss > mid > deep: deep's request waits with boss, the top lead.
+        let boss = try zur("boss", needs: [["text": "deep?", "zur": "deep"], ["text": "mine?"],
+                                           ["text": "web?", "zur": "web@stuart", "remote_id": 4], ["text": "gone?", "zur": "gone@far", "remote_id": 2]])
+        let web = try zur("web", needs: [["text": "web?", "zur": "web"]], host: box)
+        let list = [boss, try zur("mid", lead: "boss"), try zur("deep", lead: "mid"), web, try zur("deep", host: far)]
+        let reqs = Captain.requests(in: list).map { "\($0.need.text) \($0.asker.id) on \($0.holder.id)" }
+        XCTAssertEqual(reqs, ["deep? deep on boss", "mine? boss on boss", "gone? boss on boss", "web? web@h1 on web@h1"],
+                       "a mirror of a listed member is skipped; one whose host isn't read stays, with its holder")
+    }
 }

@@ -157,6 +157,28 @@ struct CaptainNeed: Decodable, Hashable, Identifiable {
     let label: String?
     /// The Zur whose agent asked (`NAME`, or `NAME@HOST` for a member on another device): a team's requests wait with its lead.
     let zur: String?
+    /// Set on a copy of a request mirrored from a member on another device (`zur` = `NAME@HOST`): its id there.
+    let remoteID: Int?
+    enum CodingKeys: String, CodingKey { case id, kind, text, pane, label, zur, remoteID = "remote_id" }
+}
+
+/// A request once: the Zur that holds it (answer it there) and the Zur in the list that asked.
+struct ZurRequest: Hashable, Identifiable {
+    let holder: Captain
+    let need: CaptainNeed
+    /// The Zur `need.zur` names (`NAME` on the holder's host, `NAME@HOST` by its host's name); the holder when unnamed or not listed.
+    let asker: Captain
+    var id: String { "\(holder.id)#\(need.id)" }
+}
+
+/// How a team is doing: its size, who needs you (blocked or asking, each once) and who works.
+struct TeamSummary: Equatable {
+    let total: Int, needsYou: Int, working: Int
+    init(_ members: [(status: String, asks: Int)]) {
+        total = members.count
+        needsYou = members.filter { $0.status == "blocked" || $0.asks > 0 }.count
+        working = members.filter { $0.status == "working" }.count
+    }
 }
 
 /// What the lead's machine last saw of a member on another device.
@@ -247,6 +269,22 @@ struct Captain: Decodable, Hashable, Identifiable {
     static func pixel(_ name: String) -> (avatar: String, color: String) {
         let h = name.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFFFF }
         return (PixelAvatar.all[h % PixelAvatar.all.count].id, PixelAvatar.colors[(h / 7) % PixelAvatar.colors.count].id)
+    }
+
+    /// Every open request in `list` once. A copy mirrored from a member whose host is read here is left out: that
+    /// member holds the original, since its lead's folder isn't on its host.
+    static func requests(in list: [Captain]) -> [ZurRequest] {
+        list.flatMap { holder in
+            holder.openNeeds.compactMap { need -> ZurRequest? in
+                let asker = need.zur.flatMap { spec -> Captain? in
+                    guard let at = spec.firstIndex(of: "@") else { return list.first { $0.name == spec && $0.host == holder.host } }
+                    let name = String(spec[..<at]), host = String(spec[spec.index(after: at)...])
+                    return list.first { $0.name == name && $0.host?.name == host }
+                }
+                if need.remoteID != nil, need.zur?.contains("@") == true, asker != nil { return nil }
+                return ZurRequest(holder: holder, need: need, asker: asker ?? holder)
+            }
+        }
     }
 
     /// A name the user typed, as a Zur name: lowercase letters, digits, - and _.
