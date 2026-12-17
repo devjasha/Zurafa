@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, VecDeque};
 use std::fs;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use zurafa_events::TerminalEvent;
@@ -161,10 +161,12 @@ pub fn bundle(recent: &Recent, pane: &str, path: &str) -> Result<Value, String> 
             skipped.push(rel);
             continue;
         };
-        let Ok(data) = fs::read(&file) else {
+        // Reads at most one byte past the room left, so a huge file never lands in memory whole.
+        let mut data = vec![];
+        if fs::File::open(&file).and_then(|f| f.take((MAX_BYTES - total) as u64 + 1).read_to_end(&mut data)).is_err() {
             skipped.push(rel);
             continue;
-        };
+        }
         if total + data.len() > MAX_BYTES {
             if files.is_empty() {
                 return Err("the page is larger than 10 MB".into());
@@ -370,13 +372,14 @@ mod tests {
         fs::write(d.join(".env"), "x").unwrap();
         fs::write(d.join("big1.bin"), vec![0u8; 6 << 20]).unwrap();
         fs::write(d.join("big2.bin"), vec![0u8; 6 << 20]).unwrap();
+        fs::File::create(d.join("huge.bin")).unwrap().set_len(4 << 30).unwrap(); // sparse: 4 GB that must not be read
         let page = d.join("p.md");
-        fs::write(&page, "![](link.png) ![](a\\b.png) ![](x:y.png) ![](.env) <img src=\"big1.bin\"> <img src=\"big2.bin\">").unwrap();
+        fs::write(&page, "![](link.png) ![](a\\b.png) ![](x:y.png) ![](.env) <img src=\"big1.bin\"> <img src=\"big2.bin\"> <img src=\"huge.bin\">").unwrap();
         let recent = Recent::default();
         recent.remember("t1", page.to_str().unwrap());
         let b = bundle(&recent, "t1", page.to_str().unwrap()).unwrap();
         assert_eq!(paths(&b), ["p.md", "big1.bin"]);
-        assert_eq!(b["skipped"], json!(["big2.bin", "link.png", "a\\b.png", ".env"]), "x:y.png reads as a URL scheme and is never resolved");
+        assert_eq!(b["skipped"], json!(["big2.bin", "huge.bin", "link.png", "a\\b.png", ".env"]), "x:y.png reads as a URL scheme and is never resolved");
         fs::remove_dir_all(&d).unwrap();
         fs::remove_dir_all(&outside).unwrap();
     }
