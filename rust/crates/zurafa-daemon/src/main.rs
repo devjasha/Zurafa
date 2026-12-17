@@ -222,6 +222,7 @@ async fn main() -> io::Result<()> {
     let terms = pty::Terminals::new();
     hermes::set_events(terms.events.clone());
     awake::run(terms.clone());
+    std::thread::spawn(server::clean_pastes);
     // Daemons a bridge starts on a remote host stop once nothing uses them, so old builds don't pile up.
     let exit_when_idle = env::args().any(|a| a == "--exit-when-idle");
     // Before clients connect, so the app finds the restored workspaces instead of making a new one.

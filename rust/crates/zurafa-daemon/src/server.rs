@@ -287,6 +287,9 @@ enum Request {
         /// The file's name on the phone; without one the bytes say png or jpg.
         #[serde(default)]
         name: Option<String>,
+        /// A remote workspace: saves it on that workspace's host instead, where its agents run.
+        #[serde(default)]
+        session: Option<String>,
     },
     /// The Mac app's UI actions, sent on connect and whenever "Allow agents to control Zurafa"
     /// changes; an empty list means control is off.
@@ -416,12 +419,17 @@ enum Request {
         body: String,
     },
 }
+/// The most a paste may hold: its base64 must fit one 16 MB frame on every hop (app, daemon, host).
+pub const PASTE_MAX: usize = 11 * 1024 * 1024;
 /// Named like the Mac app's own pastes, so agents treat both alike; a phone file keeps its name,
-/// reduced to characters that need no shell quoting.
+/// reduced to characters that need no shell quoting and that Windows accepts.
 fn save_image(bytes: &[u8], name: Option<&str>) -> std::io::Result<String> {
+    if bytes.len() > PASTE_MAX {
+        return Err(std::io::Error::other("too large (over 11 MB)"));
+    }
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
-    let file = match name.map(|n| n.chars().map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '_' }).collect::<String>()) {
-        Some(n) if !n.trim_start_matches('.').is_empty() => format!("zurafa-paste-{nanos}-{}", n.trim_start_matches('.')),
+    let file = match name.map(safe_name) {
+        Some(n) if !n.is_empty() => format!("zurafa-paste-{nanos}-{n}"),
         _ => format!("zurafa-paste-{nanos}.{}", if bytes.starts_with(b"\x89PNG") { "png" } else { "jpg" }),
     };
     let path = std::env::temp_dir().join(file);
@@ -431,6 +439,40 @@ fn save_image(bytes: &[u8], name: Option<&str>) -> std::io::Result<String> {
     use crate::win::Mode;
     std::io::Write::write_all(&mut std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path)?, bytes)?;
     Ok(path.to_string_lossy().into_owned())
+}
+/// `[A-Za-z0-9._-]` only, no leading or trailing dots, at most 100 characters (the extension kept),
+/// and a Windows device name (CON, COM1…) gets a `_`.
+fn safe_name(name: &str) -> String {
+    let n: String = name.trim_end_matches(['.', ' ']).chars().map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '_' }).collect();
+    let n = n.trim_matches('.');
+    let (stem, ext) = match n.rsplit_once('.') {
+        Some((s, e)) if !s.is_empty() && e.len() <= 10 => (s, Some(e)),
+        _ => (n, None),
+    };
+    let mut stem: String = stem.chars().take(100 - ext.map_or(0, |e| e.len() + 1)).collect();
+    let base = stem.split('.').next().unwrap_or_default().to_ascii_uppercase();
+    let device = |p: &str| base.strip_prefix(p).is_some_and(|d| d.len() == 1 && d.as_bytes()[0].is_ascii_digit() && d != "0");
+    if ["CON", "PRN", "AUX", "NUL"].contains(&base.as_str()) || device("COM") || device("LPT") {
+        stem.insert(base.len(), '_');
+    }
+    ext.map_or(stem.clone(), |e| format!("{stem}.{e}"))
+}
+/// Pastes pile up in the temp folder: when the daemon starts it deletes this user's older than 7 days.
+/// Only plain files it owns (on Linux /tmp is shared), and a link is never followed.
+pub fn clean_pastes() {
+    let week = std::time::Duration::from_secs(7 * 24 * 3600);
+    let Ok(dir) = std::fs::read_dir(std::env::temp_dir()) else { return };
+    for e in dir.flatten() {
+        let Ok(m) = std::fs::symlink_metadata(e.path()) else { continue };
+        #[cfg(unix)]
+        let mine = std::os::unix::fs::MetadataExt::uid(&m) == unsafe { libc::getuid() };
+        #[cfg(windows)]
+        let mine = true; // %TEMP% is per user
+        let old = m.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age > week);
+        if mine && old && m.is_file() && e.file_name().to_string_lossy().starts_with("zurafa-paste-") {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
 }
 fn label() -> String {
     "Terminal".into()
@@ -714,10 +756,36 @@ async fn request(
             });
             return None;
         }
-        Request::UiPasteImage { id, data, name } => match B64.decode(data).map_err(|e| e.to_string()).and_then(|b| save_image(&b, name.as_deref()).map_err(|e| e.to_string())) {
-            Ok(path) => json!({"id":id,"type":"ui.paste_image","path":path}),
-            Err(e) => error(id, e),
-        },
+        Request::UiPasteImage { id, data, name, session } => {
+            // Checked before decoding, so a huge frame is never decoded.
+            if data.len() > PASTE_MAX.div_ceil(3) * 4 {
+                return Some(error(id, "too large (over 11 MB)"));
+            }
+            let remote = match session {
+                None => None,
+                Some(s) => match terms.dispatcher.snapshot().sessions.get(&s) {
+                    Some(s) => s.remote.as_ref().map(crate::hosts::ssh_destination),
+                    None => return Some(error(id, format!("no workspace {s:?}"))),
+                },
+            };
+            let Some(dest) = remote else {
+                return Some(match B64.decode(data).map_err(|e| e.to_string()).and_then(|b| save_image(&b, name.as_deref()).map_err(|e| e.to_string())) {
+                    Ok(path) => json!({"id":id,"type":"ui.paste_image","path":path}),
+                    Err(e) => error(id, e),
+                });
+            };
+            // Saved on the host, where the workspace's agents run: reply later, as ui.orch does.
+            let late = late.clone();
+            tokio::spawn(async move {
+                let reply = match tokio::task::spawn_blocking(move || crate::remote::paste_image(&dest, data, name)).await {
+                    Ok(Ok(path)) => json!({"id":id,"type":"ui.paste_image","path":path}),
+                    Ok(Err(e)) => error(id, e),
+                    Err(e) => error(id, e),
+                };
+                let _ = late.send(reply).await;
+            });
+            return None;
+        }
         Request::LayoutResume { id, block, agent, session } => {
             match zurafa_events::Resume::new(&agent, &session).and_then(|r| terms.dispatcher.set_resume(&block, r)) {
                 Ok(()) => json!({"id":id,"type":"ok"}),
@@ -1088,6 +1156,37 @@ mod tests {
         assert!(pdf.ends_with("-Q3_report__final_.pdf"), "{pdf}");
         let sneaky = save_image(b"x", Some("../../x")).unwrap();
         assert_eq!(std::path::Path::new(&sneaky).parent(), Some(std::env::temp_dir().as_path()));
+    }
+    #[test]
+    fn attached_names_are_safe_on_windows_too() {
+        assert_eq!(safe_name("../x"), "_x");
+        assert_eq!(safe_name("CON.txt"), "CON_.txt");
+        assert_eq!(safe_name("com7"), "com7_");
+        assert_eq!(safe_name("COM0.txt"), "COM0.txt");
+        assert_eq!(safe_name("console.txt"), "console.txt");
+        assert_eq!(safe_name("a. "), "a");
+        assert_eq!(safe_name("Grüße.pdf"), "Gr__e.pdf");
+        let long = safe_name(&format!("{}.pdf", "x".repeat(300)));
+        assert_eq!((long.len(), long.ends_with("x.pdf")), (100, true));
+        assert_eq!(safe_name(&"y".repeat(300)).len(), 100);
+        assert!(save_image(b"\x89PNG", Some("..")).unwrap().ends_with(".png"));
+        assert!(save_image(b"x", Some("CON.txt")).unwrap().ends_with("-CON_.txt"));
+    }
+    #[test]
+    fn a_paste_over_11_mb_is_refused() {
+        assert!(save_image(&vec![0; PASTE_MAX], Some("ok.bin")).is_ok());
+        assert_eq!(save_image(&vec![0; PASTE_MAX + 1], Some("big.bin")).unwrap_err().to_string(), "too large (over 11 MB)");
+    }
+    #[tokio::test]
+    async fn a_paste_names_its_workspace() {
+        let terms = Terminals::new();
+        let mut app = Conn::new(&terms);
+        let unknown = app.send(json!({"id":1,"type":"ui.paste_image","data":"eA==","name":"x.txt","session":"nope"})).await.unwrap();
+        assert_eq!(unknown, json!({"id":1,"type":"error","message":"no workspace \"nope\""}));
+        let big = B64.encode(vec![0; PASTE_MAX + 3]);
+        assert_eq!(app.send(json!({"id":2,"type":"ui.paste_image","data":big})).await.unwrap()["message"], "too large (over 11 MB)");
+        let local = app.send(json!({"id":3,"type":"ui.paste_image","data":"eA==","name":"x.txt"})).await.unwrap();
+        assert_eq!(std::fs::read(local["path"].as_str().unwrap()).unwrap(), b"x");
     }
     #[test]
     fn only_the_owner_sizes_a_terminal() {
