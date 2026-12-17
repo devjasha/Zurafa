@@ -6,6 +6,8 @@ import SwiftUI
 struct ApprovalCard: View {
     let pane: String
     let record: ProgramStatus
+    /// The pane's agent (claude, codex), when known.
+    var agent: String? = nil
     var openChat: () -> Void
     /// The auto-mode option tapped once, waiting 4 s for the second tap.
     @State private var armed: Int?
@@ -31,13 +33,19 @@ struct ApprovalCard: View {
     @ViewBuilder private func option(_ n: Int, _ label: String) -> some View {
         let auto = label.localizedCaseInsensitiveContains("auto mode")
         let title = armed == n ? "Tap again to switch to auto mode" : label
+        let warning = record.alwaysWarning(n, agent: agent)
         let button = Button { tap(n, auto: auto) } label: { Text(title).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading) }
             .controlSize(.large)
             .accessibilityLabel("Option \(n): \(title)")
+            .accessibilityHint(warning ?? "")
         if n == 1 {
             button.buttonStyle(.borderedProminent)
         } else {
-            button.buttonStyle(.bordered).tint(label.lowercased().hasPrefix("no") ? .red : auto ? .orange : .accentColor)
+            button.buttonStyle(.bordered).tint(label.lowercased().hasPrefix("no") ? .red : auto || warning != nil ? .orange : .accentColor)
+        }
+        if let warning {
+            Label(warning, systemImage: "exclamationmark.triangle.fill")
+                .font(.footnote).foregroundStyle(.orange).accessibilityHidden(true)
         }
     }
 

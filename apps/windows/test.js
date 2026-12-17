@@ -62,6 +62,18 @@ test('the options hash is the daemon\'s', async () => {
   assert.equal(await M.optionsHash(['Yes', 'No']), '6a7b8399c1ed');
 });
 
+test("codex's always option is warned about, claude's is not", () => {
+  const codex = { options: ['Yes, proceed (y)', "Yes, and don't ask again for commands that start with `touch x` (p)", 'No, and tell Codex what to do differently (esc)'] };
+  assert.equal(M.alwaysOption(codex.options), 2);
+  assert.equal(M.alwaysWarning(codex, 2, 'codex'), M.CODEX_RULES_WARNING);
+  assert.equal(M.alwaysWarning(codex, 2, undefined), M.CODEX_RULES_WARNING);
+  assert.equal(M.alwaysWarning(codex, 1, 'codex'), null);
+  const claude = { options: ['Yes', 'Yes, and don\u2019t ask again for git commands in /repo', 'No'] };
+  assert.equal(M.alwaysOption(claude.options), 2);
+  assert.equal(M.alwaysWarning(claude, 2, 'claude'), null);
+  assert.equal(M.alwaysOption(['Yes', 'Yes, and switch to auto mode', 'No']), 0);
+});
+
 test('codex prompts are permission prompts too', () => {
   const m = M.meta({ running: true, foreground: { name: 'codex', argv: [] }, statuses: { shown: '', records: { '': { state: 'blocked', kind: 'permission' } } } }, false);
   assert.equal(m.permission, true);

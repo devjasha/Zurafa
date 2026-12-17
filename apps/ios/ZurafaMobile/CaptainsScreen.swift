@@ -459,7 +459,7 @@ struct ZursList: View {
                         }
                         .accessibilityHint(asking == nil ? "Opens its chat" : expanded.contains(e.pane) ? "Hides the options" : "Shows the options")
                         if let asking, expanded.contains(e.pane) {
-                            ApprovalCard(pane: e.pane, record: asking, openChat: open)
+                            ApprovalCard(pane: e.pane, record: asking, agent: e.crew?.agent ?? (e.crew == nil ? e.zur.agent : nil), openChat: open)
                         }
                     }
                 } header: {
@@ -1028,7 +1028,9 @@ struct SampleZurs: View {
                              options: ["Yes", "Yes, and don’t ask again for git push commands in /Users/me/Projects/Zurafa",
                                        "No, and tell Claude what to do differently (esc)"], seen: 4096, cursor: 1),
         "t5": ProgramStatus(state: "blocked", kind: "permission", title: "Run a command", prompt: "d4e5f6",
-                            detail: "pnpm test --filter billing", options: ["Yes, proceed (y)", "No, and tell Codex what to do differently (esc)"],
+                            detail: "pnpm test --filter billing",
+                            options: ["Yes, proceed (y)", "Yes, and don't ask again for commands that start with `pnpm test` (p)",
+                                      "No, and tell Codex what to do differently (esc)"],
                             seen: 2048, cursor: 1),
     ]
 
@@ -1044,7 +1046,7 @@ struct SampleZurs: View {
             ["name": "reshiram", "lead": "giratina", "pane": "t3", "status": "done", "message": "Zurafa 0.1.64 is out on Mac, Windows and iPhone."],
             ["name": "victini", "lead": "giratina", "pane": "t4", "status": "done", "message": "Verdict: OK. Both fixes are right.",
              "crew": [crew("t52", "quote-check", "done", "All seven pages loaded.")]],
-            ["name": "rayquaza", "pane": "t5", "status": "blocked", "message": "Running pnpm test in elbe-tool"],
+            ["name": "rayquaza", "agent": "codex", "pane": "t5", "status": "blocked", "message": "Running pnpm test in elbe-tool"],
             ["name": "latias", "lead": "rayquaza", "pane": "t6", "status": "working", "message": "Running the billing tests",
              "crew": [crew("t61", "months-bundle-fix", "done", "Fixed all three bugs, one commit."), crew("t62", "m1-06-auth", "error", "Tests failed: 2 of 14")]],
             ["name": "entei", "lead": "rayquaza", "pane": "t7", "status": "idle", "message": ""],

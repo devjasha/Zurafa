@@ -55,15 +55,10 @@ enum PhonePush {
 
     // MARK: Approvals: what leaves the Mac, through the relay and Apple, about a permission prompt.
 
-    /// The option the phone may offer as "Yes, always allow this": a Yes that keeps allowing ("always",
-    /// "don't ask again"), never the one that switches to auto mode (the user's answer 7), and none for
-    /// Codex, whose option writes the user's global Codex rules.
+    /// The option a notification may offer as "Yes, always allow this". None for Codex: its option
+    /// writes the user's global Codex rules, so only the apps' cards offer it, with a warning.
     static func alwaysOption(_ labels: [String], program: Program) -> Int? {
-        guard program != .codex else { return nil }
-        return labels.firstIndex { label in
-            let l = label.lowercased().replacingOccurrences(of: "’", with: "'")
-            return l.hasPrefix("yes, and") && !l.contains("auto mode") && (l.contains("always") || l.contains("don't ask again"))
-        }.map { $0 + 1 }
+        program == .codex ? nil : ProgramStatus.alwaysOption(labels)
     }
 
     /// The push's text for a permission prompt: the command, file or address, then the agent's reason,

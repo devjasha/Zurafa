@@ -32,6 +32,26 @@ extension ProgramStatus {
     }
     /// A permission prompt whose menu is on screen now, so its options can be answered.
     var answerable: Bool { state == "blocked" && kind == "permission" && prompt != nil && options?.isEmpty == false }
+
+    /// The option, from 1, that says "Yes, always allow this": a Yes that keeps allowing ("always",
+    /// "don't ask again"), never the one that switches to auto mode.
+    static func alwaysOption(_ labels: [String]) -> Int? {
+        labels.firstIndex { label in
+            let l = label.lowercased().replacingOccurrences(of: "’", with: "'")
+            return l.hasPrefix("yes, and") && !l.contains("auto mode") && (l.contains("always") || l.contains("don't ask again"))
+        }.map { $0 + 1 }
+    }
+
+    static let codexRulesWarning = "Adds a rule to your global Codex rules: Codex won't ask again in any project."
+
+    /// What an in-app card says under option `n`: Codex's "don't ask again" writes the user's global
+    /// Codex rules, so it is offered only there, with this. `agent` is the pane's agent when known;
+    /// Codex's menu names Codex too.
+    func alwaysWarning(_ n: Int, agent: String?) -> String? {
+        guard let labels = options, Self.alwaysOption(labels) == n,
+              agent == "codex" || labels.contains(where: { $0.contains("Codex") }) else { return nil }
+        return Self.codexRulesWarning
+    }
 }
 
 struct StatusRecords: Codable {

@@ -68,4 +68,17 @@ final class PhonePushTests: XCTestCase {
         XCTAssertNil(plain?["prompt"])
         XCTAssertEqual(try JSONDecoder().decode(PhonePush.Agent.self, from: JSONEncoder().encode(asking)), asking)
     }
+
+    func testCodexAlwaysIsWarnedInTheAppsOnly() {
+        let codex = ProgramStatus(state: "blocked", kind: "permission", prompt: "a1",
+                                  options: ["Yes, proceed (y)", "Yes, and don't ask again for commands that start with `touch x` (p)",
+                                            "No, and tell Codex what to do differently (esc)"])
+        XCTAssertEqual(codex.alwaysWarning(2, agent: "codex"), ProgramStatus.codexRulesWarning)
+        XCTAssertEqual(codex.alwaysWarning(2, agent: nil), ProgramStatus.codexRulesWarning, "the menu names Codex")
+        XCTAssertNil(codex.alwaysWarning(1, agent: "codex"))
+        XCTAssertNil(PhonePush.alwaysOption(codex.options!, program: .codex), "never in a notification")
+        let claude = ProgramStatus(state: "blocked", kind: "permission", prompt: "a2",
+                                   options: ["Yes", "Yes, and don’t ask again for git commands in /repo", "No"])
+        XCTAssertNil(claude.alwaysWarning(2, agent: "claude"))
+    }
 }

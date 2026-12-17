@@ -396,11 +396,27 @@
 
   /** What an answer names the menu by, as the daemon computes it: the first 12 hex digits of sha256 over
    *  the labels joined by newlines. */
+  /** The option, from 1, that says "Yes, always allow this" (never auto mode); 0 for none. */
+  function alwaysOption(labels) {
+    return 1 + labels.findIndex((label) => {
+      const l = label.toLowerCase().replace(/\u2019/g, "'");
+      return l.startsWith('yes, and') && !l.includes('auto mode') && (l.includes('always') || l.includes("don't ask again"));
+    });
+  }
+  const CODEX_RULES_WARNING = "Adds a rule to your global Codex rules: Codex won't ask again in any project.";
+  /** What the card says under option n: Codex's "don't ask again" writes the user's global Codex rules,
+   * so only the apps' cards offer it, with this. Notifications never offer it. */
+  function alwaysWarning(record, n, agent) {
+    const labels = record?.options || [];
+    const codex = agent === 'codex' || labels.some((l) => l.includes('Codex'));
+    return codex && n > 0 && alwaysOption(labels) === n ? CODEX_RULES_WARNING : null;
+  }
+
   async function optionsHash(labels) {
     const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(labels.join('\n')));
     return [...new Uint8Array(digest).slice(0, 6)].map((b) => b.toString(16).padStart(2, '0')).join('');
   }
 
-  root.Model = { optionsHash, chatPages, pagesQuery, pagesEarlier, pagesTake, pagesPrepend, asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurId, zurNews, remoteTab, crewNews, zurLead, zurTree, zurTeam, zurBar, zurHome, zurWorkspace, zurSplit, zurRow, zurGoTo, zurClosing, zurCloseTab, zurInView, zurOpening, zurRail, zurDashboard, dashboardLead, zurAge, zurHistory, typing, theme, shells, base, staleChats };
+  root.Model = { optionsHash, alwaysOption, alwaysWarning, CODEX_RULES_WARNING, chatPages, pagesQuery, pagesEarlier, pagesTake, pagesPrepend, asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurId, zurNews, remoteTab, crewNews, zurLead, zurTree, zurTeam, zurBar, zurHome, zurWorkspace, zurSplit, zurRow, zurGoTo, zurClosing, zurCloseTab, zurInView, zurOpening, zurRail, zurDashboard, dashboardLead, zurAge, zurHistory, typing, theme, shells, base, staleChats };
   if (typeof module !== 'undefined') module.exports = root.Model;
 })(globalThis);
