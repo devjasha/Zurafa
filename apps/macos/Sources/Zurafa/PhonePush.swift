@@ -13,15 +13,31 @@ enum PhonePush {
         return idle < 120
     }
 
-    static func send(pane: String, thread: String, title: String, subtitle: String, body: String, answerable: Bool) {
+    /// What a permission push carries so the phone can answer it: the prompt and the menu's hash
+    /// (never the labels), and the number of the "Yes, always allow" option when it may be offered.
+    struct Approval: Equatable {
+        var prompt: String
+        var hash: String
+        var always: Int?
+    }
+
+    static func send(pane: String, thread: String, title: String, subtitle: String, body: String, answerable: Bool, approval: Approval? = nil) {
         Task {
             guard let devices = try? await DaemonClient.shared.request(["type": .string("push.list")]).devices else { return }
+            // Without the prompt and its menu the phone can only open the pane.
+            let category = approval == nil ? "" : approval?.always != nil ? "permission-always" : "permission"
             for device in devices {
-                // Apple answers 410 once the app is gone from that phone.
-                if await post([
+                var push: [String: Any] = [
                     "token": device.token, "sandbox": device.sandbox, "pane": pane, "thread": thread,
-                    "title": title, "subtitle": subtitle, "body": body, "category": answerable ? "permission" : "",
-                ]) == 410 {
+                    "title": title, "subtitle": subtitle, "body": body, "category": answerable ? category : "",
+                ]
+                if let approval, answerable {
+                    push["prompt"] = approval.prompt
+                    push["hash"] = approval.hash
+                    push["always"] = approval.always
+                }
+                // Apple answers 410 once the app is gone from that phone.
+                if await post(push) == 410 {
                     _ = try? await DaemonClient.shared.request(["type": .string("push.unregister"), "token": .string(device.token)])
                 }
             }
@@ -37,6 +53,63 @@ enum PhonePush {
         return (try? await URLSession.shared.data(for: request)).flatMap { ($0.1 as? HTTPURLResponse)?.statusCode }
     }
 
+    // MARK: Approvals: what leaves the Mac, through the relay and Apple, about a permission prompt.
+
+    /// The option the phone may offer as "Yes, always allow this": a Yes that keeps allowing ("always",
+    /// "don't ask again"), never the one that switches to auto mode (the user's answer 7), and none for
+    /// Codex, whose option writes the user's global Codex rules.
+    static func alwaysOption(_ labels: [String], program: Program) -> Int? {
+        guard program != .codex else { return nil }
+        return labels.firstIndex { label in
+            let l = label.lowercased().replacingOccurrences(of: "’", with: "'")
+            return l.hasPrefix("yes, and") && !l.contains("auto mode") && (l.contains("always") || l.contains("don't ask again"))
+        }.map { $0 + 1 }
+    }
+
+    /// The push's text for a permission prompt: the command, file or address, then the agent's reason,
+    /// secrets masked. An edit sends only its file's path: what gets written can hold keys.
+    static func approvalBody(_ record: ProgramStatus) -> String {
+        var detail = record.detail ?? ""
+        if record.title?.hasPrefix("Edit ") == true { detail = String(detail.prefix { $0 != "\n" }) }
+        return [maskSecrets(detail), maskSecrets(record.msg ?? "")].filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
+    private static let masks: [(NSRegularExpression, String)] = [
+        // Header values: Authorization, Cookie, and any header whose name says key, token, secret or auth.
+        (#"(?i)\b((?:[a-z0-9-]*(?:key|token|secret|auth)[a-z0-9-]*|cookie|set-cookie)\s*:\s*)[^'"\n]+"#, "$1•••"),
+        // user:pass@ in a URL.
+        (#"(?i)\b([a-z][a-z0-9+.-]*://[^/\s:@]+):[^/\s@]+@"#, "$1:•••@"),
+        // URL query values for keys that name a secret.
+        (##"(?i)([?&][a-z0-9_.-]*(?:token|key|secret|password|sig|signature)=)[^&\s'"#]+"##, "$1•••"),
+        // curl -u user:pass.
+        (#"(?<=^|\s)(-u|--user)(\s+|=)([^\s:]+):\S+"#, "$1$2$3:•••"),
+        // --password X, --token X (and =X).
+        (#"(?<=^|\s)(--password|--token)(\s+|=)\S+"#, "$1$2•••"),
+        // mysql's -pPASSWORD; -p alone (a port, a prompt) stays.
+        (#"(?<=^|\s)-p[^\s=-]\S*"#, "-p•••"),
+        // At a word's start, as the shell sets them: NAME_TOKEN=, NAME_KEY=, NAME_SECRET=, NAME_PASSWORD=, and bare TOKEN=, SECRET=, PASSWORD=.
+        (#"(?i)(?<=^|[\s;(])((?:[a-z0-9_]*_)?(?:token|secret|password|passwd)|[a-z0-9_]*_key)=(?:"[^"]*"|'[^']*'|\S+)"#, "$1=•••"),
+        // Known key formats, at 20 characters or more.
+        (#"\b(?=[A-Za-z0-9_-]{20,})(?:sk-|ghp_|github_pat_|xox[a-z]-|AKIA)[A-Za-z0-9_-]+"#, "•••"),
+    ].map { (try! NSRegularExpression(pattern: $0.0), $0.1) }
+    // shortcut: '/' ends a run, so paths stay readable; a base64 secret with '/' in it is masked only in its long pieces.
+    private static let longRun = try! NSRegularExpression(pattern: #"[A-Za-z0-9+=_-]{32,}"#)
+
+    /// `text` with what looks like a secret replaced by •••: best effort, before it goes to the relay.
+    static func maskSecrets(_ text: String) -> String {
+        var out = text
+        for (regex, template) in masks {
+            out = regex.stringByReplacingMatches(in: out, range: NSRange(out.startIndex..., in: out), withTemplate: template)
+        }
+        // Long base64 or hex runs (- and _ count), with both letters and digits, as tokens have.
+        for match in longRun.matches(in: out, range: NSRange(out.startIndex..., in: out)).reversed() {
+            guard let range = Range(match.range, in: out) else { continue }
+            let run = out[range]
+            if run.contains(where: \.isLetter) && run.contains(where: \.isNumber) { out.replaceSubrange(range, with: "•••") }
+        }
+        return out
+    }
+
     // MARK: "Zurafa agents" Live Activity; the iOS app's ZurafaAgentsAttributes decodes these.
 
     struct Agent: Codable, Equatable {
@@ -49,6 +122,9 @@ enum PhonePush {
         var status: String // working, blocked, completed or error
         var message: String?
         var permission: Bool
+        /// The prompt and menu hash its Yes and No answer; nil until the menu is on screen.
+        var prompt: String? = nil
+        var hash: String? = nil
     }
     struct AgentsState: Codable, Equatable {
         var agents: [Agent] // at most 6, blocked first

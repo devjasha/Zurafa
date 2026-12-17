@@ -57,6 +57,9 @@ function deliver(host, device, payload, activity) {
 }
 
 const text = (v, max) => (typeof v === 'string' && v ? v.slice(0, max) : undefined);
+// A permission prompt's id (hex, 1–32) and its menu's hash (12 hex): what the phone's buttons answer.
+const prompt = (v) => (typeof v === 'string' && /^[0-9a-f]{1,32}$/.test(v) ? v : undefined);
+const hash = (v) => (typeof v === 'string' && /^[0-9a-f]{12}$/.test(v) ? v : undefined);
 const count = (v) => (Number.isInteger(v) && v >= 0 ? Math.min(v, 1000) : 0);
 
 /** The Live Activity's ContentState, rebuilt field by field so only the agreed shape and sizes reach the phone. */
@@ -71,6 +74,8 @@ function contentState(s) {
     status: ['working', 'blocked', 'completed', 'error'].includes(a && a.status) ? a.status : 'working',
     message: text(a && a.message, 120),
     permission: (a && a.permission) === true,
+    prompt: prompt(a && a.prompt),
+    hash: hash(a && a.hash),
   }));
   return { agents, working: count(s && s.working), blocked: count(s && s.blocked) };
 }
@@ -88,6 +93,26 @@ function activityPayload(b) {
   return { aps };
 }
 
+/** An agent's notification. A permission prompt's carries its prompt and menu hash, never the
+ * menu's labels, and "always" only with the category that offers it. */
+function alertPayload(b) {
+  const answerable = prompt(b.prompt) && hash(b.hash);
+  const always = Number.isInteger(b.always) && b.always >= 2 && b.always <= 9 ? b.always : undefined;
+  const category = !answerable ? undefined : b.category === 'permission-always' && always ? 'permission-always' : b.category === 'permission' ? 'permission' : undefined;
+  return {
+    aps: {
+      alert: { title: text(b.title, 200), subtitle: text(b.subtitle, 200), body: text(b.body, 1000) },
+      sound: 'default',
+      category,
+      'thread-id': text(b.thread, 100),
+    },
+    pane: text(b.pane, 100),
+    prompt: category && b.prompt,
+    hash: category && b.hash,
+    always: category === 'permission-always' ? always : undefined,
+  };
+}
+
 module.exports = async (req, res) => {
   if (req.method !== 'POST') return res.status(405).json({ error: 'POST only' });
   // Vercel sets x-real-ip itself; a caller cannot choose it.
@@ -97,15 +122,7 @@ module.exports = async (req, res) => {
   // A Mac pushes an activity every 5 s at most, plus one whenever an agent blocks.
   if (!allowed(`token ${b.token.toLowerCase()}`, 60)) return res.status(429).json({ error: 'too many requests' });
   const activity = b.kind === 'activity';
-  const payload = activity ? activityPayload(b) : {
-    aps: {
-      alert: { title: text(b.title, 200), subtitle: text(b.subtitle, 200), body: text(b.body, 1000) },
-      sound: 'default',
-      category: b.category === 'permission' ? 'permission' : undefined,
-      'thread-id': text(b.thread, 100),
-    },
-    pane: text(b.pane, 100),
-  };
+  const payload = activity ? activityPayload(b) : alertPayload(b);
   if (!payload) return res.status(400).json({ error: 'invalid event' });
   try {
     const r = await deliver(b.sandbox ? 'api.sandbox.push.apple.com' : 'api.push.apple.com', b.token, payload, activity);
@@ -118,4 +135,5 @@ module.exports = async (req, res) => {
 
 module.exports.allowed = allowed;
 module.exports.providerToken = providerToken;
+module.exports.alertPayload = alertPayload;
 module.exports.activityPayload = activityPayload;

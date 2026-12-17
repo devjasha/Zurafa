@@ -20,6 +20,14 @@ console.assert(start.aps['content-state'].agents.length === 6 && start.aps['cont
 const end = handler.activityPayload({ event: 'end', state: {}, dismissal: 1730000000 });
 console.assert(end.aps['dismissal-date'] === 1730000000 && !end.aps.attributes && !end.aps.alert, 'end payload');
 console.assert(handler.activityPayload({ event: 'nope' }) === null, 'event enum');
+const state = handler.activityPayload({ event: 'update', state: { agents: [{ pane: 't1', status: 'blocked', permission: true, prompt: 'a1b2', hash: '6a7b8399c1ed' }, { pane: 't2', prompt: 'NOT HEX', hash: '6a7b' }] } });
+console.assert(state.aps['content-state'].agents[0].prompt === 'a1b2' && state.aps['content-state'].agents[0].hash === '6a7b8399c1ed', 'activity carries prompt and hash');
+console.assert(state.aps['content-state'].agents[1].prompt === undefined && state.aps['content-state'].agents[1].hash === undefined, 'only valid prompt and hash pass');
+const asks = handler.alertPayload({ category: 'permission-always', prompt: 'a1b2', hash: '6a7b8399c1ed', always: 2, title: 't', options: ['Yes'] });
+console.assert(asks.aps.category === 'permission-always' && asks.prompt === 'a1b2' && asks.hash === '6a7b8399c1ed' && asks.always === 2 && !asks.options, 'permission push');
+console.assert(handler.alertPayload({ category: 'permission', prompt: 'a1b2' }).aps.category === undefined, 'no hash: only opens the pane');
+console.assert(handler.alertPayload({ category: 'permission-always', prompt: 'a1b2', hash: '6a7b8399c1ed' }).aps.category === undefined, 'always without its option');
+console.assert(handler.alertPayload({ category: 'permission', prompt: 'a1b2', hash: '6a7b8399c1ed', always: 2 }).always === undefined, 'always only with its category');
 console.log('activity payloads checked');
 handler({ method: 'POST', headers: {}, body: { kind: 'activity', token: 'ab'.repeat(32), sandbox: true, event: 'update', state: { agents: [], working: 0, blocked: 0 } } }, res);
 handler({ method: 'POST', headers: {}, body: { kind: 'activity', token: 'ab'.repeat(32), event: 'bogus' } }, res);

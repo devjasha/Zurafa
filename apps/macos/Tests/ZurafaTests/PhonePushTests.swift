@@ -1,0 +1,58 @@
+import XCTest
+@testable import Zurafa
+
+final class PhonePushTests: XCTestCase {
+    private func masked(_ text: String) -> String { PhonePush.maskSecrets(text) }
+
+    func testEachSecretRuleMasks() {
+        // URL query keys token, key, secret, password, sig, signature.
+        XCTAssertEqual(masked("curl 'https://x.io/a?token=abc&page=2'"), "curl 'https://x.io/a?token=•••&page=2'")
+        XCTAssertEqual(masked("https://x.io/?api_key=abc"), "https://x.io/?api_key=•••")
+        XCTAssertEqual(masked("https://x.io/?client_secret=a1"), "https://x.io/?client_secret=•••")
+        XCTAssertEqual(masked("https://x.io/?password=hunter2"), "https://x.io/?password=•••")
+        XCTAssertEqual(masked("https://s3.io/f?X-Amz-Signature=deadbeef&sig=1"), "https://s3.io/f?X-Amz-Signature=•••&sig=•••")
+        // user:pass in a URL, and curl -u user:pass.
+        XCTAssertEqual(masked("git clone https://me:hunter2@git.io/r"), "git clone https://me:•••@git.io/r")
+        XCTAssertEqual(masked("curl -u admin:hunter2 https://x.io"), "curl -u admin:••• https://x.io")
+        XCTAssertEqual(masked("curl --user=admin:hunter2 x"), "curl --user=admin:••• x")
+        // Any header whose name has key, token, secret or auth.
+        XCTAssertEqual(masked("curl -H 'Authorization: Bearer abc' x"), "curl -H 'Authorization: •••' x")
+        XCTAssertEqual(masked("curl -H \"X-Api-Key: abc\" x"), "curl -H \"X-Api-Key: •••\" x")
+        XCTAssertEqual(masked("-H 'X-Auth-Token: t'"), "-H 'X-Auth-Token: •••'")
+        XCTAssertEqual(masked("-H 'X-Client-Secret: s'"), "-H 'X-Client-Secret: •••'")
+        // -pPASSWORD, and --password / --token.
+        XCTAssertEqual(masked("mysql -uroot -phunter2 db"), "mysql -uroot -p••• db")
+        XCTAssertEqual(masked("mkdir -p build && ssh -p 22 h"), "mkdir -p build && ssh -p 22 h")
+        XCTAssertEqual(masked("tool --password hunter2 --token=abc"), "tool --password ••• --token=•••")
+        // Bare TOKEN=, PASSWORD=, SECRET=, and NAME_KEY=.
+        XCTAssertEqual(masked("TOKEN=abc PASSWORD='p w' SECRET=\"s\" make"), "TOKEN=••• PASSWORD=••• SECRET=••• make")
+        XCTAssertEqual(masked("GITHUB_TOKEN=abc AWS_SECRET_ACCESS_KEY=x OPENAI_API_KEY=y run"), "GITHUB_TOKEN=••• AWS_SECRET_ACCESS_KEY=••• OPENAI_API_KEY=••• run")
+        // Known prefixes, at 20 characters or more.
+        for key in ["sk-proj1234567890abcdef", "ghp_1234567890abcdefgh", "github_pat_11ABCDEFG0123", "xoxb-1234567890-abcdef", "AKIAIOSFODNN7EXAMPLE"] {
+            XCTAssertEqual(masked("use \(key) now"), "use ••• now", key)
+        }
+        XCTAssertEqual(masked("sk-short ghp_abc"), "sk-short ghp_abc", "under 20 characters")
+        // Long runs with letters and digits, '-' and '_' counted.
+        XCTAssertEqual(masked("x a1b2c3d4e5_f6a7b8c9-d0e1f2a3b4c5d6e7f8 y"), "x ••• y")
+        XCTAssertEqual(masked("cat /Users/me/Projects/some-long-directory-name/file.txt"), "cat /Users/me/Projects/some-long-directory-name/file.txt")
+    }
+
+    func testAnEditSendsOnlyItsPath() {
+        let edit = ProgramStatus(state: "blocked", kind: "permission", title: "Edit .env", msg: nil, prompt: "a1",
+                                 detail: "/Users/me/app/.env\nOPENAI_API_KEY=sk-live-very-secret-value\nother line")
+        XCTAssertEqual(PhonePush.approvalBody(edit), "/Users/me/app/.env")
+        let run = ProgramStatus(state: "blocked", kind: "permission", title: "Run a command", msg: "Deploy with the token",
+                                prompt: "a2", detail: "DEPLOY_TOKEN=abc ./deploy.sh")
+        XCTAssertEqual(PhonePush.approvalBody(run), "DEPLOY_TOKEN=••• ./deploy.sh\nDeploy with the token")
+    }
+
+    func testAlwaysAllowIsOfferedOnlyWhereItIsSafe() {
+        let claude = ["Yes", "Yes, and don’t ask again for git commands in /repo", "No"]
+        XCTAssertEqual(PhonePush.alwaysOption(claude, program: .claude), 2)
+        XCTAssertEqual(PhonePush.alwaysOption(["Yes", "Yes, allow all edits during this session (shift+tab)", "No"], program: .claude), nil)
+        XCTAssertEqual(PhonePush.alwaysOption(["Yes", "Yes, and always allow access to x/ from this project", "No"], program: .claude), 2)
+        XCTAssertEqual(PhonePush.alwaysOption(["Yes", "Yes, and switch to auto mode, always", "No"], program: .claude), nil, "never auto mode")
+        // Codex's "don't ask again" writes the user's global Codex rules: not from a notification.
+        XCTAssertEqual(PhonePush.alwaysOption(["Yes, proceed (y)", "Yes, and don't ask again for this command (p)", "No (esc)"], program: .codex), nil)
+    }
+}

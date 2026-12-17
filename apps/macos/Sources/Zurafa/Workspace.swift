@@ -322,6 +322,8 @@ enum EditorKind: String, Identifiable {
                 edit(id) { $0.setStatus(key, record); $0.shown = shown; if let turn { $0.turn = turn } }
                 let after = metas[id]?.status
                 if let after, after != before, after == "blocked" || after == "completed" { notify(id) }
+                // The watcher confirmed the menu: now the phone's push can carry what answers it.
+                else if metas[id]?.waitingForPermission == true, metas[id]?.record?.options != nil { pushPrompt(id) }
                 // A pane that went back to work, or was answered in place, no longer needs its banner.
                 else if after != "blocked", after != "completed" { dismissToast(id) }
             }
@@ -577,8 +579,10 @@ enum EditorKind: String, Identifiable {
         let subtitle = [session.label, tabLabel].compactMap { $0 }.joined(separator: " · ")
         let body = m.statusMessage ?? m.title
         // Away from the Mac (or its lid closed, where the app still counts as active), the phone hears about every pane.
-        if !PhonePush.userAtMac {
-            PhonePush.send(pane: pane, thread: session.sessionID, title: title, subtitle: subtitle, body: body, answerable: m.waitingForPermission)
+        if m.waitingForPermission, m.record?.prompt != nil {
+            pushPrompt(pane)
+        } else if !PhonePush.userAtMac {
+            PhonePush.send(pane: pane, thread: session.sessionID, title: title, subtitle: subtitle, body: body, answerable: false)
         }
         guard NSApp.isActive else {
             return Attention.shared.notify(pane: pane, title: title, subtitle: subtitle, body: body, answerable: m.waitingForPermission)
@@ -599,6 +603,33 @@ enum EditorKind: String, Identifiable {
 
     func dismissToast(_ pane: String) { toasts.removeAll { $0.pane == pane } }
 
+    /// The prompt each pane last pushed to the phone: a prompt is pushed once.
+    private var pushedPrompts: [String: String] = [:]
+
+    /// Tells the phone of a permission prompt: what it asks, secrets masked, and the prompt and menu
+    /// hash its buttons answer. It waits for the watcher to confirm the menu; without one after 1.5 s
+    /// (a remote tab it can't read, an older agent) the push only opens the pane.
+    private func pushPrompt(_ pane: String, waited: Bool = false) {
+        let m = meta(pane)
+        guard !PhonePush.userAtMac, m.waitingForPermission, let record = m.record, let prompt = record.prompt, pushedPrompts[pane] != prompt,
+              let session = snapshot?.sessions.first(where: { $0.value.blocks[pane] != nil })?.value else { return }
+        let approval = record.options.flatMap { labels in record.optionsHash.map {
+            PhonePush.Approval(prompt: prompt, hash: $0, always: PhonePush.alwaysOption(labels, program: m.program)) } }
+        if approval == nil, !waited {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1.5))
+                pushPrompt(pane, waited: true)
+            }
+            return
+        }
+        pushedPrompts[pane] = prompt
+        let tabLabel = tabs(in: session).first { $0.panes.contains(pane) }?.label
+        let subtitle = [session.label, tabLabel].compactMap { $0 }.joined(separator: " · ")
+        let title = "\(m.program.title) · \(PhonePush.maskSecrets(record.title ?? "needs you"))"
+        PhonePush.send(pane: pane, thread: session.sessionID, title: title, subtitle: subtitle, body: PhonePush.approvalBody(record),
+                       answerable: approval != nil, approval: approval)
+    }
+
     /// Agents for the phone's Live Activity: live panes reporting a status (agents report theirs through hooks or OSC 7501).
     private func publishActivity() {
         guard let snapshot else { return }
@@ -608,10 +639,14 @@ enum EditorKind: String, Identifiable {
                 for pane in tab.panes {
                     let m = meta(pane)
                     guard m.ended == nil, let state = m.record?.state, state != "idle" else { continue }
+                    // A prompt shows its command or file, masked, and answers with its prompt and menu.
+                    let asking = m.waitingForPermission ? m.record : nil
+                    let message = asking.map { PhonePush.approvalBody($0).split(separator: "\n").first.map(String.init) ?? "" } ?? m.statusMessage ?? m.title
                     agents.append(PhonePush.Agent(
                         pane: pane, name: m.program.title, glyph: m.program.badge.glyph, symbol: m.program.icon, color: m.program.badge.color,
                         place: "\(session.label) · \(tab.label)", status: state == "done" ? "completed" : state,
-                        message: String((m.statusMessage ?? m.title).prefix(120)), permission: m.waitingForPermission))
+                        message: String(message.prefix(120)), permission: asking?.optionsHash != nil,
+                        prompt: asking?.optionsHash == nil ? nil : asking?.prompt, hash: asking?.optionsHash))
                 }
             }
         }
