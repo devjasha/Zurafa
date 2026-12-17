@@ -196,7 +196,7 @@ struct TeamDashboard: View {
 
     private func status(_ s: String, age: String?) -> some View {
         HStack(spacing: 5) {
-            Circle().fill(Color.captainStatus(s)).frame(width: 7, height: 7)
+            Circle().fill(ZurStatus.color(s)).frame(width: 7, height: 7)
             Text(s == "closed" ? "Not running" : s.capitalized)
             if let age { Text(age).foregroundStyle(.tertiary) }
         }
@@ -220,7 +220,7 @@ struct TeamDashboard: View {
 
     /// Done and Idle muted, so Working and Blocked stand out and hours sitting Done don't read as a bright bar.
     private func stripColor(_ state: String) -> Color {
-        Color.captainStatus(state).opacity(state == "done" || state == "idle" ? 0.35 : 1)
+        ZurStatus.color(state).opacity(ZurStatus.muted(state) ? 0.35 : 1)
     }
 
     /// The strip's hours: every sixth clock hour, then "now"; or why there is no history yet.

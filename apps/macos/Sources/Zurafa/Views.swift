@@ -148,16 +148,9 @@ let appIcon: NSImage = Bundle.main.image(forResource: "AppIcon")
 struct StatusDot: View {
     let item: StatusItem
     let fallback: String
-    static let colors: [String: Color] = [
-        "working": Color(red: 0.95, green: 0.74, blue: 0.36),
-        "blocked": Color(red: 0.93, green: 0.52, blue: 0.60),
-        "error": Color(red: 0.93, green: 0.52, blue: 0.60),
-        "done": Color(red: 0.50, green: 0.78, blue: 0.56),
-        "idle": Color(red: 0.57, green: 0.65, blue: 0.68),
-    ]
     var body: some View {
-        if let c = Self.colors[item.record.state] {
-            Image(systemName: "circle.fill").font(.system(size: 7)).foregroundStyle(c)
+        if ["working", "blocked", "error", "done", "idle"].contains(item.record.state) {
+            Image(systemName: "circle.fill").font(.system(size: 7)).foregroundStyle(ZurStatus.color(item.record.state))
                 .symbolEffect(.pulse, isActive: item.record.state == "working")
                 .help("\(item.label(default: fallback)): \(item.stateLabel)\(item.record.msg.map { " — \($0)" } ?? "")")
         }
@@ -172,7 +165,7 @@ struct StatusIcon: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        let stateColor = StatusDot.colors[item.record.state] ?? Theme.inkSoft
+        let stateColor = ZurStatus.color(item.record.state)
         let shape = RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
         ZStack(alignment: .bottomTrailing) {
             if let program = item.program {
@@ -430,7 +423,7 @@ struct BarStatus: View {
         }
         if daemon.down {
             HStack(spacing: 6) {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(StatusDot.colors["blocked"]!)
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(ZurStatus.color("blocked"))
                 Text("Daemon disconnected").foregroundStyle(.secondary)
                 Button("Reconnect") { daemon.start() }.buttonStyle(.link)
             }
@@ -452,7 +445,7 @@ struct ToastStack: View {
             ForEach(ws.toasts) { toast in
                 HStack(alignment: .top, spacing: 10) {
                     ProgramGlyph(program: toast.program).frame(width: 18, height: 18)
-                        .foregroundStyle(StatusDot.colors[toast.blocked ? "blocked" : "done"]!)
+                        .foregroundStyle(ZurStatus.color(toast.blocked ? "blocked" : "done"))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(toast.title).font(.system(size: 11, weight: .semibold))
                         if !toast.subtitle.isEmpty { Text(toast.subtitle).font(.system(size: 10)).foregroundStyle(.secondary) }

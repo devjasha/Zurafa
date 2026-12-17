@@ -199,9 +199,9 @@ struct AgentRow: View {
         switch meta.status {
         case "blocked":
             let failed = meta.statuses.values.contains { $0.state == "error" }
-            return (failed ? "Failed" : "Needs you", StatusDot.colors["blocked"]!)
-        case "working": return ("Working", StatusDot.colors["working"]!)
-        case "completed": return ("Done", StatusDot.colors["done"]!)
+            return (failed ? "Failed" : "Needs you", ZurStatus.color(failed ? "error" : "blocked"))
+        case "working": return ("Working", ZurStatus.color("working"))
+        case "completed": return ("Done", ZurStatus.color("done"))
         default: return ("Idle", Theme.inkSoft)
         }
     }

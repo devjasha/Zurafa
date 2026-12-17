@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// A Zur's or crew agent's status as words and a colour, the iPhone widget's vocabulary. Shared by both apps'
-/// code, but only the iPhone uses it yet: the Mac keeps `StatusDot.colors` until the user OKs one palette.
+/// A Zur's, crew agent's or pane's status as words and a colour, the iPhone widget's vocabulary; both apps use it.
 enum ZurStatus {
     static func word(_ status: String) -> String {
         switch status {

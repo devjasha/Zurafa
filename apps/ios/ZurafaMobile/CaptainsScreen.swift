@@ -624,17 +624,17 @@ private struct PhoneTeamPanel: View {
         }
     }
 
-    /// Its own crew, then its members, whoever needs you first, then who works, each followed by its crew; then its
-    /// members on hosts not read here.
+    /// Its own crew, then everyone under it on every level (as "Team N" counts), whoever needs you first, then who
+    /// works, each followed by its crew; then their members on hosts not read here.
     @ViewBuilder private var rows: some View {
-        let members = captains.members(of: captain).enumerated().sorted { a, b in (rank(a.element), a.offset) < (rank(b.element), b.offset) }.map(\.element)
+        let members = captains.team(of: captain).enumerated().sorted { a, b in (rank(a.element), a.offset) < (rank(b.element), b.offset) }.map(\.element)
         ForEach(captain.crew) { crewRow($0, of: captain) }
         ForEach(members) { m in
             memberRow(m)
             ForEach(m.crew) { crewRow($0, of: m) }
         }
-        ForEach(captains.unreadMembers(of: captain), id: \.self) { key in
-            let seen = captain.remoteSeen?[key], name = String(key[..<(key.lastIndex(of: "@") ?? key.endIndex)])
+        ForEach(([captain] + members).flatMap { z in captains.unreadMembers(of: z).map { (lead: z, key: $0) } }, id: \.key) { lead, key in
+            let seen = lead.remoteSeen?[key], name = String(key[..<(key.lastIndex(of: "@") ?? key.endIndex)])
             let status = seen?.status ?? "closed", message = seen?.reachable == false ? "Out of reach" : seen?.message ?? ""
             row(name: key, status: status, message: message, size: 28) { PhoneZurFace(photo: nil, name: name, size: 28) }
                 .opacity(0.45)

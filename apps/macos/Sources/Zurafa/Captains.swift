@@ -249,12 +249,6 @@ enum ZurPaneAction: Equatable { case close, sendBack, confirmStop, move, focus, 
     return zurPicture(image)
 }
 
-extension Color {
-    static func captainStatus(_ status: String) -> Color {
-        StatusDot.colors[status] ?? .secondary.opacity(status == "closed" ? 0.4 : 0.8)
-    }
-}
-
 /// A Zur's picture, round, or its initial when it has none; a status dot when asked.
 struct ZurFace: View {
     let photo: NSImage?
@@ -285,7 +279,7 @@ struct ZurFace: View {
         }
         .overlay(alignment: .bottomTrailing) {
             if let status {
-                Circle().fill(Color.captainStatus(status)).frame(width: size * 0.36, height: size * 0.36)
+                Circle().fill(ZurStatus.color(status)).frame(width: size * 0.36, height: size * 0.36)
                     .overlay(Circle().strokeBorder(Theme.background, lineWidth: 1.5))
             }
         }
@@ -488,7 +482,7 @@ struct CaptainsSidebarSection: View {
                     if let host = c.host { Text(host.name).foregroundStyle(Theme.inkSoft).lineLimit(1) }
                     if states.contains("working") { Spinner().frame(width: 12, height: 12).help("Working in its workspace") }
                     if Captains.needsYou(states.compactMap { $0 }) {
-                        Circle().fill(StatusDot.colors["blocked"]!).frame(width: 7, height: 7).help("A pane in its workspace needs you")
+                        Circle().fill(ZurStatus.color("blocked")).frame(width: 7, height: 7).help("A pane in its workspace needs you")
                     }
                     Spacer(minLength: 0)
                     if !c.crew.isEmpty { Text("\(c.crew.count)").foregroundStyle(Theme.inkSoft).help("\(c.crew.count) in the crew") }
@@ -990,7 +984,7 @@ struct CrewStrip: View {
     private func chip(_ m: CaptainCrew, name: String) -> some View {
         Button { ws.showCrew(m, of: captain) } label: {
             HStack(spacing: 6) {
-                Circle().fill(Color.captainStatus(m.status)).frame(width: 7, height: 7)
+                Circle().fill(ZurStatus.color(m.status)).frame(width: 7, height: 7)
                 Text(name).font(.system(size: 12)).lineLimit(1)
             }
             .padding(.horizontal, 9).padding(.vertical, 3)
