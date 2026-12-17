@@ -27,6 +27,10 @@ final class PhonePushTests: XCTestCase {
         // Bare TOKEN=, PASSWORD=, SECRET=, and NAME_KEY=.
         XCTAssertEqual(masked("TOKEN=abc PASSWORD='p w' SECRET=\"s\" make"), "TOKEN=••• PASSWORD=••• SECRET=••• make")
         XCTAssertEqual(masked("GITHUB_TOKEN=abc AWS_SECRET_ACCESS_KEY=x OPENAI_API_KEY=y run"), "GITHUB_TOKEN=••• AWS_SECRET_ACCESS_KEY=••• OPENAI_API_KEY=••• run")
+        // JSON keys, as an MCP tool's input shows them.
+        XCTAssertEqual(masked(#"{"api_key":"abc","query":"x","Authorization" : "Bearer t","refresh_token":"a\"b","limit":5}"#),
+                       #"{"api_key":"•••","query":"x","Authorization" : "•••","refresh_token":"•••","limit":5}"#)
+        XCTAssertEqual(masked(#"{"password": "p w", "user": "me"}"#), #"{"password": "•••", "user": "me"}"#)
         // Known prefixes, at 20 characters or more.
         for key in ["sk-proj1234567890abcdef", "ghp_1234567890abcdefgh", "github_pat_11ABCDEFG0123", "xoxb-1234567890-abcdef", "AKIAIOSFODNN7EXAMPLE"] {
             XCTAssertEqual(masked("use \(key) now"), "use ••• now", key)

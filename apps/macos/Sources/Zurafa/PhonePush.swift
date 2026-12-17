@@ -71,6 +71,8 @@ enum PhonePush {
     }
 
     private static let masks: [(NSRegularExpression, String)] = [
+        // JSON string values whose key says key, token, secret, password or auth (an MCP tool's input is JSON).
+        (#"(?i)("(?:[^"\\]|\\.)*(?:key|token|secret|password|auth)(?:[^"\\]|\\.)*"\s*:\s*)"(?:[^"\\]|\\.)*""#, "$1\"•••\""),
         // Header values: Authorization, Cookie, and any header whose name says key, token, secret or auth.
         (#"(?i)\b((?:[a-z0-9-]*(?:key|token|secret|auth)[a-z0-9-]*|cookie|set-cookie)\s*:\s*)[^'"\n]+"#, "$1•••"),
         // user:pass@ in a URL.
