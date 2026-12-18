@@ -25,7 +25,7 @@ const hostLabel = (s) => (s?.remote ? s.remote.hostname : 'This PC');
 const inside = (box, e) => { const r = box.getBoundingClientRect(); return e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom; };
 /** A pane's name: its tab's when the user named it, else what its program calls itself. */
 // The same list as the Mac's `Tab.name`: a new tab's starting name gives way to its pane's live title.
-const tabName = (w, m) => (['', 'Terminal', 'Shell', 'SSH'].includes(w.label || '') ? m.title : w.label);
+const tabName = (w, m) => (Model.unnamedTabs.includes(w.label || '') ? m.title : w.label);
 
 /** A pane action as a menu row, its shortcut at the right. */
 const paneRow = (a) => popRow({ name: a.icon, title: a.title, trailing: a.key, click: a.click });
@@ -211,11 +211,14 @@ function take(s) {
   for (const id of states.keys()) if (!now.has(id)) { states.delete(id); dismiss(id); switched.delete(id); }
   draw();
 }
-const verb = (m) => (m.state === 'done' ? 'finished' : m.state === 'error' ? 'failed' : 'needs you');
+/** A pane's notification words (Model.paneNote), from where it lives: `x` is its session. */
+function noteFor(x, id, m) {
+  const w = x?.windows.find((t) => Model.panes(t).includes(id));
+  return Model.paneNote(m, { zur: captains.list.find((c) => zurPane(c) === id)?.name, tab: w?.label, host: x?.remote && (x.remote.label || x.remote.hostname), session: x?.label });
+}
 function tell(x, id, m) {
-  const w = x.windows.find((t) => Model.panes(t).includes(id)), where = [x.label, w && tabName(w, m)].filter(Boolean).join(' · ');
-  const away = !document.hasFocus(), name = Model.program(m.program).title;
-  if (away) zurafa.notify({ pane: id, subtitle: where, ...(m.permission ? Model.approvalNote(name, m.record) : { title: `${name} ${verb(m)}`, body: m.record?.msg || m.title }) });
+  const n = noteFor(x, id, m), where = n.subtitle, away = !document.hasFocus();
+  if (away) zurafa.notify({ pane: id, subtitle: where, ...(m.permission ? Model.approvalNote(n.name, m.record) : { title: n.title, body: n.body }) });
   // Away, a permission prompt still gets its card, which the notification's click brings up keyboard-ready.
   if (away ? !m.permission : x.session_id === space && tab() && Model.panes(tab()).includes(id)) return;
   // A permission prompt is a card, which answers the prompt it was drawn for or none.
@@ -251,7 +254,7 @@ function leaveApproval() {
 /** `claim`: the keyboard goes to the focused card now (Ctrl+Shift+Y, a notification's click). */
 function drawToasts(claim = false) {
   cards.settle(claim);
-  const all = Model.toastItems(toasts, metaOf).map((t) => ({ ...t, title: `${Model.program(t.m.program).title} ${verb(t.m)}`, body: t.m.record?.msg || t.m.title })),
+  const all = Model.toastItems(toasts, metaOf).map((t) => { const n = noteFor(home(t.id), t.id, t.m); return { ...t, title: n.title, body: n.body }; }),
     now = JSON.stringify([all, cards.focus, [...armed]]);
   if (drawToasts.was === now) return;
   drawToasts.was = now;

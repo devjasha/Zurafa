@@ -77,7 +77,7 @@
     vim: ['Vim', 'vim', '#019733'], nvim: ['Neovim', 'neovim', '#57a143'], hx: ['Helix', 'helix', '#281733'], htop: ['htop', 'htop', '#009020'], tmux: ['tmux', 'tmux', '#1bb91f'],
     gh: ['GitHub', 'github'], copilot: ['GitHub Copilot', 'githubcopilot'] };
   const known = { claude: ['Claude Code', 'claude', '#d97757'], codex: ['Codex', 'openai'], gemini: ['Gemini', 'googlegemini', '#8e75b2'], pi: ['Pi', 'pi', '#7394eb'], hermes: ['Hermes', null],
-    emacs: ['Emacs', 'gnuemacs', '#7f5ab6'], lazygit: ['Git', 'git', '#f05032'], vite: ['Dev server', null, '#54575f'], ssh: ['SSH', null, '#487891'], shell: ['Shell', 'terminal'] };
+    emacs: ['Emacs', 'gnuemacs', '#7f5ab6'], lazygit: ['Git', 'git', '#f05032'], vite: ['Dev server', null, '#54575f'], ssh: ['Remote terminal', null, '#487891'], shell: ['Shell', 'terminal'] };
   /** A program's title, brand glyph and color; no color follows the theme. */
   function program(key) {
     const table = Object.hasOwn(known, key) ? known : Object.hasOwn(tools, key) ? tools : null;
@@ -465,6 +465,16 @@
     const lines = (record?.detail || '').split('\n'), detail = lines.slice(0, 4).join('\n') + (lines.length > 4 ? '\n…' : '');
     return { title: `${name} · ${record?.title || 'needs your permission'}`, body: [detail, record?.msg].filter(Boolean).join('\n') };
   }
+  /** The starting names of a tab the user never named. */
+  const unnamedTabs = ['', 'Terminal', 'Shell', 'SSH', 'Remote terminal'];
+  /** A pane notification's words: who (its Zur, agent, program or tab name), never how the app reaches it, and never
+   *  the live terminal title, where shells put the running command and whatever secret it holds. */
+  function paneNote(m, { zur, tab, host, session } = {}) {
+    const app = appProgram(m.record?.app), named = !unnamedTabs.includes(tab || '');
+    const name = zur || (app && app !== 'shell' && program(app).title) || (!['ssh', 'shell'].includes(m.program) && program(m.program).title) || (named && tab) || 'Terminal';
+    const verb = m.state === 'done' ? 'finished' : m.state === 'error' ? 'failed' : 'needs you';
+    return { name, title: `${name} ${verb}`, subtitle: [host && `on ${host}`, session, named && tab].filter(Boolean).join(' · '), body: m.record?.msg || '' };
+  }
   /** Which card keeps the keyboard through a redraw: the focused one only when Ctrl+Shift+Y (or a notification's
    *  click) just claimed it, or the keyboard is still in the cards. Once the user went back to a pane, none: a
    *  status update must never pull the keyboard onto a card while they type. */
@@ -482,6 +492,6 @@
     return [...new Uint8Array(digest).slice(0, 6)].map((b) => b.toString(16).padStart(2, '0')).join('');
   }
 
-  root.Model = { optionsHash, answerFor, toastItems, approvalNote, cardFocus, isAutoMode, pressOption, approvalKey, cardGone, alwaysOption, alwaysWarning, CODEX_RULES_WARNING, chatPages, pagesQuery, pagesEarlier, pagesTake, pagesPrepend, asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurId, zurNews, remoteTab, crewNews, zurLead, zurTree, zurTeam, zurBar, zurBarStatus, paneActions, ended, zurHome, zurWorkspace, zurSplit, zurRow, zurGoTo, zurClosing, zurCloseTab, zurInView, zurOpening, zurRail, zurDashboard, dashboardLead, zurAge, zurHistory, typing, theme, shells, base, staleChats };
+  root.Model = { optionsHash, answerFor, toastItems, approvalNote, unnamedTabs, paneNote, cardFocus, isAutoMode, pressOption, approvalKey, cardGone, alwaysOption, alwaysWarning, CODEX_RULES_WARNING, chatPages, pagesQuery, pagesEarlier, pagesTake, pagesPrepend, asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurId, zurNews, remoteTab, crewNews, zurLead, zurTree, zurTeam, zurBar, zurBarStatus, paneActions, ended, zurHome, zurWorkspace, zurSplit, zurRow, zurGoTo, zurClosing, zurCloseTab, zurInView, zurOpening, zurRail, zurDashboard, dashboardLead, zurAge, zurHistory, typing, theme, shells, base, staleChats };
   if (typeof module !== 'undefined') module.exports = root.Model;
 })(globalThis);

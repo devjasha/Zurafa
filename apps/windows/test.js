@@ -674,3 +674,27 @@ function electronBinary() {
   if (process.platform === 'linux' && !process.env.DISPLAY) return null;
   try { const p = require('electron'); return typeof p === 'string' && require('fs').existsSync(p) ? p : null; } catch { return null; }
 }
+
+test('a pane notification says who, never SSH, never the live terminal title', () => {
+  const secret = 'curl -H "Authorization: Bearer s3cret" …';
+  const remote = (block, record) => ({ ...M.meta({ title: secret, running: true, ...block }, true), ...(record && { record, state: record.state }) });
+  // A remote pane with no status and no program the app knows.
+  const bare = remote({}, { state: 'done' });
+  assert.equal(bare.program, 'ssh');
+  const n = M.paneNote(bare, { tab: 'SSH', host: 'MacBook', session: 'work' });
+  assert.deepEqual(n, { name: 'Terminal', title: 'Terminal finished', subtitle: 'on MacBook · work', body: '' });
+  // The agent from its status record, though the Mac sent no foreground process.
+  assert.equal(M.paneNote(remote({}, { state: 'done', app: 'claude', msg: 'Done' }), { tab: 'Terminal' }).title, 'Claude Code finished');
+  assert.equal(M.paneNote(remote({}, { state: 'done', app: 'claude' }), { zur: 'giratina' }).title, 'giratina finished');
+  assert.equal(M.paneNote(remote({ foreground: { name: 'codex' } }, { state: 'error' })).title, 'Codex failed');
+  // The tab's name only when the user gave it one.
+  const named = M.paneNote(bare, { tab: 'deploy', host: 'MacBook' });
+  assert.deepEqual([named.title, named.subtitle], ['deploy finished', 'on MacBook · deploy']);
+  for (const tab of [undefined, '', 'Terminal', 'Shell', 'SSH', 'Remote terminal']) {
+    for (const m of [bare, remote({ foreground: { name: 'ssh' } }, { state: 'blocked' }), { ...M.meta({ title: secret }, false), state: 'done' }]) {
+      const x = M.paneNote(m, { tab, host: 'MacBook', session: 'work' });
+      assert.doesNotMatch(x.title, /SSH/);
+      for (const part of [x.title, x.subtitle, x.body]) assert.doesNotMatch(part, /s3cret/);
+    }
+  }
+});

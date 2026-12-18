@@ -615,7 +615,8 @@ enum EditorKind: String, Identifiable {
         let tabLabel = tabs(in: session).first { $0.panes.contains(pane) }?.label
         let title = "\(m.program.title) \(verb)"
         let subtitle = [session.label, tabLabel].compactMap { $0 }.joined(separator: " · ")
-        let body = m.statusMessage ?? m.title
+        // Never the live terminal title: shells put the running command there, secrets and all, and this goes to the phone too.
+        let body = m.statusMessage ?? ""
         // Away from the Mac (or its lid closed, where the app still counts as active), the phone hears about every pane.
         if m.waitingForPermission, m.record?.prompt != nil {
             pushPrompt(pane)
