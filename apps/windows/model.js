@@ -233,8 +233,16 @@
     const role = lead ? `led by ${lead.name}` : members.length ? `lead of ${members.join(', ')}` : '';
     return { status, role, line: [status, role].filter(Boolean).join(' · '), needs: (c.needs || []).length, crew: (c.crew || []).map((m) => m.label || m.pane) };
   }
-  /** What a narrow Zur bar gives up: under 560 px its status text, under 500 px the pane buttons fold into ⋯. The name truncates first. */
-  const zurBarFit = (width) => ({ status: width >= 560, tools: width >= 500 });
+  /** A narrow Zur bar drops its status text under 560 px; the name truncates first. */
+  const zurBarStatus = (width) => width >= 560;
+  /** A pane's actions: its header shows the last (close, or send back for a Zur opened elsewhere) and lists the rest
+   *  in its ⋯ (a Zur's pane: in the Zur menu under "Pane"). A floating pane has no splits and no zoom. */
+  const paneActions = (floating, zoomed, back) => [
+    ...(floating ? [] : [{ op: 'right', icon: 'right', title: 'Split right', key: 'Ctrl+Shift+D' }, { op: 'down', icon: 'down', title: 'Split down', key: 'Ctrl+Shift+E' },
+      { op: 'zoom', icon: zoomed ? 'shrink' : 'grow', title: zoomed ? 'Unzoom' : 'Zoom', key: 'Ctrl+Shift+Z' }]),
+    { op: 'float', icon: floating ? 'dock' : 'float', title: floating ? 'Dock pane' : 'Float pane', key: 'Ctrl+Shift+F' },
+    { op: 'hide', icon: 'eyeoff', title: 'Hide pane', key: 'Ctrl+Shift+H' },
+    back ? { op: 'back', icon: 'back', title: 'Send back to its workspace', key: 'Ctrl+Shift+W' } : { op: 'close', icon: 'x', title: 'Close pane', key: 'Ctrl+Shift+W' }];
   /** A pane's header note once its program has ended. */
   const ended = (m) => (m.ended ? (m.exit ? `Ended with code ${m.exit}` : 'exited') : '');
 
@@ -474,6 +482,6 @@
     return [...new Uint8Array(digest).slice(0, 6)].map((b) => b.toString(16).padStart(2, '0')).join('');
   }
 
-  root.Model = { optionsHash, answerFor, toastItems, approvalNote, cardFocus, isAutoMode, pressOption, approvalKey, cardGone, alwaysOption, alwaysWarning, CODEX_RULES_WARNING, chatPages, pagesQuery, pagesEarlier, pagesTake, pagesPrepend, asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurId, zurNews, remoteTab, crewNews, zurLead, zurTree, zurTeam, zurBar, zurBarFit, ended, zurHome, zurWorkspace, zurSplit, zurRow, zurGoTo, zurClosing, zurCloseTab, zurInView, zurOpening, zurRail, zurDashboard, dashboardLead, zurAge, zurHistory, typing, theme, shells, base, staleChats };
+  root.Model = { optionsHash, answerFor, toastItems, approvalNote, cardFocus, isAutoMode, pressOption, approvalKey, cardGone, alwaysOption, alwaysWarning, CODEX_RULES_WARNING, chatPages, pagesQuery, pagesEarlier, pagesTake, pagesPrepend, asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurId, zurNews, remoteTab, crewNews, zurLead, zurTree, zurTeam, zurBar, zurBarStatus, paneActions, ended, zurHome, zurWorkspace, zurSplit, zurRow, zurGoTo, zurClosing, zurCloseTab, zurInView, zurOpening, zurRail, zurDashboard, dashboardLead, zurAge, zurHistory, typing, theme, shells, base, staleChats };
   if (typeof module !== 'undefined') module.exports = root.Model;
 })(globalThis);

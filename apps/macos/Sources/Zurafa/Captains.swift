@@ -742,7 +742,7 @@ struct ZurMenu: View {
     @ObservedObject private var captains = Captains.shared
     let captain: Captain
     var inBar = false
-    /// In the bar: its "lead of …" line, and the pane's buttons when the bar is too narrow for them.
+    /// In the bar: its "lead of …" line, and the pane's actions but Close or Send Back, under "Pane".
     var role: String? = nil
     var paneActions: [PaneAction] = []
     @State private var infoOpen = false
@@ -751,13 +751,11 @@ struct ZurMenu: View {
 
     var body: some View {
         let c = captain
-        IconButton(symbol: "info.circle", help: "Digest, Wake-ups and Rules") { infoOpen = true }
+        // In the bar only ⋯ shows (beside Close): its info is a menu row there.
+        if !inBar { IconButton(symbol: "info.circle", help: "Digest, Wake-ups and Rules") { infoOpen = true } }
         Menu {
             if let role { Text(role); Divider() }
-            if !paneActions.isEmpty {
-                ForEach(paneActions) { a in Button(a.help, systemImage: a.symbol, action: a.run) }
-                Divider()
-            }
+            if inBar { Button("Digest, Wake-ups and Rules…", systemImage: "info.circle") { infoOpen = true } }
             if let pane = captains.localPane(c, in: ws) {
                 if !inBar {
                     Button("Open Split Right (⇧⌘I)") { ws.openZur(c, split: .horizontal) }
@@ -793,8 +791,13 @@ struct ZurMenu: View {
             Divider()
             if c.host == nil, let pane = captains.localPane(c, in: ws) { Button("Stop \(c.name)…", role: .destructive) { ws.confirmStopZur = pane } }
             Button("Archive Zur…", role: .destructive) { confirmArchive = true }
+            if !paneActions.isEmpty {
+                Divider()
+                Section("Pane") { PaneMenuItems(actions: paneActions) }
+            }
         } label: { Image(systemName: "ellipsis.circle") }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .help(paneActions.isEmpty ? "More" : "More Actions for \(c.name) and Its Pane").accessibilityLabel(paneActions.isEmpty ? "More Actions for \(c.name)" : "More Actions for \(c.name) and Its Pane")
         .sheet(isPresented: $infoOpen) { ZurInfo(captain: c) }
         .sheet(isPresented: $pixelOpen) { ZurPixelSheet(captain: c) }
         .confirmationDialog("Archive Zur \(c.name)?", isPresented: $confirmArchive) {
@@ -836,9 +839,8 @@ struct ZurBar: View {
     @State private var width: CGFloat = 800
     @FocusState private var toolsFocused: Bool
 
-    /// What a narrow bar gives up: under 560 pt the status text, under 500 pt the pane buttons fold into ⋯.
-    /// The name truncates before either.
-    static func fit(width: CGFloat) -> (status: Bool, tools: Bool) { (width >= 560, width >= 500) }
+    /// A narrow bar drops its status text under 560 pt; the name truncates before.
+    static func showsStatus(width: CGFloat) -> Bool { width >= 560 }
 
     static func role(of c: Captain, in list: [Captain]) -> String? {
         let members = Captains.members(of: c, in: list).listed.map(\.name)
@@ -847,14 +849,14 @@ struct ZurBar: View {
 
     var body: some View {
         let c = captain, role = Self.role(of: c, in: captains.list), status = CaptainsPanel.status(c.status)
-        let fit = Self.fit(width: width), actions = ws.paneActions(pane, floating: move != nil)
-        // The buttons fade but stay in the view tree, so Tab and VoiceOver still reach them.
+        let actions = ws.paneActions(pane, floating: move != nil)
+        // Close or Send Back fades but stays in the view tree, so Tab and VoiceOver still reach it.
         let showTools = !peek && (focused || hovering || toolsFocused)
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 captains.face(c, size: 28, status: true)
                 (Text(c.name).font(.system(size: 13, weight: .semibold))
-                    + Text(fit.status ? " · \(status)" : "").font(.system(size: 13)).foregroundStyle(.secondary))
+                    + Text(Self.showsStatus(width: width) ? " · \(status)" : "").font(.system(size: 13)).foregroundStyle(.secondary))
                     .lineLimit(1).truncationMode(.tail)
                     .help(role.map { "\(c.name), \($0)" } ?? c.name)
                     .accessibilityLabel([c.name, status, role].compactMap { $0 }.joined(separator: ", "))
@@ -869,17 +871,16 @@ struct ZurBar: View {
                     .help(needsOpen ? "Hide the requests" : "Show the requests")
                 }
                 Spacer(minLength: 0)
-                ZurMenu(captain: c, inBar: true, role: role, paneActions: fit.tools ? [] : actions)
+                ZurMenu(captain: c, inBar: true, role: role, paneActions: actions.dropLast())
                 if ws.closing(pane) == .sendBack {
                     IconButton(symbol: "arrow.down.right.and.arrow.up.left", help: "Back to Panel (⇧⌘I)") { ws.backToPanel(pane) }
                 }
-                if fit.tools {
-                    HStack(spacing: 4) {
-                        ForEach(actions) { IconButton(symbol: $0.symbol, help: $0.help, action: $0.run) }
-                    }
-                    .focused($toolsFocused)
-                    .opacity(showTools ? 1 : 0)
-                    .animation(.easeOut(duration: 0.12), value: showTools)
+                if let last = actions.last {
+                    IconButton(symbol: last.symbol, help: last.label, action: last.run)
+                        .focused($toolsFocused)
+                        .opacity(showTools ? 1 : 0)
+                        .allowsHitTesting(showTools)
+                        .animation(.easeOut(duration: 0.12), value: showTools)
                 }
             }
             .foregroundStyle(focused ? Theme.ink : Theme.inkSoft)
@@ -888,6 +889,7 @@ struct ZurBar: View {
             .contentShape(Rectangle())
             .onHover { hovering = $0 }
             .onTapGesture { if peek { ws.peekFocused = true } else { ws.focus(pane) } }
+            .modifier(ZoomOnDoubleClick(id: pane, enabled: move == nil && !peek))
             // As on the title row: dragging onto another pane swaps the two; a floating pane's bar moves it.
             .modifier(HeaderDrag(id: pane, title: c.name, move: move))
             if needsOpen { NeedList(captain: c) }

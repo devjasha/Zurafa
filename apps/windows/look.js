@@ -133,7 +133,16 @@ function pop(anchor, content, { up = false, width, closed } = {}) {
   return box;
 }
 document.addEventListener('mousedown', (e) => { if (popped && !popped.box.contains(e.target) && !popped.anchor.contains(e.target)) closePop(); }, true);
-document.addEventListener('keydown', (e) => { if (popped && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePop(); focus(); } }, true);
+document.addEventListener('keydown', (e) => {
+  if (!popped) return;
+  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePop(); focus(); return; }
+  // Arrows walk a menu's rows (Enter presses the one in focus, as any button).
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  const rows = [...popped.box.querySelectorAll('button.prow:not(:disabled)')], i = rows.indexOf(document.activeElement), n = rows.length;
+  if (!n || (i < 0 && popped.box.contains(document.activeElement))) return; // a field in the pop keeps its arrows
+  e.preventDefault(); e.stopPropagation();
+  rows[i < 0 ? (e.key === 'ArrowDown' ? 0 : n - 1) : (i + (e.key === 'ArrowDown' ? 1 : n - 1)) % n].focus();
+}, true);
 /** One row of a menu: icon, title, a line under it, what it is set to. */
 function popRow({ name, title, detail, trailing, on, check, click, disabled }) {
   const b = el('button', `prow${on ? ' on' : ''}`), t = el('span', 'col');

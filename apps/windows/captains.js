@@ -477,7 +477,7 @@ function zurBar(c, who, pane, away) {
       crew.onclick = () => pop(crew, add(el('div', 'crewline crewpop'), ...c.crew.map((m) => crewChip(c, m))), { width: 320 });
     }
     who = add(el('div', 'row zur'), add(el('span', 'dface'), zurFace(c, 28), captainDot(c.status || 'closed')),
-      name, el('span', 'zstate'), crew, pill, el('span', 'grow'), tool('dots', `${c.name}…`, (e) => zurMenu(e.currentTarget, c, true)),
+      name, el('span', 'zstate'), crew, pill, el('span', 'grow'), tool('dots', `More actions for ${c.name} and its pane`, (e) => zurMenu(e.currentTarget, c, true, pane)),
       zurClosing(pane) === 'sendBack' && tool('shrink', 'Back to Panel (Ctrl+Shift+I)', () => backToPanel(pane)), el('span', 'ztools'));
     return add(el('div', 'zurbar'), who, !folded && v.needs && add(el('div', 'needs'), ...c.needs.map((n) => needCard(c, n))));
   }
@@ -488,18 +488,19 @@ function zurBar(c, who, pane, away) {
 }
 /** What a pane's Zur bar shows, so it redraws when that changes. */
 const zurBarKey = (c, pane) => [zurId(c), c.status, c.needs, c.crew, c.avatar?.length, c.pixel, Model.zurBar(c, captains.list).line, captains.folded.has(zurId(c)), zurClosing(pane)];
-/** A Zur's ⋯, in the panel and in the Zur bar (`inBar`): open its chat here, its workspace, its terminal, its settings, Stop. */
-function zurMenu(anchor, c, inBar) {
+/** A Zur's ⋯, in the panel and in the Zur bar (`inBar`): open its chat here, its workspace, its terminal, its settings, Stop.
+ * In the bar, of pane `barPane`: its role first, and that pane's actions (but close) last, under "Pane". */
+function zurMenu(anchor, c, inBar, barPane) {
   const pane = zurPane(c), stop = pane && localZur(pane), role = inBar && Model.zurBar(c, captains.list).role;
-  // A narrow bar's pane buttons, folded in here.
-  const folded = inBar && anchor.closest('.zbarbox.folded') ? [...anchor.closest('.zbarbox').querySelectorAll('.ztools button')] : [];
-  pop(anchor, add(el('div', 'col'), role && el('div', 'poprole', role), ...folded.map((b) => popRow({ title: b.title, click: () => b.click() })),
+  const items = (inBar && panes.get(barPane)?.items) || [];
+  pop(anchor, add(el('div', 'col'), role && el('div', 'poprole', role),
     ...(pane && !inBar ? [popRow({ name: 'right', title: 'Open Split Right', trailing: 'Ctrl+Shift+I', click: () => openZur(c, 'horizontal') }),
     popRow({ name: 'down', title: 'Open Split Down', click: () => openZur(c, 'vertical') }), popRow({ name: 'plus', title: 'Open in New Tab', click: () => openZur(c, null) })] : []),
     zurGo(c, pane) && popRow({ name: 'window', ...zurGo(c, pane) }),
     pane && popRow({ name: 'terminal', title: 'Show Terminal', click: () => showTerminal(pane) }),
     popRow({ name: 'gear', title: 'Digest, Wake-ups and Settings', click: () => { captains.info = true; toggleCaptains(zurId(c)); loadPlaces(); } }),
-    stop && popRow({ name: 'x', title: `Stop ${c.name}…`, click: () => stopZur(pane) })), { width: 240 });
+    stop && popRow({ name: 'x', title: `Stop ${c.name}…`, click: () => stopZur(pane) }),
+    items.length && el('div', 'pophead', 'Pane'), ...items.map(paneRow)), { width: 250 });
 }
 
 /** A crew member's chip: its status and label, its latest word on hover. A click shows its pane, over the dashboard

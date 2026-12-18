@@ -454,10 +454,17 @@ test('the Zur bar over a Zur\'s pane: status and lead, requests and crew, the le
   assert.equal(M.zurBar(solo, list).line, 'Idle');
 });
 
-test('a narrow Zur bar drops its status, then folds the pane buttons into ⋯; an ended pane says how', () => {
-  assert.deepEqual(M.zurBarFit(900), { status: true, tools: true });
-  assert.deepEqual(M.zurBarFit(540), { status: false, tools: true });
-  assert.deepEqual(M.zurBarFit(480), { status: false, tools: false });
+test('a pane shows close (or send back) and lists the rest in ⋯, zoom by state, no splits when floating', () => {
+  const t = (a) => a.map((x) => x.title);
+  assert.deepEqual(t(M.paneActions(false, false, false)), ['Split right', 'Split down', 'Zoom', 'Float pane', 'Hide pane', 'Close pane']);
+  assert.equal(M.paneActions(false, true, false)[2].title, 'Unzoom');
+  assert.deepEqual(t(M.paneActions(true, false, true)), ['Dock pane', 'Hide pane', 'Send back to its workspace']);
+  assert.ok(M.paneActions(false, false, false).every((a) => a.key.startsWith('Ctrl+Shift+')));
+});
+
+test('a narrow Zur bar drops its status text; an ended pane says how', () => {
+  assert.equal(M.zurBarStatus(900), true);
+  assert.equal(M.zurBarStatus(540), false);
   assert.equal(M.ended({ ended: true, exit: 2 }), 'Ended with code 2');
   assert.equal(M.ended({ ended: true, exit: 0 }), 'exited');
   assert.equal(M.ended({ ended: false }), '');

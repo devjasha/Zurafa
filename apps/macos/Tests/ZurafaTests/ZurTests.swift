@@ -3,10 +3,17 @@ import XCTest
 @testable import Zurafa
 
 final class ZurTests: XCTestCase {
-    func testANarrowZurBarDropsItsStatusThenFoldsThePaneButtons() {
-        XCTAssertTrue(ZurBar.fit(width: 900) == (true, true))
-        XCTAssertTrue(ZurBar.fit(width: 540) == (false, true))
-        XCTAssertTrue(ZurBar.fit(width: 480) == (false, false))
+    func testANarrowZurBarDropsItsStatusText() {
+        XCTAssertTrue(ZurBar.showsStatus(width: 900))
+        XCTAssertFalse(ZurBar.showsStatus(width: 540))
+    }
+
+    @MainActor func testAPaneShowsCloseAndPutsTheRestInItsMenu() {
+        let ws = Workspace(offline: true)
+        let docked = ws.paneActions("t1", floating: false), floating = ws.paneActions("t1", floating: true)
+        XCTAssertEqual(docked.map(\.title), ["Split Right", "Split Down", "Zoom", "Float Pane", "Hide Pane", "Close Pane"])
+        XCTAssertEqual(floating.map(\.title), ["Dock Pane", "Hide Pane", "Close Pane"], "floating: no splits, no zoom")
+        XCTAssertEqual(docked.last?.label, "Close Pane (⌘W)")
     }
 
     func testAnyNameBecomesAZurName() {

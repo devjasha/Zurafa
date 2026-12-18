@@ -27,6 +27,9 @@ const inside = (box, e) => { const r = box.getBoundingClientRect(); return e.cli
 // The same list as the Mac's `Tab.name`: a new tab's starting name gives way to its pane's live title.
 const tabName = (w, m) => (['', 'Terminal', 'Shell', 'SSH'].includes(w.label || '') ? m.title : w.label);
 
+/** A pane action as a menu row, its shortcut at the right. */
+const paneRow = (a) => popRow({ name: a.icon, title: a.title, trailing: a.key, click: a.click });
+
 class Pane {
   constructor(id) {
     this.id = id; this.end = 0; this.live = false; this.stash = []; this.mine = true; this.replaying = 0;
@@ -44,6 +47,12 @@ class Pane {
     this.term.attachCustomKeyEventHandler((e) => !keys(e, this));
     this.box.addEventListener('mousedown', (e) => { if (!e.target.closest('.acts')) this.claim(); });
     this.drag();
+    // A docked pane's header (or Zur bar) zooms it on a double-click; not on its buttons, or the name, which selects a word.
+    this.card.addEventListener('dblclick', (e) => {
+      const t = document.elementFromPoint(e.clientX, e.clientY) || e.target; // the drag's pointer capture retargets the event
+      if (this.floating || t.closest('button, .zcol') || !t.closest('.head, .zbarbox > .zurbar > .zur')) return;
+      command({ op: 'focus', session: space, block: id }).then(toggleZoom);
+    });
     this.sizer = new ResizeObserver(() => { this.fitBar(); clearTimeout(this.t); this.t = setTimeout(() => this.size(), 30); });
     this.sizer.observe(this.inner);
   }
@@ -100,10 +109,15 @@ class Pane {
     const title = el('b', '', m.title), cwd = el('span', 'cwd'), acts = el('div', 'acts'), on = (f) => () => { command({ op: 'focus', session: space, block: id }).then(f); };
     title.title = m.title;
     if (!m.title.endsWith(m.cwd)) cwd.append(el('bdi', '', m.cwd));
-    if (!floating) acts.append(tool('right', 'Split right (Ctrl+Shift+D)', () => split('horizontal', id)), tool('down', 'Split down (Ctrl+Shift+E)', () => split('vertical', id)), tool(zoomed ? 'shrink' : 'grow', 'Toggle zoom (Ctrl+Shift+Z)', on(toggleZoom)));
-    acts.append(tool(floating ? 'dock' : 'float', floating ? 'Dock pane (Ctrl+Shift+F)' : 'Float pane (Ctrl+Shift+F)', on(toggleFloat)), tool('eyeoff', 'Hide pane (Ctrl+Shift+H)', () => command({ op: 'hide', session: space, block: id })), back ? tool('back', 'Send back to its workspace (Ctrl+Shift+W)', () => sendZurBack(id).catch(say)) : tool('x', 'Close pane (Ctrl+Shift+W)', () => closePanes([id])));
+    // Close (or send back) shows; the rest is in ⋯ (a Zur's pane: in the Zur menu, see drawChat).
+    const run = { right: () => split('horizontal', id), down: () => split('vertical', id), zoom: on(toggleZoom), float: on(toggleFloat),
+      hide: () => command({ op: 'hide', session: space, block: id }), back: () => sendZurBack(id).catch(say), close: () => closePanes([id]) };
+    const items = Model.paneActions(floating, zoomed, back).map((a) => ({ ...a, click: run[a.op] })), last = items.pop();
+    this.items = items;
+    this.closeTool = tool(last.icon, `${last.title} (${last.key})`, last.click);
+    acts.append(tool('dots', 'More pane actions', (e) => pop(e.currentTarget, add(el('div', 'col'), ...items.map(paneRow)), { width: 250 })), this.closeTool);
     acts.addEventListener('click', () => setTimeout(focus));
-    // A Zur's pane hides this row: drawChat moves its status and buttons into the Zur bar.
+    // A Zur's pane hides this row: drawChat moves its status and close into the Zur bar, its ⋯ items into the Zur menu.
     this.state = [...m.statuses.map(([k, r]) => statusIcon(k, r, Model.program(m.program).title)), m.ended && el('span', 'ended', Model.ended(m))].filter(Boolean);
     this.acts = acts;
     this.head.replaceChildren();
@@ -122,7 +136,7 @@ class Pane {
     if (zur) {
       part(this.zbar, zurBarKey(zur, this.id), () => [zurBar(zur, null, this.id)]);
       this.zbar.querySelector('.zstate').replaceChildren(...(this.state || []));
-      if (this.acts) this.zbar.querySelector('.ztools').replaceChildren(this.acts);
+      if (this.closeTool) this.zbar.querySelector('.ztools').replaceChildren(this.closeTool);
       this.fitBar();
       // The bar's bottom line shows once the chat has scrolled under it.
       if (this.chat && this.scrolls !== this.chat) {
@@ -130,17 +144,14 @@ class Pane {
         chat.log.addEventListener('scroll', () => { if (this.chat === chat) this.zbar.classList.toggle('scrolled', chat.log.scrollTop > 0); }, { passive: true });
       }
       this.zbar.classList.toggle('scrolled', this.chat?.log.scrollTop > 0);
-    } else if (this.acts && this.acts.parentNode !== this.head) { this.headed = null; this.drawHead(); }
+    } else if (this.closeTool && this.closeTool.parentNode !== this.acts) { this.headed = null; this.drawHead(); }
     this.box.classList.toggle('zurred', !!zur);
     this.box.classList.toggle('chatting', !!this.chat);
     this.chat?.update();
   }
-  /** A narrow Zur bar drops its status text, then its pane buttons (into ⋯). */
+  /** A narrow Zur bar drops its status text. */
   fitBar() {
-    if (!this.zbar?.isConnected || !this.zbar.clientWidth) return;
-    const f = Model.zurBarFit(this.zbar.clientWidth);
-    this.zbar.classList.toggle('nostatus', !f.status);
-    this.zbar.classList.toggle('folded', !f.tools);
+    if (this.zbar?.isConnected && this.zbar.clientWidth) this.zbar.classList.toggle('nostatus', !Model.zurBarStatus(this.zbar.clientWidth));
   }
   /** A docked pane's header (or a Zur pane's bar) drags onto another pane to swap them; a floating one's moves it. */
   drag() {

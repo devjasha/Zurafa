@@ -984,28 +984,52 @@ extension AnyTransition {
     static let paneOut = AnyTransition.opacity.combined(with: .scale(scale: 0.9)).animation(.easeOut(duration: 0.12))
 }
 
-/// A pane header's button: the title row and a Zur bar show these as icons, a narrow Zur bar in its ⋯ menu.
+/// A pane's action: its header shows the last (Close or Send Back) as an icon, the rest in its ⋯ menu.
+/// The shortcut is only shown: the app's commands own the keys.
 struct PaneAction: Identifiable {
-    let symbol: String, help: String, run: () -> Void
+    let symbol: String, title: String
+    var shortcut: String? = nil
+    let run: () -> Void
     var id: String { symbol }
+    /// Its menu row, or its icon's tooltip.
+    var label: String { shortcut.map { "\(title) (\($0))" } ?? title }
 }
 
 extension Workspace {
+    /// Split, zoom (docked only), float or dock, hide, then Close or Send Back (always last).
     func paneActions(_ id: String, floating: Bool) -> [PaneAction] {
         var a: [PaneAction] = []
         if !floating {
-            a.append(PaneAction(symbol: "rectangle.split.2x1", help: "Split Right") { self.focus(id); self.split(.horizontal) })
-            a.append(PaneAction(symbol: "rectangle.split.1x2", help: "Split Down") { self.focus(id); self.split(.vertical) })
+            a.append(PaneAction(symbol: "rectangle.split.2x1", title: "Split Right", shortcut: "⌘D") { self.focus(id); self.split(.horizontal) })
+            a.append(PaneAction(symbol: "rectangle.split.1x2", title: "Split Down", shortcut: "⇧⌘D") { self.focus(id); self.split(.vertical) })
             a.append(PaneAction(symbol: tab.zoomed ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
-                                help: "Toggle Zoom") { self.focus(id); self.toggleZoom() })
+                                title: tab.zoomed ? "Unzoom" : "Zoom", shortcut: "⇧⌘↩") { self.focus(id); self.toggleZoom() })
         }
         a.append(PaneAction(symbol: floating ? "dock.rectangle" : "macwindow.on.rectangle",
-                            help: floating ? "Dock Pane (⌥⌘F)" : "Float Pane (⌥⌘F)") { self.focus(id); self.toggleFloating() })
-        a.append(PaneAction(symbol: "eye.slash", help: "Hide Pane (⌃⌘H)") { self.hide(id) })
+                            title: floating ? "Dock Pane" : "Float Pane", shortcut: "⌥⌘F") { self.focus(id); self.toggleFloating() })
+        a.append(PaneAction(symbol: "eye.slash", title: "Hide Pane", shortcut: "⌃⌘H") { self.hide(id) })
         a.append(closing(id) == .sendBack
-                 ? PaneAction(symbol: "arrow.uturn.backward", help: "Send Back to Its Workspace (⌘W)") { self.sendZurBack(id) }
-                 : PaneAction(symbol: "xmark", help: "Close Pane") { self.close(id) })
+                 ? PaneAction(symbol: "arrow.uturn.backward", title: "Send Back to Its Workspace", shortcut: "⌘W") { self.sendZurBack(id) }
+                 : PaneAction(symbol: "xmark", title: "Close Pane", shortcut: "⌘W") { self.close(id) })
         return a
+    }
+}
+
+/// Pane actions as menu rows.
+struct PaneMenuItems: View {
+    let actions: [PaneAction]
+    var body: some View {
+        ForEach(actions) { a in Button(a.label, systemImage: a.symbol, action: a.run) }
+    }
+}
+
+/// A docked pane's header double-click zooms it; a floating pane has no zoom. Simultaneous, so a single click's focus
+/// doesn't wait out the double-click interval.
+struct ZoomOnDoubleClick: ViewModifier {
+    @EnvironmentObject var ws: Workspace
+    let id: String, enabled: Bool
+    func body(content: Content) -> some View {
+        content.simultaneousGesture(TapGesture(count: 2).onEnded { if enabled { ws.focus(id); ws.toggleZoom() } })
     }
 }
 
@@ -1077,8 +1101,12 @@ struct PaneView: View {
                     .lineLimit(1).truncationMode(.head)
                 PaneState(meta: m)
                 Spacer(minLength: 0)
+                let actions = ws.paneActions(id, floating: move != nil)
                 HStack(spacing: 4) {
-                    ForEach(ws.paneActions(id, floating: move != nil)) { IconButton(symbol: $0.symbol, help: $0.help, action: $0.run) }
+                    Menu { PaneMenuItems(actions: actions.dropLast()) } label: { Image(systemName: "ellipsis.circle") }
+                        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                        .help("More Pane Actions").accessibilityLabel("More Pane Actions")
+                    if let last = actions.last { IconButton(symbol: last.symbol, help: last.label, action: last.run) }
                 }
                 .opacity(focused && !peek ? 1 : 0)
                 .allowsHitTesting(focused && !peek)
@@ -1087,6 +1115,7 @@ struct PaneView: View {
             .padding(.leading, style.panePadding ?? 14).padding(.trailing, 8).frame(height: 38)
             .contentShape(Rectangle())
             .onTapGesture { if peek { ws.peekFocused = true } else { ws.focus(id) } }
+            .modifier(ZoomOnDoubleClick(id: id, enabled: move == nil && !peek))
             // Dragging a header onto another pane of the tab swaps the two; a floating pane's header moves it.
             .modifier(HeaderDrag(id: id, title: m.title, move: move))
             }

@@ -201,12 +201,13 @@ dialog input:not([type=checkbox]):not([type=range]), dialog select, dialog form 
 .pane.zurred > .card > .head { display: none; } .pane.zurred .inner { margin-top: 2px; }
 .zbarbox .zur { height: 44px; padding: 0; gap: 8px; cursor: default; } .zbarbox .zur .zcol { display: block; flex: 0 1 auto; font-size: 13px; } .zbarbox .zur .zcol b { font-weight: 600; }
 .zbarbox .zstate { display: contents; } .zbarbox .zstate .ended { font: 500 9px var(--ui); color: var(--soft); padding: 1px 6px; border-radius: 8px; background: var(--i6); white-space: nowrap; }
-.zbarbox .ztools .acts { display: flex; gap: 4px; opacity: 0; pointer-events: none; transition: opacity 0.12s; }
-.pane.focus .zbarbox .ztools .acts, .zbarbox .zur:hover .ztools .acts, .zbarbox .ztools .acts:focus-within { opacity: 1; pointer-events: auto; }
-.zbarbox.nostatus .zst, .zbarbox.folded .ztools { display: none; }
+.zbarbox .ztools { display: flex; opacity: 0; pointer-events: none; transition: opacity 0.12s; }
+.pane.focus .zbarbox .ztools, .zbarbox .zur:hover .ztools, .zbarbox .ztools:focus-within { opacity: 1; pointer-events: auto; }
+.zbarbox.nostatus .zst { display: none; }
 .zurbar .crewpill { flex: none; display: inline-flex; align-items: center; gap: 5px; border: 0; border-radius: 10px; padding: 2px 8px; background: var(--i6); color: inherit; font: 500 11px var(--ui); cursor: pointer; } .zurbar .crewpill:hover { background: var(--i10); }
 .zurbar .crewpill .dots { display: inline-flex; } .zurbar .crewpill .dots .dot { box-shadow: 0 0 0 1.5px var(--tint); } .zurbar .crewpill .dots .dot + .dot { margin-left: -3px; }
 .crewpop { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px; } .crewpop .chip { display: inline-flex; align-items: center; gap: 6px; max-width: 150px; padding: 3px 9px; border: 0; border-radius: 12px; background: var(--i6); color: var(--ink); font: 12px var(--ui); cursor: pointer; } .crewpop .chip:hover { background: var(--i10); } .crewpop .ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pophead { padding: 8px 10px 4px; margin-top: 4px; border-top: 0.5px solid var(--i10); color: var(--soft); font: 600 11px var(--ui); }
 .poprole { padding: 4px 10px 6px; color: var(--soft); font: 11px var(--ui); border-bottom: 0.5px solid var(--i10); margin-bottom: 4px; }
 .zurbar .needpill { flex: none; border: 0; border-radius: 10px; padding: 2px 8px; background: color-mix(in srgb, orange 14%, transparent); color: inherit; font: 600 11px var(--ui); cursor: pointer; }
 :is(#captains, .zurbar) .crewline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-bottom: 10px; } :is(#captains, .zurbar) .crewline .lbl { font-size: 11px; color: var(--soft); border-bottom: 1px dotted var(--soft); cursor: help; margin-right: 2px; }
