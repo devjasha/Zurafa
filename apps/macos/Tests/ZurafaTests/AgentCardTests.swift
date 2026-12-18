@@ -19,9 +19,39 @@ final class AgentCardTests: XCTestCase {
     }
 
     func testATabsGivenNameWinsButItsStartingNameGivesWayToThePanesTitle() {
-        for start in ["", "Terminal", "Shell", "SSH"] { XCTAssertNil(tab("w", start, "t1").name) }
+        for start in ["", "Terminal", "Shell", "SSH", "Remote terminal"] { XCTAssertNil(tab("w", start, "t1").name) }
         XCTAssertEqual(tab("w", "fix login", "t1").name, "fix login")
         XCTAssertEqual(tab("w", "claude: fix login", "t1").name, "claude: fix login")
+    }
+
+    func testAPaneNotificationSaysWhoNeverSSHNorTheLiveTitle() {
+        let secret = #"curl -H "Authorization: Bearer s3cret""#
+        func pane(_ program: Program, _ record: ProgramStatus?) -> PaneMeta {
+            var m = PaneMeta(program: program, title: secret)
+            if let record { m.setStatus("main", record); m.shown = "main" }
+            return m
+        }
+        // A remote pane with no status and no program the Mac knows.
+        let bare = pane(.ssh, ProgramStatus(state: "done"))
+        XCTAssertEqual(Attention.paneNote(bare, zur: nil, tab: tab("w", "SSH", "t1"), host: "MacBook", session: "work"),
+                       .init(name: "Terminal", title: "Terminal finished", subtitle: "on MacBook · work", body: ""))
+        // The agent from its status record, though no foreground process came.
+        let claude = pane(.ssh, ProgramStatus(state: "done", app: "claude", msg: "Done"))
+        XCTAssertEqual(Attention.paneNote(claude, zur: nil, tab: tab("w", "Remote terminal", "t1"), host: nil, session: nil).title, "Claude Code finished")
+        XCTAssertEqual(Attention.paneNote(claude, zur: nil, tab: nil, host: nil, session: nil).body, "Done")
+        XCTAssertEqual(Attention.paneNote(claude, zur: "giratina", tab: nil, host: nil, session: nil).title, "giratina finished")
+        XCTAssertEqual(Attention.paneNote(pane(.codex, ProgramStatus(state: "error")), zur: nil, tab: nil, host: nil, session: nil).title, "Codex failed")
+        // The tab's name only when the user gave it one.
+        let named = Attention.paneNote(bare, zur: nil, tab: tab("w", "deploy", "t1"), host: "MacBook", session: nil)
+        XCTAssertEqual([named.title, named.subtitle], ["deploy finished", "on MacBook · deploy"])
+        for label in ["", "Terminal", "Shell", "SSH", "Remote terminal"] {
+            for m in [bare, pane(.ssh, ProgramStatus(state: "blocked")), pane(.shell, ProgramStatus(state: "done")), pane(.ssh, nil)] {
+                let n = Attention.paneNote(m, zur: nil, tab: tab("w", label, "t1"), host: "MacBook", session: "work")
+                XCTAssertFalse(n.title.contains("SSH"), n.title)
+                for part in [n.title, n.subtitle, n.body] { XCTAssertFalse(part.contains("s3cret"), part) }
+            }
+        }
+        XCTAssertEqual(Program.ssh.title, "Remote terminal")
     }
 
     private func tab(_ id: String, _ label: String, _ panes: String...) -> Tab {

@@ -45,6 +45,19 @@ import AppKit
         return always == nil ? permission : permissionAlways
     }
 
+    struct PaneNote: Equatable { var name, title, subtitle, body: String }
+    /// A pane notification's words: who (its Zur, the agent its status names, its program, the tab's given name), never
+    /// how the Mac reaches it, and never the live terminal title, where shells put the running command, secrets and all.
+    /// Windows' `Model.paneNote` keeps the same rule.
+    nonisolated static func paneNote(_ m: PaneMeta, zur: String?, tab: Tab?, host: String?, session: String?) -> PaneNote {
+        let app = AgentIcon.program(for: m.record?.app).flatMap { $0 == .shell ? nil : $0 }
+        let program = m.program == .ssh || m.program == .shell ? nil : m.program
+        let name = zur ?? app?.title ?? program?.title ?? tab?.name ?? "Terminal"
+        let verb = m.status == "completed" ? "finished" : m.record?.state == "error" ? "failed" : "needs you"
+        let subtitle = [host.map { "on \($0)" }, session, tab?.name].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        return PaneNote(name: name, title: "\(name) \(verb)", subtitle: subtitle, body: m.statusMessage ?? "")
+    }
+
     /// A permission prompt's notification text: what it asks to do (up to 4 lines), then the agent's reason.
     /// It stays on this Mac, so nothing is masked.
     nonisolated static func text(_ record: ProgramStatus) -> String {

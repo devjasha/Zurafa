@@ -393,7 +393,7 @@ enum EditorKind: String, Identifiable {
     @discardableResult private func createTab(in target: String? = nil, cwd: String? = nil) async -> Bool {
         do {
             let id = target ?? sessionID
-            var fields: [String: JSONValue] = ["type": .string("layout.tab"), "session": .string(id), "label": .string(snapshot?.sessions[id]?.remote == nil ? "Shell" : "SSH"), "cols": .number(80), "rows": .number(24)]
+            var fields: [String: JSONValue] = ["type": .string("layout.tab"), "session": .string(id), "label": .string(snapshot?.sessions[id]?.remote == nil ? "Shell" : "Remote terminal"), "cols": .number(80), "rows": .number(24)]
             if let cwd { fields["cwd"] = .string(cwd) }
             _ = try await daemon.request(fields)
             refresh()
@@ -609,14 +609,8 @@ enum EditorKind: String, Identifiable {
     /// Notifies you of a pane that came to need you or finished, unless it is in front of you.
     private func notify(_ pane: String) {
         guard let session = snapshot?.sessions.first(where: { $0.value.blocks[pane] != nil })?.value else { return }
-        let m = meta(pane)
-        let failed = m.record?.state == "error"
-        let verb = m.status == "completed" ? "finished" : failed ? "failed" : "needs you"
-        let tabLabel = tabs(in: session).first { $0.panes.contains(pane) }?.label
-        let title = "\(m.program.title) \(verb)"
-        let subtitle = [session.label, tabLabel].compactMap { $0 }.joined(separator: " · ")
-        // Never the live terminal title: shells put the running command there, secrets and all, and this goes to the phone too.
-        let body = m.statusMessage ?? ""
+        let m = meta(pane), note = note(pane, in: session)
+        let (title, subtitle, body) = (note.title, note.subtitle, note.body)
         // Away from the Mac (or its lid closed, where the app still counts as active), the phone hears about every pane.
         if m.waitingForPermission, m.record?.prompt != nil {
             pushPrompt(pane)
@@ -624,7 +618,7 @@ enum EditorKind: String, Identifiable {
             PhonePush.send(pane: pane, thread: session.sessionID, title: title, subtitle: subtitle, body: body, answerable: false)
         }
         guard NSApp.isActive else {
-            if m.waitingForPermission, let record = m.record, record.prompt != nil { return notePrompt(pane, record, subtitle: subtitle) }
+            if m.waitingForPermission, let record = m.record, record.prompt != nil { return notePrompt(pane, record, note: note) }
             return Attention.shared.notify(pane: pane, title: title, subtitle: subtitle, body: body)
         }
         // In front of you already: nothing to tell.
@@ -642,17 +636,23 @@ enum EditorKind: String, Identifiable {
         }
     }
 
-    /// Mac notifications of permission prompts posted before their menu was confirmed, by pane: the prompt and subtitle.
-    private var notedPrompts: [String: (prompt: String, subtitle: String)] = [:]
+    /// A pane notification's words (`Attention.paneNote`), from where the pane lives now.
+    private func note(_ pane: String, in session: SessionSnapshot) -> Attention.PaneNote {
+        Attention.paneNote(meta(pane), zur: zur(pane)?.name, tab: tabs(in: session).first { $0.panes.contains(pane) },
+                           host: session.remote.map { $0.label.isEmpty ? $0.hostname : $0.label }, session: session.label)
+    }
+
+    /// Mac notifications of permission prompts posted before their menu was confirmed, by pane: the prompt and its words.
+    private var notedPrompts: [String: (prompt: String, note: Attention.PaneNote)] = [:]
 
     /// A permission prompt's Mac notification: what it wants and the command, with Yes / No / Show (and
     /// "Yes, always allow this" where it is safe) once the menu is confirmed; before, it only opens.
-    private func notePrompt(_ pane: String, _ record: ProgramStatus, subtitle: String) {
+    private func notePrompt(_ pane: String, _ record: ProgramStatus, note: Attention.PaneNote) {
         guard let prompt = record.prompt else { return }
         let program = meta(pane).program
         let hash = record.optionsHash
-        notedPrompts[pane] = hash == nil ? (prompt, subtitle) : nil
-        Attention.shared.notify(pane: pane, title: "\(program.title) · \(record.title ?? "needs your permission")", subtitle: subtitle,
+        notedPrompts[pane] = hash == nil ? (prompt, note) : nil
+        Attention.shared.notify(pane: pane, title: "\(note.name) · \(record.title ?? "needs your permission")", subtitle: note.subtitle,
                                 body: Attention.text(record), prompt: prompt, hash: hash,
                                 always: record.options.flatMap { PhonePush.alwaysOption($0, program: program) })
     }
@@ -660,7 +660,7 @@ enum EditorKind: String, Identifiable {
     /// The menu of a prompt notified without one is now confirmed: the notification gets its buttons.
     private func noteMenu(_ pane: String) {
         guard let noted = notedPrompts[pane], let record = meta(pane).record, record.prompt == noted.prompt, !NSApp.isActive else { return }
-        notePrompt(pane, record, subtitle: noted.subtitle)
+        notePrompt(pane, record, note: noted.note)
     }
 
     func dismissToast(_ pane: String) {
@@ -706,10 +706,9 @@ enum EditorKind: String, Identifiable {
             return
         }
         pushedPrompts[pane] = prompt
-        let tabLabel = tabs(in: session).first { $0.panes.contains(pane) }?.label
-        let subtitle = [session.label, tabLabel].compactMap { $0 }.joined(separator: " · ")
-        let title = "\(m.program.title) · \(Secrets.mask(record.title ?? "needs you"))"
-        PhonePush.send(pane: pane, thread: session.sessionID, title: title, subtitle: subtitle, body: PhonePush.approvalBody(record),
+        let note = note(pane, in: session)
+        let title = "\(note.name) · \(Secrets.mask(record.title ?? "needs you"))"
+        PhonePush.send(pane: pane, thread: session.sessionID, title: title, subtitle: note.subtitle, body: PhonePush.approvalBody(record),
                        answerable: approval != nil, approval: approval)
     }
 

@@ -393,7 +393,7 @@ extension MacClient {
 
     /// The Mac spawns it at 80×24; the terminal screen resizes it to the phone once open. Returns the new pane.
     func openTab(in session: SessionSnapshot) async throws -> String? {
-        try await openTab(in: session.sessionID, label: session.remote == nil ? "Shell" : "SSH")
+        try await openTab(in: session.sessionID, label: session.remote == nil ? "Shell" : "Remote terminal")
     }
 
     /// A new workspace with one tab, on the Mac or over SSH to `remote`; returns its pane.
@@ -402,7 +402,7 @@ extension MacClient {
         var body: [String: JSONValue] = ["op": .string("create_session"), "session": .string(id), "label": .string(remote?.label ?? "iPhone")]
         if let remote { body["remote"] = remote.wire }
         _ = try await request(["type": .string("layout.command"), "command": .object(body)])
-        return try await openTab(in: id, label: remote == nil ? "Shell" : "SSH")
+        return try await openTab(in: id, label: remote == nil ? "Shell" : "Remote terminal")
     }
 
     func openTab(in session: String, label: String) async throws -> String? {

@@ -56,8 +56,9 @@ struct Tab: Identifiable {
     /// Docked panes in layout order, then floating ones.
     var panes: [String] { layout.panes + floating.map(\.blockID) }
     /// The name someone gave the tab (Rename Tab, `zurafa-orch spawn -l`); nil for the names a new tab
-    /// starts with, so the tab shows its pane's live title. Windows' `tabName` keeps the same list.
-    var name: String? { ["", "Terminal", "Shell", "SSH"].contains(label) ? nil : label }
+    /// starts with, so the tab shows its pane's live title. Windows' `unnamedTabs` keeps the same list; "SSH" is what
+    /// a remote tab started as before it was "Remote terminal".
+    var name: String? { ["", "Terminal", "Shell", "SSH", "Remote terminal"].contains(label) ? nil : label }
     func isFloating(_ pane: String) -> Bool { floating.contains { $0.blockID == pane } }
 }
 

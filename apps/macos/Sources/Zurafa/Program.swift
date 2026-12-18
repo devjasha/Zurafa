@@ -49,7 +49,7 @@ enum Program: Equatable {
         return remote ? remoteShell : .shell
     }
     var title: String {
-        switch self { case .claude: "Claude Code"; case .codex: "Codex"; case .gemini: "Gemini"; case .pi: "Pi"; case .emacs: "Emacs"; case .git: "Git"; case .dev: "Dev server"; case .ssh: "SSH"; case .vm: "VM"; case .kali: "Kali Linux"; case .shell: "Shell"; case .tool(let n): Program.tools[n]?.title ?? n }
+        switch self { case .claude: "Claude Code"; case .codex: "Codex"; case .gemini: "Gemini"; case .pi: "Pi"; case .emacs: "Emacs"; case .git: "Git"; case .dev: "Dev server"; case .ssh: "Remote terminal"; case .vm: "VM"; case .kali: "Kali Linux"; case .shell: "Shell"; case .tool(let n): Program.tools[n]?.title ?? n }
     }
     var icon: String {
         switch self { case .claude: "sparkle"; case .codex: "circle.hexagongrid"; case .gemini: "sparkles"; case .pi: "pi"; case .emacs: "text.cursor"; case .git: "plusminus"; case .dev: "hexagon"; case .ssh: "globe"; case .vm, .kali: "desktopcomputer"; case .shell, .tool: "terminal" }
