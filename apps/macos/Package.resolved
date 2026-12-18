@@ -59,7 +59,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/devjasha/zurafa-chat",
       "state" : {
-        "revision" : "0127883af06e678526c2f9e3d699f2fe60b11898"
+        "revision" : "3d4fb883434de5df064c609da10e97b104dc7277"
       }
     }
   ],

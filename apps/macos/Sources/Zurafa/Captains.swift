@@ -742,6 +742,9 @@ struct ZurMenu: View {
     @ObservedObject private var captains = Captains.shared
     let captain: Captain
     var inBar = false
+    /// In the bar: its "lead of …" line, and the pane's buttons when the bar is too narrow for them.
+    var role: String? = nil
+    var paneActions: [PaneAction] = []
     @State private var infoOpen = false
     @State private var confirmArchive = false
     @State private var pixelOpen = false
@@ -750,6 +753,11 @@ struct ZurMenu: View {
         let c = captain
         IconButton(symbol: "info.circle", help: "Digest, Wake-ups and Rules") { infoOpen = true }
         Menu {
+            if let role { Text(role); Divider() }
+            if !paneActions.isEmpty {
+                ForEach(paneActions) { a in Button(a.help, systemImage: a.symbol, action: a.run) }
+                Divider()
+            }
             if let pane = captains.localPane(c, in: ws) {
                 if !inBar {
                     Button("Open Split Right (⇧⌘I)") { ws.openZur(c, split: .horizontal) }
@@ -810,45 +818,112 @@ struct NeedList: View {
     }
 }
 
-/// On top of any pane that shows a Zur's chat: who it is, what waits on you (folding), and its crew.
+/// The header of a pane that shows a Zur's chat, in place of the pane's title row: one messenger-like row (face,
+/// name · status, crew, what waits on you, ⋯ and the pane's buttons), the requests folding out under it.
+/// Like the title row it focuses the pane on a click, drags it, and shows its status icons and exit.
 struct ZurBar: View {
     @EnvironmentObject var ws: Workspace
     @ObservedObject private var captains = Captains.shared
     let captain: Captain
     let pane: String
+    let meta: PaneMeta
+    var focused = false, peek = false
+    var move: ((CGSize, Bool) -> Void)?
+    /// The chat has scrolled under the bar: its bottom line shows.
+    var scrolled = false
     @State private var needsOpen = true
+    @State private var hovering = false
+    @State private var width: CGFloat = 800
+    @FocusState private var toolsFocused: Bool
+
+    /// What a narrow bar gives up: under 560 pt the status text, under 500 pt the pane buttons fold into ⋯.
+    /// The name truncates before either.
+    static func fit(width: CGFloat) -> (status: Bool, tools: Bool) { (width >= 560, width >= 500) }
+
+    static func role(of c: Captain, in list: [Captain]) -> String? {
+        let members = Captains.members(of: c, in: list).listed.map(\.name)
+        return Captains.lead(of: c, in: list).map { "led by \($0.name)" } ?? (members.isEmpty ? nil : "lead of \(members.joined(separator: ", "))")
+    }
 
     var body: some View {
-        let c = captain, list = captains.list
-        let lead = Captains.lead(of: c, in: list)
-        let members = Captains.members(of: c, in: list).listed.map(\.name)
-        let role = lead.map { "led by \($0.name)" } ?? (members.isEmpty ? nil : "lead of \(members.joined(separator: ", "))")
+        let c = captain, role = Self.role(of: c, in: captains.list), status = CaptainsPanel.status(c.status)
+        let fit = Self.fit(width: width), actions = ws.paneActions(pane, floating: move != nil)
+        // The buttons fade but stay in the view tree, so Tab and VoiceOver still reach them.
+        let showTools = !peek && (focused || hovering || toolsFocused)
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                captains.face(c, size: 30, status: true)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(c.name).font(.headline).lineLimit(1)
-                    Text(([CaptainsPanel.status(c.status)] + (role.map { [$0] } ?? [])).joined(separator: " · "))
-                        .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
-                }
-                Spacer(minLength: 0)
+                captains.face(c, size: 28, status: true)
+                (Text(c.name).font(.system(size: 13, weight: .semibold))
+                    + Text(fit.status ? " · \(status)" : "").font(.system(size: 13)).foregroundStyle(.secondary))
+                    .lineLimit(1).truncationMode(.tail)
+                    .help(role.map { "\(c.name), \($0)" } ?? c.name)
+                    .accessibilityLabel([c.name, status, role].compactMap { $0 }.joined(separator: ", "))
+                PaneState(meta: meta)
+                CrewPill(captain: c)
                 if !c.openNeeds.isEmpty {
                     Button { withAnimation(.easeOut(duration: 0.15)) { needsOpen.toggle() } } label: {
                         Label("\(c.openNeeds.count) waiting on you", systemImage: needsOpen ? "chevron.up" : "chevron.down")
-                            .font(.caption.weight(.semibold)).foregroundStyle(.orange)
+                            .font(.caption.weight(.semibold)).foregroundStyle(.orange).lineLimit(1)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.plain).fixedSize()
                     .help(needsOpen ? "Hide the requests" : "Show the requests")
                 }
-                ZurMenu(captain: c, inBar: true)
+                Spacer(minLength: 0)
+                ZurMenu(captain: c, inBar: true, role: role, paneActions: fit.tools ? [] : actions)
                 if ws.closing(pane) == .sendBack {
                     IconButton(symbol: "arrow.down.right.and.arrow.up.left", help: "Back to Panel (⇧⌘I)") { ws.backToPanel(pane) }
                 }
+                if fit.tools {
+                    HStack(spacing: 4) {
+                        ForEach(actions) { IconButton(symbol: $0.symbol, help: $0.help, action: $0.run) }
+                    }
+                    .focused($toolsFocused)
+                    .opacity(showTools ? 1 : 0)
+                    .animation(.easeOut(duration: 0.12), value: showTools)
+                }
             }
-            .padding(.horizontal, 12).frame(height: 48)
+            .foregroundStyle(focused ? Theme.ink : Theme.inkSoft)
+            .padding(.horizontal, 12).frame(height: 44)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .contentShape(Rectangle())
+            .onHover { hovering = $0 }
+            .onTapGesture { if peek { ws.peekFocused = true } else { ws.focus(pane) } }
+            // As on the title row: dragging onto another pane swaps the two; a floating pane's bar moves it.
+            .modifier(HeaderDrag(id: pane, title: c.name, move: move))
             if needsOpen { NeedList(captain: c) }
-            CrewStrip(captain: c)
-            Divider().opacity(0.35)
+        }
+        .overlay(alignment: .bottom) { Divider().opacity(scrolled ? 1 : 0) }
+    }
+}
+
+/// A Zur's crew in its bar: up to three status dots and "N crew"; a click shows the crew's chips.
+struct CrewPill: View {
+    let captain: Captain
+    @State private var open = false
+
+    var body: some View {
+        let crew = captain.crew
+        if !crew.isEmpty {
+            Button { open.toggle() } label: {
+                HStack(spacing: 5) {
+                    HStack(spacing: -4) {
+                        ForEach(crew.prefix(3), id: \.pane) { m in
+                            Circle().fill(ZurStatus.color(m.status)).frame(width: 10, height: 10)
+                                .overlay(Circle().strokeBorder(.background, lineWidth: 1.5))
+                        }
+                    }
+                    Text("\(crew.count) crew").font(.caption.weight(.medium)).lineLimit(1)
+                }
+                .padding(.horizontal, 8).padding(.vertical, 3)
+                .background(.quaternary.opacity(0.6), in: Capsule())
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain).fixedSize()
+            .help("Agents \(captain.name) started for its current tasks")
+            .accessibilityLabel("\(crew.count) crew: \(crew.map { $0.label.isEmpty ? $0.pane : $0.label }.joined(separator: ", "))")
+            .popover(isPresented: $open, arrowEdge: .bottom) {
+                CrewStrip(captain: captain).padding(.top, 10).frame(width: 340)
+            }
         }
     }
 }

@@ -448,10 +448,19 @@ test('the Zur bar over a Zur\'s pane: status and lead, requests and crew, the le
     crew: [{ pane: 't7', label: 'rs-chat-pane', status: 'working' }, { pane: 't8', label: '', status: 'done' }] });
   const victini = z('victini', 'giratina', { status: 'closed' }), solo = z('solo', null);
   const list = [giratina, reshiram, victini, solo];
-  assert.deepEqual(M.zurBar(reshiram, list), { line: 'Working · led by giratina', needs: 1, crew: ['rs-chat-pane', 't8'] });
-  assert.deepEqual(M.zurBar(giratina, list), { line: 'Done · lead of reshiram, victini', needs: 0, crew: [] });
+  assert.deepEqual(M.zurBar(reshiram, list), { status: 'Working', role: 'led by giratina', line: 'Working · led by giratina', needs: 1, crew: ['rs-chat-pane', 't8'] });
+  assert.deepEqual(M.zurBar(giratina, list), { status: 'Done', role: 'lead of reshiram, victini', line: 'Done · lead of reshiram, victini', needs: 0, crew: [] });
   assert.equal(M.zurBar(victini, list).line, 'Not running · led by giratina');
   assert.equal(M.zurBar(solo, list).line, 'Idle');
+});
+
+test('a narrow Zur bar drops its status, then folds the pane buttons into ⋯; an ended pane says how', () => {
+  assert.deepEqual(M.zurBarFit(900), { status: true, tools: true });
+  assert.deepEqual(M.zurBarFit(540), { status: false, tools: true });
+  assert.deepEqual(M.zurBarFit(480), { status: false, tools: false });
+  assert.equal(M.ended({ ended: true, exit: 2 }), 'Ended with code 2');
+  assert.equal(M.ended({ ended: true, exit: 0 }), 'exited');
+  assert.equal(M.ended({ ended: false }), '');
 });
 
 test('a Zur\'s pane goes home rather than ends, and opens here only on this PC and outside other Zurs\' workspaces', () => {

@@ -173,7 +173,9 @@ enum EditorKind: String, Identifiable {
         session.windows.map { w in Tab(id: w.windowID, label: w.label, layout: w.layout, focus: w.selectedBlock, zoomed: w.zoomedBlock != nil, floating: w.floating ?? []) }
     }
 
-    init() {
+    /// `offline`: no daemon, config or Zurs, for views rendered off-screen in tests.
+    init(offline: Bool = false) {
+        if offline { return }
         TerminalStore.shared.onFocus = { [weak self] id in
             guard let self else { return }
             if id == peek { peekFocused = true } else { focus(id) }

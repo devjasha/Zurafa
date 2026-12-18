@@ -44,7 +44,7 @@ class Pane {
     this.term.attachCustomKeyEventHandler((e) => !keys(e, this));
     this.box.addEventListener('mousedown', (e) => { if (!e.target.closest('.acts')) this.claim(); });
     this.drag();
-    this.sizer = new ResizeObserver(() => { clearTimeout(this.t); this.t = setTimeout(() => this.size(), 30); });
+    this.sizer = new ResizeObserver(() => { this.fitBar(); clearTimeout(this.t); this.t = setTimeout(() => this.size(), 30); });
     this.sizer.observe(this.inner);
   }
   open() {
@@ -103,8 +103,11 @@ class Pane {
     if (!floating) acts.append(tool('right', 'Split right (Ctrl+Shift+D)', () => split('horizontal', id)), tool('down', 'Split down (Ctrl+Shift+E)', () => split('vertical', id)), tool(zoomed ? 'shrink' : 'grow', 'Toggle zoom (Ctrl+Shift+Z)', on(toggleZoom)));
     acts.append(tool(floating ? 'dock' : 'float', floating ? 'Dock pane (Ctrl+Shift+F)' : 'Float pane (Ctrl+Shift+F)', on(toggleFloat)), tool('eyeoff', 'Hide pane (Ctrl+Shift+H)', () => command({ op: 'hide', session: space, block: id })), back ? tool('back', 'Send back to its workspace (Ctrl+Shift+W)', () => sendZurBack(id).catch(say)) : tool('x', 'Close pane (Ctrl+Shift+W)', () => closePanes([id])));
     acts.addEventListener('click', () => setTimeout(focus));
+    // A Zur's pane hides this row: drawChat moves its status and buttons into the Zur bar.
+    this.state = [...m.statuses.map(([k, r]) => statusIcon(k, r, Model.program(m.program).title)), m.ended && el('span', 'ended', Model.ended(m))].filter(Boolean);
+    this.acts = acts;
     this.head.replaceChildren();
-    add(this.head, glyph(m.program, 13), title, cwd, ...m.statuses.map(([k, r]) => statusIcon(k, r, Model.program(m.program).title)), m.ended && el('span', 'ended', m.exit ? `Ended with code ${m.exit}` : 'exited'), el('span', 'grow'), acts);
+    add(this.head, glyph(m.program, 13), title, cwd, ...this.state, el('span', 'grow'), acts);
   }
   drawChat() {
     const m = metaOf(this.id), want = m.hasChat && !switched.has(this.id), agent = m.thread?.session || m.program, key = `pane ${this.id} ${agent}`;
@@ -116,14 +119,33 @@ class Pane {
     if (this.chat && (!want || this.chat.kept.key !== key)) { hideChat(this.chat); this.chat = null; }
     if (want && !this.chat) { this.chat = showChat(key, this.id, chatHost(this.id), agent, into); if (focused() === this.id) setTimeout(focus); }
     else if (this.chat && this.chat.box.parentNode !== into) into.append(this.chat.box); // the pane became a Zur's, or stopped being one
-    if (zur) { part(this.zbar, zurBarKey(zur, this.id), () => [zurBar(zur, null, this.id)]); foldCrew(this.zbar.querySelector('.crewline')); }
+    if (zur) {
+      part(this.zbar, zurBarKey(zur, this.id), () => [zurBar(zur, null, this.id)]);
+      this.zbar.querySelector('.zstate').replaceChildren(...(this.state || []));
+      if (this.acts) this.zbar.querySelector('.ztools').replaceChildren(this.acts);
+      this.fitBar();
+      // The bar's bottom line shows once the chat has scrolled under it.
+      if (this.chat && this.scrolls !== this.chat) {
+        const chat = this.scrolls = this.chat;
+        chat.log.addEventListener('scroll', () => { if (this.chat === chat) this.zbar.classList.toggle('scrolled', chat.log.scrollTop > 0); }, { passive: true });
+      }
+      this.zbar.classList.toggle('scrolled', this.chat?.log.scrollTop > 0);
+    } else if (this.acts && this.acts.parentNode !== this.head) { this.headed = null; this.drawHead(); }
+    this.box.classList.toggle('zurred', !!zur);
     this.box.classList.toggle('chatting', !!this.chat);
     this.chat?.update();
   }
-  /** A docked pane's header drags onto another pane to swap them; a floating one's moves it. */
+  /** A narrow Zur bar drops its status text, then its pane buttons (into ⋯). */
+  fitBar() {
+    if (!this.zbar?.isConnected || !this.zbar.clientWidth) return;
+    const f = Model.zurBarFit(this.zbar.clientWidth);
+    this.zbar.classList.toggle('nostatus', !f.status);
+    this.zbar.classList.toggle('folded', !f.tools);
+  }
+  /** A docked pane's header (or a Zur pane's bar) drags onto another pane to swap them; a floating one's moves it. */
   drag() {
-    const start = (grab, resize) => grab.addEventListener('pointerdown', (e) => {
-      if (e.button || e.target.closest('button') || !snap) return;
+    const start = (grab, resize, only) => grab.addEventListener('pointerdown', (e) => {
+      if (e.button || e.target.closest('button') || !snap || (only && !e.target.closest(only))) return;
       const area = $('stage').getBoundingClientRect(), from = this.frame, x = e.clientX, y = e.clientY;
       let moved = false, over = null, frame = null;
       grab.setPointerCapture(e.pointerId);
@@ -151,6 +173,7 @@ class Pane {
       grab.onpointercancel = () => done(false);
     });
     start(this.head, false);
+    start(this.inner, false, '.zbarbox > .zurbar > .zur');
     start(this.corner, true);
   }
   place([x, y, w, h]) { Object.assign(this.box.style, { left: `${x * 100}%`, top: `${y * 100}%`, width: `${w * 100}%`, height: `${h * 100}%` }); }

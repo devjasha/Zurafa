@@ -3,6 +3,12 @@ import XCTest
 @testable import Zurafa
 
 final class ZurTests: XCTestCase {
+    func testANarrowZurBarDropsItsStatusThenFoldsThePaneButtons() {
+        XCTAssertTrue(ZurBar.fit(width: 900) == (true, true))
+        XCTAssertTrue(ZurBar.fit(width: 540) == (false, true))
+        XCTAssertTrue(ZurBar.fit(width: 480) == (false, false))
+    }
+
     func testAnyNameBecomesAZurName() {
         XCTAssertEqual(Captain.slug("Mobile"), "mobile")
         XCTAssertEqual(Captain.slug("  Bob the Builder! "), "bob-the-builder")

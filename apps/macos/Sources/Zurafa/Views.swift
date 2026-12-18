@@ -984,6 +984,45 @@ extension AnyTransition {
     static let paneOut = AnyTransition.opacity.combined(with: .scale(scale: 0.9)).animation(.easeOut(duration: 0.12))
 }
 
+/// A pane header's button: the title row and a Zur bar show these as icons, a narrow Zur bar in its ⋯ menu.
+struct PaneAction: Identifiable {
+    let symbol: String, help: String, run: () -> Void
+    var id: String { symbol }
+}
+
+extension Workspace {
+    func paneActions(_ id: String, floating: Bool) -> [PaneAction] {
+        var a: [PaneAction] = []
+        if !floating {
+            a.append(PaneAction(symbol: "rectangle.split.2x1", help: "Split Right") { self.focus(id); self.split(.horizontal) })
+            a.append(PaneAction(symbol: "rectangle.split.1x2", help: "Split Down") { self.focus(id); self.split(.vertical) })
+            a.append(PaneAction(symbol: tab.zoomed ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                                help: "Toggle Zoom") { self.focus(id); self.toggleZoom() })
+        }
+        a.append(PaneAction(symbol: floating ? "dock.rectangle" : "macwindow.on.rectangle",
+                            help: floating ? "Dock Pane (⌥⌘F)" : "Float Pane (⌥⌘F)") { self.focus(id); self.toggleFloating() })
+        a.append(PaneAction(symbol: "eye.slash", help: "Hide Pane (⌃⌘H)") { self.hide(id) })
+        a.append(closing(id) == .sendBack
+                 ? PaneAction(symbol: "arrow.uturn.backward", help: "Send Back to Its Workspace (⌘W)") { self.sendZurBack(id) }
+                 : PaneAction(symbol: "xmark", help: "Close Pane") { self.close(id) })
+        return a
+    }
+}
+
+/// A pane's status icons and its "exited" once its program ends, in its header.
+struct PaneState: View {
+    let meta: PaneMeta
+    var body: some View {
+        ForEach(meta.statusItems) { item in
+            StatusIcon(item: item, fallback: meta.program.title, size: 15)
+        }
+        if let e = meta.ended {
+            Text(e).font(.system(size: 9, weight: .medium)).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                .padding(.horizontal, 6).padding(.vertical, 1).background(Color.black.opacity(0.05), in: Capsule())
+        }
+    }
+}
+
 /// A pane's header being dragged; its own type so terminal text drops never read as one.
 struct PaneDrag: Codable, Transferable {
     let id: String
@@ -1006,6 +1045,7 @@ struct PaneView: View {
     @ObservedObject private var zurs = Captains.shared
     @State private var shown: Bool
     @State private var dropTarget = false
+    @State private var scrolled = false
     @Environment(\.paneBackgroundImage) private var backgroundImage
     @Environment(\.colorScheme) private var scheme
     /// Pane ids already on screen, so tab switches and re-splits don't replay the entrance animation.
@@ -1026,34 +1066,19 @@ struct PaneView: View {
         let shape = RoundedRectangle(cornerRadius: style.paneCornerRadius, style: .continuous)
         let dark = scheme == .dark
         VStack(spacing: 0) {
+            // A Zur's pane: its Zur bar is the header, with the title row's buttons, status, focus tap and drag.
+            if let zur {
+                ZurBar(captain: zur, pane: id, meta: m, focused: focused, peek: peek, move: move, scrolled: scrolled)
+            } else {
             HStack(spacing: 7) {
                 ProgramGlyph(program: m.program).frame(width: 13, height: 13)
                 Text(m.title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
                 Text(m.title.hasSuffix(m.cwd) ? "" : m.cwd).font(.system(size: 12)).foregroundStyle(.secondary)
                     .lineLimit(1).truncationMode(.head)
-                ForEach(m.statusItems) { item in
-                    StatusIcon(item: item, fallback: m.program.title, size: 15)
-                }
-                if let e = m.ended {
-                    Text(e).font(.system(size: 9, weight: .medium)).foregroundStyle(.secondary)
-                        .padding(.horizontal, 6).padding(.vertical, 1).background(Color.black.opacity(0.05), in: Capsule())
-                }
+                PaneState(meta: m)
                 Spacer(minLength: 0)
                 HStack(spacing: 4) {
-                    if move == nil {
-                        IconButton(symbol: "rectangle.split.2x1", help: "Split Right") { ws.focus(id); ws.split(.horizontal) }
-                        IconButton(symbol: "rectangle.split.1x2", help: "Split Down") { ws.focus(id); ws.split(.vertical) }
-                        IconButton(symbol: ws.tab.zoomed ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
-                                   help: "Toggle Zoom") { ws.focus(id); ws.toggleZoom() }
-                    }
-                    IconButton(symbol: move == nil ? "macwindow.on.rectangle" : "dock.rectangle",
-                               help: move == nil ? "Float Pane (⌥⌘F)" : "Dock Pane (⌥⌘F)") { ws.focus(id); ws.toggleFloating() }
-                    IconButton(symbol: "eye.slash", help: "Hide Pane (⌃⌘H)") { ws.hide(id) }
-                    if ws.closing(id) == .sendBack {
-                        IconButton(symbol: "arrow.uturn.backward", help: "Send Back to Its Workspace (⌘W)") { ws.sendZurBack(id) }
-                    } else {
-                        IconButton(symbol: "xmark", help: "Close Pane") { ws.close(id) }
-                    }
+                    ForEach(ws.paneActions(id, floating: move != nil)) { IconButton(symbol: $0.symbol, help: $0.help, action: $0.run) }
                 }
                 .opacity(focused && !peek ? 1 : 0)
                 .allowsHitTesting(focused && !peek)
@@ -1064,6 +1089,7 @@ struct PaneView: View {
             .onTapGesture { if peek { ws.peekFocused = true } else { ws.focus(id) } }
             // Dragging a header onto another pane of the tab swaps the two; a floating pane's header moves it.
             .modifier(HeaderDrag(id: id, title: m.title, move: move))
+            }
             // The terminal takes its final size at once while the pane animates around it (clipped),
             // so its program gets one resize instead of one per frame.
             GeometryReader { g in
@@ -1076,7 +1102,6 @@ struct PaneView: View {
                 if chat {
                     let feed = PaneFeed.of(PaneFeed.key(id, m))
                     VStack(spacing: 0) {
-                        if let zur { ZurBar(captain: zur, pane: id) }
                         PaneChat(pane: id, meta: m, host: ws.currentSession?.remote?.id, focused: focused && !ws.paletteOpen && !ws.sessionPickerOpen && ws.editor == nil,
                                  chatHost: ws.chatHost(id), feed: feed)
                             .onAppear { if ws.currentSession?.remote != nil { feed.start(remotePane: id) } else { feed.start(pane: id) } }
@@ -1084,6 +1109,7 @@ struct PaneView: View {
                             .background(style.focusedPaneSolid && backgroundImage == nil ? Theme.paneTint : .clear)
                             // A tab switch reuses this view for another pane; a new identity starts its feed for that pane.
                             .id(PaneFeed.key(id, m))
+                            .onPreferenceChange(ChatScrolled.self) { scrolled = $0 }
                     }
                     .transition(.opacity)
                 }

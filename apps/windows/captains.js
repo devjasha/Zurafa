@@ -465,9 +465,21 @@ function zurBar(c, who, pane, away) {
       pill.title = folded ? 'Show the requests' : 'Hide the requests';
       pill.onclick = () => { if (!captains.folded.delete(zurId(c))) captains.folded.add(zurId(c)); draw(); };
     }
-    who = add(el('div', 'row zur'), add(el('span', 'dface'), zurFace(c, 30), captainDot(c.status || 'closed')),
-      add(el('div', 'zcol'), el('b', 'ell', c.name), el('span', 'soft small ell', v.line)), pill, tool('dots', `${c.name}…`, (e) => zurMenu(e.currentTarget, c, true)),
-      zurClosing(pane) === 'sendBack' && tool('shrink', 'Back to Panel (Ctrl+Shift+I)', () => backToPanel(pane)));
+    // One messenger-like row: face, "name · status", the pane's state, crew, requests, ⋯, Back to Panel, the pane's
+    // buttons (drawChat puts the pane's state and buttons into .zstate and .ztools).
+    const name = add(el('div', 'zcol ell'), el('b', '', c.name), el('span', 'zst soft', ` · ${v.status}`));
+    name.title = [c.name, v.role].filter(Boolean).join(', ');
+    name.setAttribute('aria-label', [c.name, v.status, v.role].filter(Boolean).join(', '));
+    const crew = c.crew.length && el('button', 'crewpill');
+    if (crew) {
+      add(crew, add(el('span', 'dots'), ...c.crew.slice(0, 3).map((m) => captainDot(m.status))), el('span', '', `${c.crew.length} crew`));
+      crew.title = `Agents ${c.name} started for its current tasks`;
+      crew.onclick = () => pop(crew, add(el('div', 'crewline crewpop'), ...c.crew.map((m) => crewChip(c, m))), { width: 320 });
+    }
+    who = add(el('div', 'row zur'), add(el('span', 'dface'), zurFace(c, 28), captainDot(c.status || 'closed')),
+      name, el('span', 'zstate'), crew, pill, el('span', 'grow'), tool('dots', `${c.name}…`, (e) => zurMenu(e.currentTarget, c, true)),
+      zurClosing(pane) === 'sendBack' && tool('shrink', 'Back to Panel (Ctrl+Shift+I)', () => backToPanel(pane)), el('span', 'ztools'));
+    return add(el('div', 'zurbar'), who, !folded && v.needs && add(el('div', 'needs'), ...c.needs.map((n) => needCard(c, n))));
   }
   const needs = !folded && (c.needs || []).map((n) => needCard(c, n));
   const crew = c.crew.length && add(el('div', 'crewline'), el('span', 'lbl', 'Crew'), ...c.crew.map((m) => crewChip(c, m)));
@@ -478,8 +490,11 @@ function zurBar(c, who, pane, away) {
 const zurBarKey = (c, pane) => [zurId(c), c.status, c.needs, c.crew, c.avatar?.length, c.pixel, Model.zurBar(c, captains.list).line, captains.folded.has(zurId(c)), zurClosing(pane)];
 /** A Zur's ⋯, in the panel and in the Zur bar (`inBar`): open its chat here, its workspace, its terminal, its settings, Stop. */
 function zurMenu(anchor, c, inBar) {
-  const pane = zurPane(c), stop = pane && localZur(pane);
-  pop(anchor, add(el('div', 'col'), ...(pane && !inBar ? [popRow({ name: 'right', title: 'Open Split Right', trailing: 'Ctrl+Shift+I', click: () => openZur(c, 'horizontal') }),
+  const pane = zurPane(c), stop = pane && localZur(pane), role = inBar && Model.zurBar(c, captains.list).role;
+  // A narrow bar's pane buttons, folded in here.
+  const folded = inBar && anchor.closest('.zbarbox.folded') ? [...anchor.closest('.zbarbox').querySelectorAll('.ztools button')] : [];
+  pop(anchor, add(el('div', 'col'), role && el('div', 'poprole', role), ...folded.map((b) => popRow({ title: b.title, click: () => b.click() })),
+    ...(pane && !inBar ? [popRow({ name: 'right', title: 'Open Split Right', trailing: 'Ctrl+Shift+I', click: () => openZur(c, 'horizontal') }),
     popRow({ name: 'down', title: 'Open Split Down', click: () => openZur(c, 'vertical') }), popRow({ name: 'plus', title: 'Open in New Tab', click: () => openZur(c, null) })] : []),
     zurGo(c, pane) && popRow({ name: 'window', ...zurGo(c, pane) }),
     pane && popRow({ name: 'terminal', title: 'Show Terminal', click: () => showTerminal(pane) }),
