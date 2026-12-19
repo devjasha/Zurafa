@@ -1,0 +1,4 @@
+- **A slimmer Zur chat header.** A Zur's pane now has one compact bar in place of its title row: its picture, name and status, a crew pill that opens a list of its crew, and the pane buttons at the end. Click it to focus the pane, drag it to move the pane.
+- **Wider chat.** Chats use a wider column on the desktop, so long messages and code take fewer lines.
+- **Two pane buttons instead of seven.** Each pane's top right now shows only Close (or Send Back) and one ⋯ menu. Split, Zoom, Float and Hide moved into ⋯ with their shortcuts shown. Double-click a pane's header to zoom it.
+- **Clearer notifications.** A pane's notification is titled with the Zur's or agent's name, or the program it runs, and says where it is. It no longer says "SSH" or shows the terminal's live title, where your shell puts the running command. Remote panes and new remote tabs are called "Remote terminal". On the iPhone too.
