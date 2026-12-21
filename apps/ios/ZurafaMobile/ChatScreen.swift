@@ -276,8 +276,10 @@ struct PhoneChat: View {
                           if action.enter { send(action.text) } else { draft = action.text; composing = true }
                       },
                       pane: pane,
-                      send: { send(draft) }) { compact in
-            AgentMenus(agent: agent, program: program, settings: settings, change: agent == "claude" ? apply : nil, compact: compact)
+                      fullAccess: settings.mode == "bypassPermissions",
+                      caption: AgentMenuItems.caption(agent: agent, settings: settings),
+                      send: { send(draft) }) {
+            AgentMenuItems(agent: agent, program: program, settings: settings, change: agent == "claude" ? apply : nil)
         }
     }
 
@@ -365,26 +367,35 @@ private struct StaysAtBottom: ViewModifier {
     }
 }
 
-/// The text on top, the agent's menus and the send button under it, as on the Mac.
+/// One capsule: + (attach, the agent's settings, the terminal's commands), the text, and one round button that
+/// dictates, sends or stops. With the keyboard down the mic turns the whole capsule into a pixel sound track.
 struct PhoneComposer<Menus: View>: View {
     @Binding var draft: String
     var focus: FocusState<Bool>.Binding
+    var placeholder = "Ask, build, / for commands, @ for references…"
     /// The agent and Mac folder whose commands, skills and files the composer suggests.
     var agent = ""
     var dir: String?
     /// The Zurs it may tag: listed first under "@"; the sender takes the tag out.
     var zurs: [ChatZur] = []
-    /// The pane's ⌘: a tap sends a control key, a hold runs a quick action. Nil hides it (no pane yet).
+    /// The pane's keys: non-nil puts the command palette and quick actions in +.
     var keys: ((UInt8) -> Void)?
     var quick: ((QuickAction) -> Void)?
     /// The pane its picks are for: a remote workspace's are copied on to its host.
     var pane: String? = nil
+    /// Full access: + carries a warning mark, not a colour alone.
+    var fullAccess = false
+    /// "Model · Effort · Access" under the capsule while the keyboard is down; a tap opens the same menu as +.
+    var caption: String? = nil
     let send: () -> Void
     /// The caller's picks, which it sends itself (Hermes, as images); nil folds them into the draft as @-mentions.
     var images: Binding<[Attached]>? = nil
-    /// The chips; `true` asks for their narrow form, used when the full one does not fit.
-    @ViewBuilder let menus: (Bool) -> Menus
+    /// The caller's items in +, after Attach (AgentMenuItems).
+    @ViewBuilder let menus: () -> Menus
     @ObservedObject private var catalog = CompletionCatalog.shared
+    @StateObject private var dictation = Dictation()
+    /// The capsule is a sound track (dictating with the keyboard down).
+    @State private var track = false
     @State private var photos = false
     @State private var files = false
     /// Picks going with the next message, as thumbnails above the text, as on the Mac.
@@ -394,7 +405,13 @@ struct PhoneComposer<Menus: View>: View {
         nonmutating set { if let images { images.wrappedValue = newValue } else { own = newValue } }
     }
     @State private var sent = 0
+    @State private var height: CGFloat = 52
     @AppStorage(QuickActions.key) private var quickRaw = ""
+    @ScaledMetric(relativeTo: .body) private var scaled: CGFloat = 36
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var still
+    /// The round buttons grow with the text, up to a point.
+    private var size: CGFloat { min(scaled, 50) }
 
     private var suggestions: [Suggestion] {
         guard let word = Completion.token(draft), let dir else { return [] }
@@ -411,52 +428,68 @@ struct PhoneComposer<Menus: View>: View {
 
     var body: some View {
         let ready = !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attached.isEmpty
+        let button = ComposerButton.of(listening: dictation.listening, ready: ready, canDictate: dictation.available)
         let shown = suggestions
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 6) {
             if !attached.isEmpty { AttachedStrip(attached: images ?? $own) }
-            TextField("Ask, build, / for commands, @ for references…", text: $draft, axis: .vertical)
-                .lineLimit(1...6)
-                .focused(focus)
-            HStack(spacing: 6) {
-                Menu {
-                    Button("Photo Library", systemImage: "photo.on.rectangle") { photos = true }
-                    Button("Files", systemImage: "folder") { files = true }
-                } label: {
-                    Image(systemName: "paperclip").font(.system(size: 15, weight: .semibold))
-                        .frame(width: 34, height: 34)
-                        .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            HStack(alignment: .bottom, spacing: 8) {
+                if track {
+                    PixelTrack(levels: dictation.levels)
+                        .frame(maxWidth: .infinity).frame(height: size)
+                        .padding(.leading, 10)
+                        .transition(still ? .opacity : .scale(scale: 0.05, anchor: .trailing).combined(with: .opacity))
+                } else {
+                    Menu { items } label: { round("plus", fill: 0.08) { warning }.foregroundStyle(Color.primary) }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(fullAccess ? "More, full access on" : "More")
+                        .transition(.opacity)
+                    TextField(placeholder, text: $draft, axis: .vertical)
+                        .lineLimit(1...6)
+                        .frame(minHeight: size)
+                        .focused(focus)
+                        .transition(.opacity)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Attach")
-                // Full chips, else narrow ones, else narrow ones that scroll: never one cut off under Send.
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 6) { menus(false) }
-                    HStack(spacing: 6) { menus(true) }
-                    ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 6) { menus(true) } }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if let keys { commandButton(keys) }
-                Button(action: submit) {
-                    Image(systemName: "chevron.up").font(.system(size: 15, weight: .semibold))
+                Button { act(button) } label: {
+                    round(Self.icon(button), fill: button == .send || button == .stop ? 0.22 : 0.08) { EmptyView() }
+                        .foregroundStyle(button == .sendDisabled ? Color.secondary : Color.primary)
                         .symbolEffect(.bounce.up, value: sent)
-                        .frame(width: 34, height: 34)
-                        .foregroundStyle(ready ? Color.primary : Color.secondary)
-                        .background(Color.primary.opacity(ready ? 0.22 : 0.08), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .symbolEffect(.pulse, isActive: button == .stop && !still)
+                        .contentTransition(.symbolEffect(.replace))
                 }
                 .buttonStyle(.plain)
-                .disabled(!ready)
-                .accessibilityLabel("Send")
+                .disabled(button == .sendDisabled)
+                .accessibilityLabel(button == .stop ? "Stop dictation" : button == .mic ? "Dictate" : "Send")
+            }
+            .padding(8)
+            .frame(minHeight: 52)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            // Round ends while it's one line; a rounded rectangle once it grows.
+            .glass(in: RoundedRectangle(cornerRadius: min(height / 2, 26), style: .continuous), interactive: false)
+            .overlay(alignment: .topLeading) {
+                ZurPerch(zur: tagged, size: 24).padding(.leading, size + 24).alignmentGuide(.top) { $0[.bottom] - 1 }
+            }
+            if ComposerCaption.shown, let caption, !focus.wrappedValue, !track {
+                Menu { items } label: {
+                    Text(caption).font(.caption2).foregroundStyle(Color.secondary).lineLimit(2)
+                        .padding(.horizontal, 18).frame(minHeight: 22)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Settings: " + caption.replacingOccurrences(of: " · ", with: ", "))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .glass(in: RoundedRectangle(cornerRadius: 20, style: .continuous), interactive: false)
-        .overlay(alignment: .topLeading) {
-            ZurPerch(zur: tagged, size: 24).padding(.leading, 20).alignmentGuide(.top) { $0[.bottom] - 1 }
-        }
         .animation(.snappy(duration: 0.16), value: attached)
+        .animation(.snappy(duration: 0.2), value: button)
+        // Typing (or Return) ends dictation; so do leaving the app and the end of listening.
+        .onChange(of: draft) { _, now in if dictation.listening, now != dictation.written { dictation.stop() } }
+        // Back from Settings, a permission may have changed.
+        .onChange(of: phase) { _, now in if now == .background { dictation.stop() } else if now == .active { dictation.refresh() } }
+        .onChange(of: dictation.listening) { _, now in
+            if !now, track { withAnimation(still ? nil : .spring(duration: 0.4)) { track = false } }
+        }
         // The picks are already on the Mac: kept as the @-mentions they are sent as, so the saved draft holds them.
         .onDisappear {
+            dictation.stop()
             if images == nil, !attached.isEmpty { draft = (attached.map { "@" + $0.path } + [draft]).joined(separator: " "); attached = [] }
         }
         .attachments(photos: $photos, files: $files, pane: pane) { attached += $0 }
@@ -490,6 +523,14 @@ struct PhoneComposer<Menus: View>: View {
         }
         .animation(.snappy(duration: 0.18), value: shown.isEmpty)
         .zIndex(1)
+        #if DEBUG
+        // Screenshots: `-sampleDictate YES` taps the mic once it shows.
+        .task {
+            guard UserDefaults.standard.bool(forKey: "sampleDictate") else { return }
+            try? await Task.sleep(for: .seconds(2))
+            act(.mic)
+        }
+        #endif
         // Loaded while the chat opens, so the first "/" or "@" lists at once.
         .task(id: "\(agent) \(dir ?? "")") {
             guard let dir else { return }
@@ -500,27 +541,69 @@ struct PhoneComposer<Menus: View>: View {
 }
 
 extension PhoneComposer {
-    /// As on the key bar: a tap opens the command palette, a hold the quick actions from Settings.
-    func commandButton(_ keys: @escaping (UInt8) -> Void) -> some View {
-        Menu {
-            let actions = QuickActions.decode(quickRaw)
-            if actions.isEmpty { Text("Add quick actions in Settings") }
-            ForEach(actions) { action in Button(action.title) { quick?(action) } }
-        } label: {
-            Image(systemName: "command").font(.system(size: 15, weight: .semibold))
-                .frame(width: 34, height: 34)
-                .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-        } primaryAction: {
-            // The pane screen around the chat shows the palette.
-            NotificationCenter.default.post(name: .openCommandPalette, object: nil)
+    /// What + holds: Attach, the caller's agent settings, then the terminal's command palette and quick actions.
+    @ViewBuilder var items: some View {
+        Section("Attach") {
+            Button("Photo Library", systemImage: "photo.on.rectangle") { photos = true }
+            Button("Files", systemImage: "folder") { files = true }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Commands")
-        .accessibilityHint("Hold for quick actions")
+        menus()
+        if keys != nil {
+            Section("Terminal") {
+                // The pane screen around the chat shows the palette.
+                Button("Command Palette", systemImage: "command") { NotificationCenter.default.post(name: .openCommandPalette, object: nil) }
+                Menu("Quick Actions", systemImage: "bolt") {
+                    let actions = QuickActions.decode(quickRaw)
+                    if actions.isEmpty { Text("Add quick actions in Settings") }
+                    ForEach(actions) { action in Button(action.title) { quick?(action) } }
+                }
+            }
+        }
     }
 
-    /// Sends the picks as @-mentions ahead of the text, as the Mac does.
+    /// Full access on: a black "!" in a yellow triangle on +, a shape as well as a colour.
+    @ViewBuilder var warning: some View {
+        if fullAccess {
+            Image(systemName: "exclamationmark.triangle.fill").font(.system(size: size * 0.3, weight: .bold))
+                .symbolRenderingMode(.palette).foregroundStyle(.black, .yellow)
+                .offset(x: 3, y: -3)
+        }
+    }
+
+    /// A round button inside the capsule, with a 44 pt target.
+    func round(_ symbol: String, fill: Double, @ViewBuilder badge: () -> some View) -> some View {
+        Image(systemName: symbol).font(.system(size: size * 0.44, weight: .semibold))
+            .frame(width: size, height: size)
+            .background(Color.primary.opacity(fill), in: Circle())
+            .overlay(alignment: .topTrailing, content: badge)
+            .contentShape(Rectangle().inset(by: -4))
+    }
+
+    static func icon(_ button: ComposerButton) -> String {
+        switch button {
+        case .stop: "stop.fill"
+        case .mic: "mic"
+        case .send, .sendDisabled: "arrow.up"
+        }
+    }
+
+    func act(_ button: ComposerButton) {
+        switch button {
+        case .stop: dictation.stop()
+        case .send: submit()
+        case .sendDisabled: break
+        case .mic:
+            let mode = DictationMode.of(keyboardShown: focus.wrappedValue)
+            Task {
+                await dictation.start(after: draft) { draft = $0 }
+                if dictation.listening, mode == .full { withAnimation(still ? nil : .spring(duration: 0.45, bounce: 0.2)) { track = true } }
+            }
+        }
+    }
+
+    /// Sends the picks as @-mentions ahead of the text, as the Mac does. Dictation ends first, so nothing lands after.
     func submit() {
+        dictation.stop()
         sent += 1
         if images == nil, !attached.isEmpty {
             draft = (attached.map { "@" + $0.path } + [draft]).joined(separator: " ")
@@ -568,7 +651,60 @@ private struct AttachedStrip: View {
     }
 }
 
-/// "+" (plan mode), the model with its reasoning effort, and the permission mode, as menus.
+/// A chat's model, reasoning, access and plan mode, as items of the composer's + menu; each submenu shows its
+/// current value. `change` nil shows them without letting them change (an agent that takes them only when it starts).
+struct AgentMenuItems: View {
+    let agent: String
+    let program: Program
+    let settings: AgentSettings
+    let change: ((AgentSettings) -> Void)?
+    @ObservedObject private var models = PhoneModels.shared
+
+    var body: some View {
+        if ["claude", "codex", "pi"].contains(agent) {
+            Section(program.title) {
+                Picker(selection: Binding(get: { settings.model ?? "" }, set: { change?(AgentSettings(model: $0)) })) {
+                    ForEach(models.models(agent)) { Text($0.name).tag($0.id) }
+                } label: { Label("Model", systemImage: "cpu") }
+                .pickerStyle(.menu)
+                Picker(selection: Binding(get: { settings.effort ?? "" }, set: { change?(AgentSettings(effort: $0)) })) {
+                    ForEach(models.efforts(agent, model: settings.model), id: \.self) { Text($0.capitalized).tag($0) }
+                } label: { Label("Reasoning", systemImage: "brain") }
+                .pickerStyle(.menu)
+                if agent == "claude" || agent == "codex" {
+                    Picker(selection: Binding(get: { settings.mode ?? "" }, set: { change?(AgentSettings(mode: $0)) })) {
+                        ForEach(AccessMode.all, id: \.id) { m in
+                            Button { } label: { Label(AccessMode.title(m.id) ?? m.title, systemImage: m.icon); Text(m.detail) }.tag(m.id)
+                        }
+                    } label: { Label("Access", systemImage: AccessMode.of(settings.mode)?.icon ?? "lock") }
+                    .pickerStyle(.menu)
+                }
+                if agent == "claude" {
+                    Toggle("Plan mode", systemImage: "lightbulb", isOn: Binding(get: { settings.mode == "plan" }, set: { change?(AgentSettings(mode: $0 ? "plan" : "manual")) }))
+                }
+            }
+            .disabled(change == nil)
+            if change == nil { Text("\(program.title) takes these when it starts: pick them in a new chat.") }
+        }
+    }
+
+    /// The line under the composer for these settings.
+    static func caption(agent: String, settings: AgentSettings) -> String? {
+        guard ["claude", "codex", "pi"].contains(agent) else { return nil }
+        let access = agent == "claude" || agent == "codex" ? AccessMode.title(settings.mode) : nil
+        return ComposerCaption.text(model: settings.model.map { PhoneModels.shared.name(agent, $0) }, effort: settings.effort, access: access)
+    }
+}
+
+extension AccessMode {
+    /// The mode's name, with a warning mark for full access, so it never rests on colour alone.
+    static func title(_ mode: String?) -> String? {
+        guard let m = of(mode) else { return nil }
+        return mode == "bypassPermissions" ? m.title + " ⚠︎" : m.title
+    }
+}
+
+/// New Chat's chips above its composer: "+" (plan mode), the model with its reasoning effort, and the permission mode.
 /// `change` nil shows them without letting them change (an agent that takes them only when it starts).
 struct AgentMenus: View {
     let agent: String
@@ -1179,10 +1315,13 @@ struct PhoneNewChat: View {
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 12) {
-                PhoneComposer(draft: $draft, focus: $composing, agent: agent, dir: folder, zurs: macZurs.map(\.chatZur), send: start) { compact in
-                    AgentMenus(agent: agent, program: ["claude": Program.claude, "codex": .codex, "pi": .pi][agent] ?? .shell, settings: settings, change: { settings.merge($0) }, compact: compact,
-                               pickAgent: { agent = $0; settings = AgentSettings() })
+                // The chips above the composer, whose + holds Attach only.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) { chips(false) }
+                    HStack(spacing: 6) { chips(true) }
+                    ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 6) { chips(true) } }
                 }
+                PhoneComposer(draft: $draft, focus: $composing, agent: agent, dir: folder, zurs: macZurs.map(\.chatZur), send: start) { EmptyView() }
                 Menu {
                     ForEach(folders.prefix(12), id: \.self) { f in Button(f.replacing(/^\/Users\/[^\/]+/, with: "~")) { folder = f; chosen = true } }
                 } label: {
@@ -1206,6 +1345,12 @@ struct PhoneNewChat: View {
             folders = ((try? JSONDecoder().decode([Row].self, from: Data(out.utf8))) ?? []).map(\.cwd).filter { seen.insert($0).inserted }
             if folder == nil { folder = folders.first }
         }
+    }
+
+    /// Full chips, else narrow ones, else narrow ones that scroll.
+    private func chips(_ compact: Bool) -> some View {
+        AgentMenus(agent: agent, program: ["claude": Program.claude, "codex": .codex, "pi": .pi][agent] ?? .shell, settings: settings, change: { settings.merge($0) }, compact: compact,
+                   pickAgent: { agent = $0; settings = AgentSettings() })
     }
 
     /// The Mac's Zurs, which a new chat there may join ("@NAME").
@@ -1247,6 +1392,38 @@ struct PhoneNewChat: View {
 }
 
 #if DEBUG
+/// The composer over a chat, for screenshots without a Mac: launched with `-sampleComposer empty|typing|access`;
+/// `-sampleKeyboard YES` focuses it, `-sampleDictation YES -sampleDictate YES` dictates. Nothing connects to a Mac.
+struct SampleComposer: View {
+    private let state = UserDefaults.standard.string(forKey: "sampleComposer") ?? "empty"
+    @State private var draft = UserDefaults.standard.string(forKey: "sampleComposer") == "typing" ? "Fix the failing composer tests" : ""
+    @FocusState private var composing: Bool
+
+    var body: some View {
+        var log = ChatLog()
+        log.add(SampleNotes.lines.prefix(2).map { Data($0.utf8) })
+        let settings = AgentSettings(model: "Opus 5.5", effort: "high", mode: state == "access" ? "bypassPermissions" : "auto")
+        return NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(log.turns(live: false)) { PhoneTurn(turn: $0, name: "giratina", program: .claude, live: false, record: nil, dir: nil) }
+                }
+                .padding()
+            }
+            .safeAreaInset(edge: .bottom) {
+                PhoneComposer(draft: $draft, focus: $composing, agent: "claude", keys: { _ in }, fullAccess: settings.mode == "bypassPermissions",
+                              caption: AgentMenuItems.caption(agent: "claude", settings: settings), send: { draft = "" }) {
+                    AgentMenuItems(agent: "claude", program: .claude, settings: settings, change: { _ in })
+                }
+                .padding(.horizontal, 12).padding(.bottom, 8)
+            }
+            .navigationTitle("giratina").navigationBarTitleDisplayMode(.inline)
+        }
+        .modifier(MacLook())
+        .onAppear { composing = UserDefaults.standard.bool(forKey: "sampleKeyboard") }
+    }
+}
+
 /// Notes in a Zur's chat, for screenshots without a Mac: launched with `-sampleNotes YES`, and `-samplePhotos DIR`
 /// for NAME.jpg pictures. Nothing connects to a Mac.
 struct SampleNotes: View {

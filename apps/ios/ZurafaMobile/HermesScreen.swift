@@ -124,7 +124,7 @@ struct HermesScreen: View {
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment: .leading, spacing: 6) {
                     if let problem { Text(problem).font(.footnote).foregroundStyle(.red).padding(.horizontal, 10) }
-                    PhoneComposer(draft: $draft, focus: $composing, send: send, images: $images) { _ in EmptyView() }
+                    PhoneComposer(draft: $draft, focus: $composing, placeholder: "Ask Hermes anything", send: send, images: $images) { EmptyView() }
                         .disabled(feed.busy)
                 }
                 .padding(.horizontal, 12).padding(.bottom, 8)

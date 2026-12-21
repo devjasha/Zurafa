@@ -339,6 +339,8 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Zurafa scans the Pair code on your Mac to connect to it.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Zurafa connects to your Mac when you enter its local network address.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Dictate messages to your agents.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Turn your speech into a message, on this iPhone.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -369,6 +371,8 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Zurafa scans the Pair code on your Mac to connect to it.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Zurafa connects to your Mac when you enter its local network address.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Dictate messages to your agents.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Turn your speech into a message, on this iPhone.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
