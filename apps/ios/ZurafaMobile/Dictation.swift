@@ -21,6 +21,8 @@ import SwiftUI
     /// The text it last put in the draft: a draft that differs was typed in, which ends dictation.
     private(set) var written: String?
     private var silence: Task<Void, Never>?
+    /// The audio session was taken: given back on stop even if the engine never started, so other apps don't stay ducked.
+    private var active = false
     private var interruptions: NSObjectProtocol?
     #if DEBUG
     /// Screenshots: `-sampleDictation YES` offers the mic and "hears" a sentence at made-up levels, with no mic.
@@ -68,6 +70,7 @@ import SwiftUI
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.record, mode: .measurement, options: .duckOthers)
             try session.setActive(true, options: .notifyOthersOnDeactivation)
+            active = true
             let input = engine.inputNode
             input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { [weak self] buffer, _ in
                 request.append(buffer)
@@ -104,7 +107,8 @@ import SwiftUI
         (task, request) = (nil, nil)
         if engine.isRunning { engine.stop() }
         engine.inputNode.removeTap(onBus: 0)
-        if listening { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+        if active { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+        active = false
         listening = false
     }
 
