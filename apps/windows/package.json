@@ -71,7 +71,7 @@
     "@xterm/addon-fit": "0.11.0",
     "@xterm/xterm": "6.0.0",
     "electron-updater": "6.8.12",
-    "zurafa-chat": "github:devjasha/zurafa-chat#f057d5b9fb349f2e6cc585d7ce12df66fc2be444"
+    "zurafa-chat": "github:devjasha/zurafa-chat#d65e9073eefff11f0a584ddea6358508b9567c41"
   },
   "devDependencies": {
     "electron": "45.5.0",

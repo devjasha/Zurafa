@@ -82,16 +82,19 @@ extension BlockSnapshot {
         recent.removeAll { $0 == key }
     }
 
-    /// Reads the pane's chat until the calling view's task is cancelled.
-    func run(_ pane: String) async {
+    /// Reads the pane's chat until the calling view's task is cancelled. `fast`: the agent is on it and the app in front,
+    /// so it reads every 300 ms, back to each second once 2 minutes passed without new lines.
+    func run(_ pane: String, fast: Bool = false) async {
         runs += 1
         let mine = runs
         var wait = 150 // ms; while the chat is still empty, read again soon, backing off to the 1 s poll
+        var lastNew = Date()
         while !Task.isCancelled, runs == mine {
             let request = pages.query.merging(["type": .string("ui.chat.read"), "block": .string(pane)]) { $1 }
             if let reply = try? await MacClient.shared.request(request), let lines = reply.lines, !Task.isCancelled, runs == mine {
                 // The first read, or a restarted daemon counting from 0 again: start over instead of doubling it.
                 let over = pages.take(lines, first: reply.first, next: reply.next)
+                if !lines.isEmpty { lastNew = Date() }
                 if !lines.isEmpty || over {
                     var log = over ? ChatLog() : self.log
                     log.add((over ? pages.lines : lines).map { Data($0.utf8) })
@@ -100,9 +103,9 @@ extension BlockSnapshot {
                     else { withAnimation(.snappy(duration: 0.3)) { self.log = log } }
                 }
             }
-            // shortcut: polls each second while the chat shows; have the daemon push lines as events if this lags.
+            // shortcut: polls while the chat shows; have the daemon push lines as events if this lags.
             let empty = self.log.items.isEmpty
-            try? await Task.sleep(for: .milliseconds(empty ? wait : 1000))
+            try? await Task.sleep(for: .milliseconds(empty ? wait : fast && Date().timeIntervalSince(lastNew) < 120 ? 300 : 1000))
             if empty { wait = min(wait * 2, 1000) }
         }
     }
@@ -148,6 +151,9 @@ struct PhoneChat: View {
     /// How many of the newest turns are laid out.
     @State private var shown = 30
     @State private var previewing: PreviewRequest?
+    /// When the agent last stopped: its turn stays live until the answer is read, or `ChatLog.hold` passed.
+    @State private var endedAt: Date?
+    @Environment(\.scenePhase) private var phase
 
     init(pane: String, block: BlockSnapshot?, remote: RemoteHost?, composerHeight: Binding<CGFloat>, besideBar: Bool = true) {
         self.pane = pane
@@ -173,7 +179,10 @@ struct PhoneChat: View {
     var body: some View {
         let record = block?.statuses.shownRecord
         let live = record?.state == "working" || record?.state == "blocked"
-        let turns = feed.log.turns(live: live)
+        let held = feed.log.liveForChat(state: live, endedAt: endedAt)
+        let turns = feed.log.turns(live: held)
+        // Read every 300 ms while the agent is on it and the app in front; a change of this reads at once.
+        let fast = held && phase == .active
         ScrollViewReader { proxy in
             ScrollView {
                 // Not lazy: lazy rows guess their heights and settle while the chat grows, so it jumped as it streamed.
@@ -187,7 +196,7 @@ struct PhoneChat: View {
                         }.font(.subheadline).frame(maxWidth: .infinity)
                     }
                     ForEach(Array(turns.enumerated()).suffix(shown), id: \.element.id) { i, turn in
-                        PhoneTurn(turn: turn, name: name, program: program, live: live && i == turns.count - 1, record: record,
+                        PhoneTurn(turn: turn, name: name, program: program, live: held && i == turns.count - 1, record: record,
                                   dir: block?.foreground?.cwd ?? block?.folder)
                     }
                     if live && turns.isEmpty {
@@ -239,8 +248,16 @@ struct PhoneChat: View {
         .sheet(item: $previewing) { preview in
             PreviewSheet(pane: pane, request: preview) { draft = $0; composing = true }
         }
-        // Ends with the view or when the pane's agent session changes, which swaps the feed.
-        .task(id: ObjectIdentifier(feed)) { await feed.run(pane) }
+        // Ends with the view or when the pane's agent session changes, which swaps the feed; starts again, reading at once,
+        // when the agent starts or stops.
+        .task(id: "\(ObjectIdentifier(feed)) \(fast)") { await feed.run(pane, fast: fast) }
+        .onChange(of: live) { was, now in endedAt = was && !now ? Date() : nil }
+        // Ends the hold of a turn that stopped without an answer (Esc, an error, a last tool call) even if nothing else redraws.
+        .task(id: endedAt) {
+            guard endedAt != nil else { return }
+            try? await Task.sleep(for: .seconds(ChatLog.hold))
+            if !Task.isCancelled { endedAt = nil }
+        }
         // Knows the Zurs before their screen was opened, for this chat's name and picture.
         .task { if zurs.list.isEmpty { await zurs.refresh() } }
     }
@@ -761,6 +778,7 @@ struct PhoneTurn: View {
                     .streamIn(answer.arrived, length: answer.text.count)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .flyIn(answer.arrived)
+                    .transition(.opacity)
                 HStack(spacing: 10) {
                     Button { UIPasteboard.general.string = answer.text } label: { Image(systemName: "doc.on.doc") }
                         .buttonStyle(.plain).accessibilityLabel("Copy the answer")
@@ -768,9 +786,18 @@ struct PhoneTurn: View {
                 }
                 .font(.caption).foregroundStyle(.tertiary)
             }
+            else if live && record?.state != "blocked" {
+                // Where the answer will be, so the chat doesn't jump when it comes. Never while the agent waits on
+                // the user: the card stays the last thing.
+                HopDots().frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+                    .transition(.opacity)
+                    .accessibilityLabel("\(name) is working")
+            }
             let changed = turn.changedFiles
             if !changed.isEmpty { PhoneChangedFiles(files: changed, edits: turn.work.filter(\.ok).flatMap(\.edits), dir: dir) }
         }
+        // The work folds and the answer takes the dots' place together, also when only the agent's state changed.
+        .animation(.easeOut(duration: 0.25), value: live)
         .onChange(of: live) { was, now in if was && !now { finished += 1 } }
     }
 
