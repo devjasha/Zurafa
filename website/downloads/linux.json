@@ -1,42 +1,42 @@
 {
- "version": "0.1.66",
+ "version": "0.1.67",
  "channel": "preview",
- "preview": 2,
- "tag": "v0.1.66-linux-preview.2",
- "released": "2026-12-18",
- "notes": "https://github.com/devjasha/Zurafa/releases/tag/v0.1.66-linux-preview.2",
+ "preview": 3,
+ "tag": "v0.1.67-linux-preview.3",
+ "released": "2026-12-21",
+ "notes": "https://github.com/devjasha/Zurafa/releases/tag/v0.1.67-linux-preview.3",
  "files": [
   {
    "arch": "arm64",
    "kind": "appimage",
    "primary": true,
-   "url": "https://github.com/devjasha/Zurafa/releases/download/v0.1.66-linux-preview.2/Zurafa-0.1.66-linux-arm64.AppImage",
-   "size": 131275068,
-   "sha256": "313c9a7a74973bc938a88d7c3bec82550a7d1e440df77e3c37869f9ca80df5dc"
+   "url": "https://github.com/devjasha/Zurafa/releases/download/v0.1.67-linux-preview.3/Zurafa-0.1.67-linux-arm64.AppImage",
+   "size": 131279093,
+   "sha256": "9f5b5613d2bffed4ca68c68f8bd50aa400a05d9f2713116d391d89e2f0c86117"
   },
   {
    "arch": "arm64",
    "kind": "deb",
    "primary": true,
-   "url": "https://github.com/devjasha/Zurafa/releases/download/v0.1.66-linux-preview.2/Zurafa-0.1.66-linux-arm64.deb",
-   "size": 110738796,
-   "sha256": "232be72e42112f2301b38c601a4d7415403f88e39c2e85db745d8fe04e186117"
+   "url": "https://github.com/devjasha/Zurafa/releases/download/v0.1.67-linux-preview.3/Zurafa-0.1.67-linux-arm64.deb",
+   "size": 110744860,
+   "sha256": "7a1125cf6cf13a7a2e6dba1c95644103965f4a2aeba22ea77e2d04141784fb7d"
   },
   {
    "arch": "x64",
    "kind": "appimage",
    "primary": true,
-   "url": "https://github.com/devjasha/Zurafa/releases/download/v0.1.66-linux-preview.2/Zurafa-0.1.66-linux-x64.AppImage",
-   "size": 131864518,
-   "sha256": "14d7195ab885700fb4eff525f76c5d6d51c030da24f230bb3f6bcb6ccf1b3a0a"
+   "url": "https://github.com/devjasha/Zurafa/releases/download/v0.1.67-linux-preview.3/Zurafa-0.1.67-linux-x64.AppImage",
+   "size": 131868565,
+   "sha256": "0e21867e12349c6a0be4a2577ee5cc210ba8768c5bca2b385ce4acf22f29af2b"
   },
   {
    "arch": "x64",
    "kind": "deb",
    "primary": true,
-   "url": "https://github.com/devjasha/Zurafa/releases/download/v0.1.66-linux-preview.2/Zurafa-0.1.66-linux-x64.deb",
-   "size": 117363212,
-   "sha256": "d6bef4b19ef4ef865a54eae746c7f12fc018c6e5aa8ca8d60c4796fb03eda6ac"
+   "url": "https://github.com/devjasha/Zurafa/releases/download/v0.1.67-linux-preview.3/Zurafa-0.1.67-linux-x64.deb",
+   "size": 117373880,
+   "sha256": "24e13be1a58f87409e8908dea64155ebe7c108fcea7f397d180447264264fb8c"
   }
  ]
 }

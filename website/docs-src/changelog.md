@@ -2,6 +2,14 @@
 
 What changed in each Zurafa release. On the Mac, Zurafa installs updates itself through Sparkle, so you get these without downloading again. Downloads for every version are on [GitHub releases](https://github.com/devjasha/Zurafa/releases).
 
+## 0.1.67
+
+**December 21, 2026**
+
+- **Replies no longer make the chat jump.** While an agent works, a typing bubble holds the place of its answer, and the answer takes that place when it arrives, so the chat stays where you were reading. Finished answers also show up sooner. On the Mac and the iPhone.
+- **A new iPhone composer.** The composer is one capsule: a + button for attachments, the chat's model, reasoning, access and plan, the command palette and quick actions; your text; and one round button that sends, stops dictation or starts it.
+- **Dictation on the iPhone.** Tap the mic to dictate. Speech is recognised on the device and never leaves it. While you dictate, the capsule turns into a pixel sound track of your voice. Dictation stops when you type, send, take a call or leave the app, and after 60 seconds without words.
+
 ## 0.1.66
 
 **December 18, 2026**
