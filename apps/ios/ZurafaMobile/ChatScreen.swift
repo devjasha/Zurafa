@@ -1560,6 +1560,7 @@ struct SampleNotes: View {
         #"{"kind":"assistant","id":"a2","text":"Both are done: the fix is in and Victini says OK. Want me to merge it?","at":"2026-12-17T14:09:20Z"}"#,
         #"{"kind":"user","id":"u3","text":"@/var/folders/tk/T/zurafa-paste-1797929543616962000.png Ich würde gerne das Design der Agenten Nachrichten bearbeiten.","at":"2026-12-17T14:10:00Z"}"#,
         #"{"kind":"user","id":"u4","text":"@/var/folders/tk/T/zurafa-paste-0-gone.png\nUnd das hier von letzter Woche","at":"2026-12-17T14:11:00Z"}"#,
+        #"{"kind":"user","id":"u5","text":"@/var/folders/tk/T/zurafa-paste-2-logo.png\nDas Logo, freigestellt","at":"2026-12-17T14:12:00Z"}"#,
     ]
 
     var body: some View {
@@ -1585,6 +1586,13 @@ struct SampleNotes: View {
                 let card = UIBezierPath(roundedRect: CGRect(x: 40, y: 120, width: 400, height: 150), cornerRadius: 20)
                 UIColor(red: 0.95, green: 0.52, blue: 0.23, alpha: 0.18).setFill(); card.fill()
                 UIColor(red: 0.95, green: 0.52, blue: 0.23, alpha: 1).setStroke(); card.lineWidth = 4; card.stroke()
+            })
+            // u5's: a transparent PNG, which shows on the bubble.
+            let clear = UIGraphicsImageRendererFormat()
+            clear.opaque = false
+            PhoneShots.remember("/var/folders/tk/T/zurafa-paste-2-logo.png", UIGraphicsImageRenderer(size: CGSize(width: 400, height: 280), format: clear).image { _ in
+                UIColor(red: 0.95, green: 0.52, blue: 0.23, alpha: 1).setFill(); UIBezierPath(ovalIn: CGRect(x: 60, y: 40, width: 200, height: 200)).fill()
+                UIColor(red: 0.27, green: 0.65, blue: 0.35, alpha: 1).setFill(); UIBezierPath(roundedRect: CGRect(x: 180, y: 90, width: 170, height: 120), cornerRadius: 24).fill()
             })
             let dir = UserDefaults.standard.string(forKey: "samplePhotos")
             PhoneCaptains.shared.preview([("giratina", "owl", "purple"), ("reshiram", "fox", "orange"), ("victini", "cat", "red"), ("latias", "slime", "green")].map { name, avatar, color in

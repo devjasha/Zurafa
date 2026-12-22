@@ -470,7 +470,8 @@ const THUMB_MAX: u32 = 1024;
 /// user, directly in the temp folder (both sides canonical: on macOS /var is a link to /private/var), named
 /// `zurafa-paste-*`, and PNG or JPEG by its bytes. Checked again on the opened file, so it can't be swapped
 /// between the check and the read. `max` 0 is the file itself (at most PASTE_MAX, whose base64 fits a frame); else
-/// a JPEG at most `max` (1…THUMB_MAX) px a side, decoded only when its header says at most 16k px a side and 50 MP.
+/// at most `max` (1…THUMB_MAX) px a side, decoded only when its header says at most 16k px a side and 50 MP: a JPEG,
+/// or a PNG when it has transparent pixels.
 fn paste_thumb(path: &str, max: u32) -> Result<(String, &'static str), String> {
     use std::io::Read;
     let refused = || "not a paste".to_string();
@@ -537,6 +538,11 @@ fn paste_thumb(path: &str, max: u32) -> Result<(String, &'static str), String> {
     let img = decoder.decode().map_err(|e| e.to_string())?;
     let img = if w > max || h > max { img.thumbnail(max, max) } else { img };
     let mut out = Vec::new();
+    // JPEG has no alpha (a transparent PNG would turn black), so one that uses its alpha stays a PNG.
+    if img.color().has_alpha() && img.to_rgba8().pixels().any(|p| p[3] < 255) {
+        img.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).map_err(|e| e.to_string())?;
+        return Ok((B64.encode(out), "image/png"));
+    }
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 70).encode_image(&img.to_rgb8()).map_err(|e| e.to_string())?;
     Ok((B64.encode(out), "image/jpeg"))
 }
@@ -1367,6 +1373,26 @@ mod tests {
         }
         assert_eq!(paste_thumb(text.0.to_str().unwrap(), 64).unwrap_err(), "not a PNG or JPEG");
         assert_eq!(paste_thumb(&format!("{}/zurafa-paste-0-gone.png", tmp.display()), 64).unwrap_err(), "gone");
+    }
+    #[test]
+    fn a_transparent_paste_keeps_its_alpha() {
+        let mut logo = image::RgbaImage::new(800, 400);
+        for (x, _, p) in logo.enumerate_pixels_mut() {
+            *p = if x < 400 { image::Rgba([242, 133, 58, 255]) } else { image::Rgba([0, 0, 0, 0]) };
+        }
+        let mut bytes = Vec::new();
+        logo.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).unwrap();
+        let clear = Pasted(save_image(&bytes, None).unwrap().into());
+        let (data, mime) = paste_thumb(clear.0.to_str().unwrap(), 200).unwrap();
+        let thumb = image::load_from_memory(&B64.decode(data).unwrap()).unwrap().to_rgba8();
+        assert_eq!((mime, thumb.dimensions()), ("image/png", (200, 100)));
+        assert_eq!((thumb.get_pixel(10, 50)[3], thumb.get_pixel(190, 50)[3]), (255, 0), "clear stays clear, not black");
+        // An RGBA PNG with nothing transparent is still a small JPEG.
+        let opaque = image::RgbaImage::from_pixel(300, 300, image::Rgba([10, 20, 30, 255]));
+        let mut bytes = Vec::new();
+        opaque.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).unwrap();
+        let shot = Pasted(save_image(&bytes, None).unwrap().into());
+        assert_eq!(paste_thumb(shot.0.to_str().unwrap(), 200).unwrap().1, "image/jpeg");
     }
     #[cfg(unix)]
     #[test]
