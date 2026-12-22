@@ -547,6 +547,7 @@ extension PhoneComposer {
             Button("Photo Library", systemImage: "photo.on.rectangle") { photos = true }
             Button("Files", systemImage: "folder") { files = true }
         }
+        DictationLanguageItems(language: dictation.language, offDevice: dictation.offDevice) { dictation.use($0) }
         menus()
         if keys != nil {
             Section("Terminal") {
@@ -610,6 +611,24 @@ extension PhoneComposer {
             attached = []
         }
         send()
+    }
+}
+
+/// The mic's language in +: Deutsch or English, one tap each. A language this iPhone can't hear on its own says so
+/// (the mic hides then), as the audio never goes to a server.
+struct DictationLanguageItems: View {
+    let language: DictationLanguage
+    let offDevice: Bool
+    let change: (DictationLanguage) -> Void
+
+    var body: some View {
+        Section("Dictation") {
+            Picker("Dictation language", selection: Binding(get: { language }, set: change)) {
+                ForEach(DictationLanguage.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.inline).labelsHidden()
+            if offDevice { Text("\(language.title) isn't on this iPhone yet: add a \(language.title) keyboard in Settings › General › Keyboard.") }
+        }
     }
 }
 
@@ -1393,9 +1412,11 @@ struct PhoneNewChat: View {
 
 #if DEBUG
 /// The composer over a chat, for screenshots without a Mac: launched with `-sampleComposer empty|typing|access`;
-/// `-sampleKeyboard YES` focuses it, `-sampleDictation YES -sampleDictate YES` dictates. Nothing connects to a Mac.
+/// `-sampleKeyboard YES` focuses it, `-sampleDictation YES -sampleDictate YES` dictates. `-sampleComposer language`
+/// shows +'s dictation items as a list (a menu can't open by itself), `-sampleOffDevice YES` as if German were missing.
 struct SampleComposer: View {
     private let state = UserDefaults.standard.string(forKey: "sampleComposer") ?? "empty"
+    @State private var language = DictationLanguage.pick(saved: UserDefaults.standard.string(forKey: DictationLanguage.key), languages: [])
     @State private var draft = UserDefaults.standard.string(forKey: "sampleComposer") == "typing" ? "Fix the failing composer tests" : ""
     @FocusState private var composing: Bool
 
@@ -1416,6 +1437,15 @@ struct SampleComposer: View {
                     AgentMenuItems(agent: "claude", program: .claude, settings: settings, change: { _ in })
                 }
                 .padding(.horizontal, 12).padding(.bottom, 8)
+            }
+            .overlay(alignment: .bottomLeading) {
+                if state == "language" {
+                    List { DictationLanguageItems(language: language, offDevice: UserDefaults.standard.bool(forKey: "sampleOffDevice")) { language = $0 } }
+                        .scrollContentBackground(.hidden).scrollDisabled(true)
+                        .frame(width: 300, height: UserDefaults.standard.bool(forKey: "sampleOffDevice") ? 270 : 170)
+                        .glass(in: RoundedRectangle(cornerRadius: 22, style: .continuous), interactive: false)
+                        .padding(.leading, 12).padding(.bottom, 80)
+                }
             }
             .navigationTitle("giratina").navigationBarTitleDisplayMode(.inline)
         }

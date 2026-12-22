@@ -62,6 +62,31 @@ enum DictationRules {
     }
 }
 
+/// The language the mic listens in: German or English, nothing else yet.
+enum DictationLanguage: String, CaseIterable, Identifiable {
+    case german = "de-DE"
+    case english = "en-US"
+
+    /// Where the switch in + keeps the choice across launches.
+    static let key = "dictationLanguage"
+    var id: String { rawValue }
+    var title: String { self == .german ? "Deutsch" : "English" }
+
+    /// The switch's choice, else the first German or English among the keyboards then the preferred languages
+    /// ("de-CH", "en_GB", "emoji" as UIKit gives them), else English.
+    static func pick(saved: String?, languages: [String]) -> DictationLanguage {
+        if let saved, let chosen = DictationLanguage(rawValue: saved) { return chosen }
+        for code in languages {
+            switch code.lowercased().prefix(while: \.isLetter) {
+            case "de": return .german
+            case "en": return .english
+            default: continue
+            }
+        }
+        return .english
+    }
+}
+
 /// The line under the composer: the agent's model, effort and access ("Opus 5.5 · High · Auto").
 /// One switch, as the user hasn't decided yet whether it stays.
 enum ComposerCaption {

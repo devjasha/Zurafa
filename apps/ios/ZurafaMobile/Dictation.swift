@@ -11,8 +11,12 @@ import SwiftUI
     /// Recent loudness, oldest first, 0...1: the pixel sound track.
     @Published private(set) var levels: [Float] = []
     static let kept = 48
+    /// German or English: the switch in +, else the keyboards and preferred languages (DictationLanguage.pick).
+    @Published private(set) var language: DictationLanguage
+    /// The language can't be heard on this iPhone: no recognizer, or only one that would send the audio to a server.
+    @Published private(set) var offDevice = false
 
-    private let recognizer = SFSpeechRecognizer(locale: .current)
+    private var recognizer: SFSpeechRecognizer?
     private let engine = AVAudioEngine()
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
@@ -31,6 +35,9 @@ import SwiftUI
     #endif
 
     init() {
+        language = DictationLanguage.pick(saved: UserDefaults.standard.string(forKey: DictationLanguage.key),
+                                          languages: UITextInputMode.activeInputModes.compactMap(\.primaryLanguage) + Locale.preferredLanguages)
+        recognizer = SFSpeechRecognizer(locale: Locale(identifier: language.rawValue))
         refresh()
         // A call, Siri or another app's audio ends it.
         interruptions = NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] _ in
@@ -40,7 +47,17 @@ import SwiftUI
 
     deinit { if let interruptions { NotificationCenter.default.removeObserver(interruptions) } }
 
+    /// The switch in +: ends any dictation, then listens in `language` from the next tap on, after relaunches too.
+    func use(_ language: DictationLanguage) {
+        stop()
+        UserDefaults.standard.set(language.rawValue, forKey: DictationLanguage.key)
+        self.language = language
+        recognizer = SFSpeechRecognizer(locale: Locale(identifier: language.rawValue))
+        refresh()
+    }
+
     func refresh() {
+        offDevice = recognizer?.supportsOnDeviceRecognition != true
         #if DEBUG
         if Self.sampling { available = true; return }
         #endif
@@ -142,7 +159,7 @@ import SwiftUI
         (base, self.write, written, levels) = (draft, write, draft, [])
         listening = true
         AccessibilityNotification.Announcement("Dictating").post()
-        let words = "Look at the failing composer tests and fix them".split(separator: " ")
+        let words = (language == .german ? "Schau dir die fehlschlagenden Tests im Composer an" : "Look at the failing composer tests and fix them").split(separator: " ")
         sampler = Task { [weak self] in
             var tick = 0
             while !Task.isCancelled {

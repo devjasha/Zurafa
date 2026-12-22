@@ -51,4 +51,16 @@ final class ComposerRulesTests: XCTestCase {
         XCTAssertEqual(ComposerCaption.text(model: "Opus 5.5", effort: nil, access: "Auto"), "Opus 5.5 · Auto")
         XCTAssertNil(ComposerCaption.text(model: nil, effort: nil, access: nil))
     }
+
+    func testDictationLanguageSavedThenKeyboardThenPreferredElseEnglish() {
+        XCTAssertEqual(DictationLanguage.pick(saved: "de-DE", languages: ["en-US"]), .german)
+        XCTAssertEqual(DictationLanguage.pick(saved: "en-US", languages: ["de-DE"]), .english)
+        // A keyboard that isn't a language, then a German keyboard, ahead of an English preferred language.
+        XCTAssertEqual(DictationLanguage.pick(saved: nil, languages: ["emoji", "de-CH", "en-GB"]), .german)
+        XCTAssertEqual(DictationLanguage.pick(saved: nil, languages: ["fr-FR", "en_GB", "de"]), .english)
+        // An unknown saved value goes by the languages; no German or English at all gives English.
+        XCTAssertEqual(DictationLanguage.pick(saved: "fr-FR", languages: ["de-DE"]), .german)
+        XCTAssertEqual(DictationLanguage.pick(saved: nil, languages: ["fr-FR", "ja-JP"]), .english)
+        XCTAssertEqual(DictationLanguage.pick(saved: nil, languages: []), .english)
+    }
 }
