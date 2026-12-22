@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('zurafa', {
   captainFolder: (name) => ipcRenderer.send('captain-folder', name),
   look: () => ipcRenderer.invoke('look'),
   chrome: (c) => ipcRenderer.send('chrome', c),
+  appIcon: (id) => ipcRenderer.send('app-icon', id),
   branch: (dir) => ipcRenderer.invoke('branch', dir),
   models: (agent) => ipcRenderer.invoke('models', agent),
   type: (pane, text, enter) => ipcRenderer.invoke('type', pane, text, enter),

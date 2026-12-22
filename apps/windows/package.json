@@ -18,6 +18,7 @@
       "*.js",
       "index.html",
       "style.css",
+      "icons/*",
       "!test.js",
       "!smoke.js",
       { "from": "../macos/Sources/Zurafa/Resources", "to": ".", "filter": ["brands/*", "themes/*", "Themes-LICENSE.txt"] },

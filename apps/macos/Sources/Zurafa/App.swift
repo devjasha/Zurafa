@@ -12,7 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject, SPUU
 
     func applicationDidFinishLaunching(_ n: Notification) {
         NSApp.setActivationPolicy(.regular)
-        NSApp.applicationIconImage = appIcon
+        NSApp.applicationIconImage = AppIcons.image(UserDefaults.standard.string(forKey: AppIcons.key))
         NSApp.activate(ignoringOtherApps: true)
         CLIInstaller.offerInstallIfNeeded()
         LidAwake.shared.start()

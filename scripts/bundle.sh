@@ -82,6 +82,7 @@ if ! otool -l "$app/Contents/MacOS/$executable_name" | grep -q '@executable_path
   install_name_tool -add_rpath '@executable_path/../Frameworks' "$app/Contents/MacOS/$executable_name"
 fi
 cp -R "$root/apps/macos/Sources/Zurafa/Resources/brands" "$app/Contents/Resources/brands"
+cp -R "$root/apps/macos/Sources/Zurafa/Resources/AppIcons" "$app/Contents/Resources/AppIcons"
 cp "$root/apps/macos/Sources/Zurafa/Resources/zurafa-star.png" "$app/Contents/Resources/zurafa-star.png"
 cp "$root/apps/macos/Sources/Zurafa/Resources/zurafa-menubar.png" "$app/Contents/Resources/zurafa-menubar.png"
 cp "$root/apps/macos/Sources/Zurafa/Resources/SymbolsNerdFontMono-Regular.ttf" "$app/Contents/Resources/SymbolsNerdFontMono-Regular.ttf"

@@ -144,6 +144,20 @@ let appIcon: NSImage = Bundle.main.image(forResource: "AppIcon")
     ?? ZurafaResources.image(named: "Zurafa-iOS-Default-1024@1x")
     ?? NSImage()
 
+/// The Dock icon picked in Settings. Original is today's AppIcon; the rest are Resources/AppIcons/<id>.png, set on the
+/// running app only: the signed bundle never changes, so Finder, Launchpad and Spotlight keep the original.
+enum AppIcons {
+    static let key = "appIcon"
+    static let all: [(id: String, label: String)] = [("original", "Original"), ("christmas", "Christmas"), ("evergreen", "Evergreen"),
+                                                     ("midnight", "Midnight"), ("pastel", "Pastel"), ("mint", "Mint"), ("sunset", "Sunset")]
+
+    /// Unknown ids and a missing file fall back to the original.
+    static func image(_ id: String?) -> NSImage {
+        guard let id, id != "original", all.contains(where: { $0.id == id }) else { return appIcon }
+        return ZurafaResources.image(named: id, subdirectory: "AppIcons") ?? appIcon
+    }
+}
+
 /// One visible indicator per OSC 7501 record, including nested records.
 struct StatusDot: View {
     let item: StatusItem

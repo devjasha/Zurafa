@@ -712,3 +712,11 @@ test('pixel avatars: a name keeps its drawing, retired ids show their replacemen
     entei: ['ghost', 0x8E4EC6], latias: ['owl', 0x12A594], rayquaza: ['knight', 0x12A594], boss: ['wizard', 0x8E4EC6] };
   for (const [name, [avatar, rgb]] of Object.entries(before)) assert.deepEqual(page.zurPixel(name), { art: art(avatar), rgb }, name);
 });
+
+test('a saved app icon is one of the shipped ones, else the original', () => {
+  const fs = require('fs');
+  const { appIcons, appIconId } = require('./guard');
+  for (const id of appIcons) for (const ext of ['png', 'ico']) assert.ok(fs.existsSync(`${__dirname}/icons/${id}.${ext}`), `${id}.${ext}`);
+  assert.equal(appIconId('{"id":"christmas"}'), 'christmas');
+  for (const bad of ['', '{', 'null', '{"id":"neon"}', '{"id":"../icon"}', '{"id":["mint"]}']) assert.equal(appIconId(bad), 'original', bad);
+});

@@ -38,6 +38,9 @@ struct SettingsView: View {
                         Text("Changes the Mac's theme too.")
                     }
                 }
+                if UIApplication.shared.supportsAlternateIcons {
+                    Section("App Icon") { AppIconPicker() }
+                }
                 Section {
                     Stepper("Font Size: \(Int(fontSize)) pt", value: $fontSize, in: 9...24)
                     Toggle("Keep Screen On", isOn: $keepAwake)
@@ -92,6 +95,46 @@ struct SettingsView: View {
         case .failed: "Not connected"
         case .idle: "Idle"
         }
+    }
+}
+
+/// Original is today's AppIcon; the rest are the alternates ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES lists (AppIcons/*.icon).
+struct AppIconPicker: View {
+    static let icons: [(id: String, name: String?, label: String)] = [
+        ("original", nil, "Original"), ("christmas", "ZurafaChristmas", "Christmas"), ("evergreen", "ZurafaEvergreen", "Evergreen"),
+        ("midnight", "ZurafaMidnight", "Midnight"), ("pastel", "ZurafaPastel", "Pastel"), ("mint", "ZurafaMint", "Mint"), ("sunset", "ZurafaSunset", "Sunset"),
+    ]
+    // The system keeps the choice; this mirrors it so the ring moves when a switch succeeds.
+    @State private var current = UIApplication.shared.alternateIconName
+    @State private var failure: String?
+
+    var body: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 4), spacing: 14) {
+            ForEach(Self.icons, id: \.id) { icon in
+                let on = icon.name == current
+                Button {
+                    Task {
+                        do { try await UIApplication.shared.setAlternateIconName(icon.name); current = icon.name }
+                        catch { failure = error.localizedDescription }
+                    }
+                } label: {
+                    VStack(spacing: 4) {
+                        Image("IconPreview-\(icon.id)").resizable().frame(width: 50, height: 50)
+                            .clipShape(RoundedRectangle(cornerRadius: 11.5, style: .continuous))
+                            .padding(3)
+                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(on ? Color.accentColor : .clear, lineWidth: 2.5))
+                        Text(icon.label).font(.caption2).foregroundStyle(on ? Color.accentColor : .primary).lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(icon.label)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(.vertical, 6)
+        .alert("Couldn't Change the Icon", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+            Button("OK") {}
+        } message: { Text(failure ?? "") }
     }
 }
 

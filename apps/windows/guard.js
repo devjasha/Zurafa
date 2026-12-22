@@ -48,4 +48,10 @@ function orchRefusal(args) {
   return `not a zurafa-orch command this app runs: ${cmd}`;
 }
 
-module.exports = { kinds, paneId, captainName, orchRefusal };
+/** The window icons in icons/: original is today's icon.png, the rest the colour variants. */
+const appIcons = ['original', 'christmas', 'evergreen', 'midnight', 'pastel', 'mint', 'sunset'];
+/** The saved choice (app-icon.json): a broken file or an unknown id is the original. */
+function appIconId(raw) {
+  try { const { id } = JSON.parse(raw); return appIcons.includes(id) ? id : 'original'; } catch { return 'original'; }
+}
+module.exports = { kinds, paneId, captainName, orchRefusal, appIcons, appIconId };

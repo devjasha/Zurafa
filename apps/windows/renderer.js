@@ -1035,6 +1035,7 @@ function newChat() {
 }
 
 const SETTINGS = [['General', 'gear', '#8e8e93'], ['Server', 'server', '#5856d6'], ['Remote', 'globe', '#af52de'], ['Hermes', 'spark', '#7a5af8'], null, ['Interface', 'window', '#32ade6'], ['Themes', 'palette', '#ff2d55'], null, ['Terminal', 'terminal', '#333333'], ['Shortcuts', 'command', '#8e8e93']];
+const APP_ICONS = [['original', 'Original'], ['christmas', 'Christmas'], ['evergreen', 'Evergreen'], ['midnight', 'Midnight'], ['pastel', 'Pastel'], ['mint', 'Mint'], ['sunset', 'Sunset']];
 const SHORTCUTS = [['Command palette', 'P'], ['Change session', 'K'], ['New session', 'N'], ['New tab', 'T'], ['New chat', 'O'], ['Hermes', 'G'], ['Chat or terminal', 'M'], ['Split right', 'D'], ['Split down', 'E'], ['Close pane', 'W'], ['Zoom pane', 'Z'], ['Float or dock pane', 'F'], ['Hide pane', 'H'], ['Jump to pane needing you', 'J'], ['Answer next approval', 'Y'], ['Vertical or horizontal tabs', 'L'], ['Toggle sidebar', 'B'], ['Light or dark', 'A'], ['Copy', 'C'], ['Paste', 'V']];
 async function settings(pane = settings.pane || 'General') {
   settings.pane = pane;
@@ -1077,7 +1078,15 @@ async function settings(pane = settings.pane || 'General') {
     page.append(box(...hosts.map((h) => row(`${h.label} (${h.user ? `${h.user}@` : ''}${h.hostname})`, btn('Remove', () => request({ type: 'hosts.remove', host_id: h.id }).then(again, fail)))), row(hosts.length ? '' : 'No SSH hosts saved', btn('Add SSH host…', addHost))));
   } else if (pane === 'Hermes') await hermesSettings(page, { box, row, btn, check, fail, again });
   else if (pane === 'Interface') page.append(box(select('Appearance', Look.mode, [['system', 'Follow System'], ['light', 'Light'], ['dark', 'Dark']], (v) => Look.set('appearance', v))), el('h3', '', 'Window'), box(select('Focused pane background', Look.solid ? 'solid' : 'transparent', [['solid', 'Solid'], ['transparent', 'Transparent']], (v) => Look.set('focusedPane', v))), el('h3', '', 'Tabs'), box(select('Layout', Look.get('tabs', 'horizontal'), [['horizontal', 'Horizontal'], ['vertical', 'Vertical']], (v) => { sideHidden = false; Look.set('tabs', v); }), check('Show Zur Workspaces', showZurWorkspaces(), (on) => Look.set('zurWorkspaces', on ? 'show' : 'hide'))),
-    el('p', '', 'Off: each Zur\'s own workspace folds into its row in the sidebar\'s Zurs, and comes last in the workspace picker.'));
+    el('p', '', 'Off: each Zur\'s own workspace folds into its row in the sidebar\'s Zurs, and comes last in the workspace picker.'),
+    el('h3', '', 'App icon'), add(el('div', 'formbox icongrid'), ...APP_ICONS.map(([id, label]) => {
+      const b = el('button', id === Look.appIcon ? 'on' : ''), img = el('img');
+      Object.assign(img, { src: `icons/${id}.png`, alt: '' });
+      b.append(img, el('span', '', label));
+      b.setAttribute('aria-pressed', String(id === Look.appIcon));
+      b.onclick = () => { Look.appIcon = id; zurafa.appIcon(id); again(); };
+      return b;
+    })), el('p', '', 'Changes the window and taskbar icon. A pinned shortcut shows the original until Zurafa runs.'));
   else if (pane === 'Themes') page.append(box(select('Theme', Look.get('theme', ''), [['', 'Default'], ...Object.keys(Look.themes).map((n) => [n, n])], (v) => Look.set('theme', v))), el('p', '', 'A theme decides light or dark for the whole window.'));
   else if (pane === 'Terminal') page.append(box(select('Font size', String(Look.fontSize), [...new Set([10, 11, 12, 13, 14, 15, 16, 18, 20, 24, Look.fontSize])].sort((a, b) => a - b).map((n) => [String(n), String(n)]), (v) => Look.set('fontSize', v))), el('h3', '', 'Panes'), box(slider('Gap', 'gap', Look.number('gap', 8, 64), 64), slider('Padding', 'padding', Look.number('padding', 12, 64), 64), slider('Corner radius', 'radius', Look.number('radius', 10, 40), 40)));
   else page.append(box(...SHORTCUTS.map(([t, k]) => row(t, el('kbd', '', `Ctrl+Shift+${k}`))), row('Next tab', el('kbd', '', 'Ctrl+Tab')), row('Settings', el('kbd', '', 'Ctrl+,'))));

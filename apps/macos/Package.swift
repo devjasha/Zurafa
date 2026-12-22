@@ -29,7 +29,7 @@ let package = Package(
                 .product(name: "GhosttyVt", package: "GhosttyVt"),
             ],
             resources: [.copy("Resources/Zurafa-iOS-Default-1024@1x.png"), .copy("Resources/zurafa-star.png"), .copy("Resources/zurafa-menubar.png"),
-                        .copy("Resources/brands"),
+                        .copy("Resources/brands"), .copy("Resources/AppIcons"),
                         .copy("Resources/SymbolsNerdFontMono-Regular.ttf"), .copy("Resources/SymbolsNerdFont-LICENSE.txt"),
                         .copy("Resources/themes"), .copy("Resources/Themes-LICENSE.txt"), .copy("Resources/Ghostty-LICENSE.txt")]),
         .testTarget(name: "ZurafaTests", dependencies: ["Zurafa"]),

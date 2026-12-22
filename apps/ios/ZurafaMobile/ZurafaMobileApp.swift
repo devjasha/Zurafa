@@ -16,7 +16,10 @@ struct ZurafaMobileApp: App {
     var body: some Scene {
         WindowGroup {
             #if DEBUG
-            if UserDefaults.standard.string(forKey: "sampleComposer") != nil { SampleComposer() } else if UserDefaults.standard.bool(forKey: "sampleNotes") { SampleNotes() } else if UserDefaults.standard.bool(forKey: "sampleZurs") { SampleZurs() } else { app }
+            if UserDefaults.standard.string(forKey: "sampleComposer") != nil { SampleComposer() } else if UserDefaults.standard.bool(forKey: "sampleNotes") { SampleNotes() } else if UserDefaults.standard.bool(forKey: "sampleZurs") { SampleZurs() } else if UserDefaults.standard.bool(forKey: "sampleSettings") {
+                // `-sampleIcon ZurafaChristmas` switches the icon as a tap in the picker would; once launched, or iOS cancels it.
+                SettingsView().task { if let name = UserDefaults.standard.string(forKey: "sampleIcon") { try? await Task.sleep(for: .seconds(1)); try? await UIApplication.shared.setAlternateIconName(name) } }
+            } else { app }
             #else
             app
             #endif

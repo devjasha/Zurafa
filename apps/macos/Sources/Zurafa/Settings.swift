@@ -187,6 +187,7 @@ private struct AppearancePane: View {
                     Text("Dark").tag(AppearanceMode.dark)
                 }
             }
+            AppIconSection()
             Section("Window") {
                 ConfigSlider(title: "Window opacity", key: "window-opacity", value: ws.style.windowOpacity, range: 0.3...1, step: 0.05)
                 ConfigSlider(title: "Unfocused pane opacity", key: "unfocused-pane-opacity", value: ws.style.unfocusedPaneOpacity, range: 0.2...1, step: 0.05)
@@ -234,6 +235,42 @@ private struct AppearancePane: View {
                 ConfigSlider(title: "Opacity", key: "background-image-opacity", value: ws.style.backgroundImageOpacity,
                              range: 0.05...0.65, step: 0.01)
             }
+        }
+    }
+}
+
+/// A grid of the app icons; a click sets the Dock icon at once.
+struct AppIconSection: View {
+    @AppStorage(AppIcons.key) private var choice = "original"
+
+    var body: some View {
+        Section {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+                ForEach(AppIcons.all, id: \.id) { icon in
+                    let on = icon.id == choice || (icon.id == "original" && !AppIcons.all.contains { $0.id == choice })
+                    Button {
+                        choice = icon.id
+                        NSApp.applicationIconImage = AppIcons.image(icon.id)
+                    } label: {
+                        VStack(spacing: 4) {
+                            Image(nsImage: AppIcons.image(icon.id)).resizable().frame(width: 52, height: 52)
+                            Text(icon.label).font(.caption)
+                        }
+                        .padding(6)
+                        .frame(maxWidth: .infinity)
+                        .background(on ? Color.accentColor.opacity(0.15) : .clear, in: RoundedRectangle(cornerRadius: 8))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(icon.label)
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+        } header: {
+            Text("App Icon")
+        } footer: {
+            Text("Changes the Dock icon while Zurafa runs. Finder, Launchpad and Spotlight keep showing the original.")
+                .foregroundStyle(.secondary)
         }
     }
 }

@@ -7,7 +7,7 @@ const { encode, decoder } = require('./frames');
 const { piModels } = require('./model');
 const { trusted, feedURL } = require('./update');
 const { copyOut } = require('./appimage');
-const { kinds, paneId, captainName, orchRefusal } = require('./guard');
+const { kinds, paneId, captainName, orchRefusal, appIcons, appIconId } = require('./guard');
 const { MAX, OWN, readFiles, plainPath, gate, asks } = require('./attach');
 const preview = require('./preview');
 
@@ -131,7 +131,19 @@ ipcMain.on('preview-close', (e) => { if (own(e)) pages.close(); });
 const resources = app.isPackaged ? __dirname : path.join(__dirname, '../macos/Sources/Zurafa/Resources');
 const readAll = (dir, ext) => Object.fromEntries(fs.readdirSync(path.join(resources, dir)).filter((f) => f.endsWith(ext) && !f.startsWith('.'))
   .map((f) => [f.slice(0, f.length - ext.length), fs.readFileSync(path.join(resources, dir, f), 'utf8')]));
-ipcMain.handle('look', (e) => (own(e) ? { brands: readAll('brands', '.svg'), themes: readAll('themes', ''), home: os.homedir(), version: app.getVersion() } : null));
+ipcMain.handle('look', (e) => (own(e) ? { brands: readAll('brands', '.svg'), themes: readAll('themes', ''), home: os.homedir(), version: app.getVersion(), appIcon } : null));
+
+// Kept here, not in the page's storage: the window needs it before the page loads. Only the window and taskbar change;
+// pinned shortcuts and the Linux launcher keep the exe's icon. An .ico on Windows holds the small sizes the taskbar draws.
+const iconFile = () => path.join(app.getPath('userData'), 'app-icon.json');
+const iconPath = (id) => path.join(__dirname, 'icons', `${id}.${win32 ? 'ico' : 'png'}`);
+let appIcon = 'original';
+ipcMain.on('app-icon', (e, id) => {
+  if (!own(e) || !appIcons.includes(id)) return;
+  appIcon = id;
+  window.setIcon(nativeImage.createFromPath(iconPath(id)));
+  try { fs.writeFileSync(iconFile(), JSON.stringify({ id })); } catch { /* applies until quit */ }
+});
 
 const color = (c) => (/^#[0-9a-f]{6}$/i.test(c) ? c : '#141c24');
 /** Colors the window and the minimize, maximize and close buttons Electron draws over the top bar on Windows and Linux. */
@@ -230,7 +242,9 @@ app.whenReady().then(() => {
   // Windows shows notifications only for the id the installer's Start menu shortcut carries.
   if (win32) app.setAppUserModelId('app.zurafa.Zurafa');
   Menu.setApplicationMenu(null);
+  try { appIcon = appIconId(fs.readFileSync(iconFile(), 'utf8')); } catch { /* never chosen */ }
   window = new BrowserWindow({
+    ...(appIcon !== 'original' && { icon: iconPath(appIcon) }),
     width: 1200, height: 780, minWidth: 760, minHeight: 480, backgroundColor: '#141c24', title: 'Zurafa',
     titleBarStyle: 'hidden', titleBarOverlay: win32 || linux ? { color: '#141c24', symbolColor: '#e6edf2', height: 40 } : true,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false },

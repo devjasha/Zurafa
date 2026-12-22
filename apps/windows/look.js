@@ -45,8 +45,8 @@ const Look = {
     Look.onChange();
   },
   async load() {
-    const { brands, themes, home, version } = await zurafa.look();
-    Object.assign(Look, { brands, home, version, themes: Object.fromEntries(Object.entries(themes).map(([k, v]) => [k, Model.theme(v)])) });
+    const { brands, themes, home, version, appIcon } = await zurafa.look();
+    Object.assign(Look, { brands, home, version, appIcon, themes: Object.fromEntries(Object.entries(themes).map(([k, v]) => [k, Model.theme(v)])) });
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => Look.apply());
     Look.apply();
   },
