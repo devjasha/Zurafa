@@ -1,9 +1,9 @@
-version: 0.1.67
+version: 0.1.68
 files:
-  - url: https://github.com/devjasha/Zurafa/releases/download/v0.1.67-windows-preview.20/Zurafa-0.1.67-windows-x64-setup.exe
-    sha512: YZISq2nShUGUjv60DviZFUjsvNAewT+/pDz2LGbl0GKP36nO60KbQn1NY3pIx2hAucrco1joAI+i19P/LX1IVw==
-    size: 126970912
-path: https://github.com/devjasha/Zurafa/releases/download/v0.1.67-windows-preview.20/Zurafa-0.1.67-windows-x64-setup.exe
-sha512: YZISq2nShUGUjv60DviZFUjsvNAewT+/pDz2LGbl0GKP36nO60KbQn1NY3pIx2hAucrco1joAI+i19P/LX1IVw==
-releaseDate: '2026-12-21T21:59:44.000Z'
-signature: qPxFe0CvMlQjgW8XwvB6Lsft7rGYc4gzXwCmCA8JgzkQ5qzi2DEBlIn4OukTTbbEORrh6LvzHsHKhOp5WF44Cg==
+  - url: https://github.com/devjasha/Zurafa/releases/download/v0.1.68-windows-preview.21/Zurafa-0.1.68-windows-x64-setup.exe
+    sha512: LSQwC2UE3okrGHbyydd68M7z+Ho9aHKBcmbDC2KGfIJmnd6b+zvwTt7RVHKm2FsJMmDyAuJEgwHa2JNCf3rzPQ==
+    size: 128820271
+path: https://github.com/devjasha/Zurafa/releases/download/v0.1.68-windows-preview.21/Zurafa-0.1.68-windows-x64-setup.exe
+sha512: LSQwC2UE3okrGHbyydd68M7z+Ho9aHKBcmbDC2KGfIJmnd6b+zvwTt7RVHKm2FsJMmDyAuJEgwHa2JNCf3rzPQ==
+releaseDate: '2026-12-22T12:07:07.000Z'
+signature: WjTZ5TxI7e3tOCQIeCqw7epnW4sEeW+VRxZRPc0nzO9UzGJ1pb1c1rCHDHQCIMV9FUz1C3F+/C5ZQwT4RMPtCw==

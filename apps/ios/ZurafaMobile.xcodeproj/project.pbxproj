@@ -338,7 +338,7 @@
 				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "ZurafaChristmas ZurafaEvergreen ZurafaMidnight ZurafaPastel ZurafaMint ZurafaSunset";
 				CODE_SIGN_ENTITLEMENTS = ZurafaMobile.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 33;
+				CURRENT_PROJECT_VERSION = 34;
 				DEVELOPMENT_TEAM = K8T3LW283A;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
@@ -371,7 +371,7 @@
 				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "ZurafaChristmas ZurafaEvergreen ZurafaMidnight ZurafaPastel ZurafaMint ZurafaSunset";
 				CODE_SIGN_ENTITLEMENTS = ZurafaMobile.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 33;
+				CURRENT_PROJECT_VERSION = 34;
 				DEVELOPMENT_TEAM = K8T3LW283A;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
@@ -401,7 +401,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 33;
+				CURRENT_PROJECT_VERSION = 34;
 				DEVELOPMENT_TEAM = K8T3LW283A;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "ZurafaAgents-Info.plist";
@@ -425,7 +425,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 33;
+				CURRENT_PROJECT_VERSION = 34;
 				DEVELOPMENT_TEAM = K8T3LW283A;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "ZurafaAgents-Info.plist";

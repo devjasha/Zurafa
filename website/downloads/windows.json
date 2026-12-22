@@ -1,40 +1,40 @@
 {
- "version": "0.1.67",
+ "version": "0.1.68",
  "channel": "preview",
- "preview": 20,
- "tag": "v0.1.67-windows-preview.20",
- "released": "2026-12-21",
- "notes": "https://github.com/devjasha/Zurafa/releases/tag/v0.1.67-windows-preview.20",
+ "preview": 21,
+ "tag": "v0.1.68-windows-preview.21",
+ "released": "2026-12-22",
+ "notes": "https://github.com/devjasha/Zurafa/releases/tag/v0.1.68-windows-preview.21",
  "files": [
   {
    "arch": "arm64",
    "kind": "setup",
    "primary": true,
-   "url": "https://github.com/devjasha/Zurafa/releases/download/v0.1.67-windows-preview.20/Zurafa-0.1.67-windows-arm64-setup.exe",
-   "size": 120086780,
-   "sha256": "89f45376b72474e3e2c8178a521185d563fa3074482a77dd717c548981b410b9"
+   "url": "https://github.com/devjasha/Zurafa/releases/download/v0.1.68-windows-preview.21/Zurafa-0.1.68-windows-arm64-setup.exe",
+   "size": 121901979,
+   "sha256": "b2ea6a641aa96b1524e49e6dc6739fcc95ea6b520cfb021e0470b3d793cbde6c"
   },
   {
    "arch": "arm64",
    "kind": "zip",
-   "url": "https://github.com/devjasha/Zurafa/releases/download/v0.1.67-windows-preview.20/Zurafa-0.1.67-windows-arm64.zip",
-   "size": 156512963,
-   "sha256": "7fa31142ac31b484eeb869948080374151b978aa0dc0caae321cc9071df1d2c5"
+   "url": "https://github.com/devjasha/Zurafa/releases/download/v0.1.68-windows-preview.21/Zurafa-0.1.68-windows-arm64.zip",
+   "size": 159104978,
+   "sha256": "d7ccbc14fad8c3a10f6d6206baebb461ce5346bcdc45fe7864d36bfe6efe6f75"
   },
   {
    "arch": "x64",
    "kind": "setup",
    "primary": true,
-   "url": "https://github.com/devjasha/Zurafa/releases/download/v0.1.67-windows-preview.20/Zurafa-0.1.67-windows-x64-setup.exe",
-   "size": 126970912,
-   "sha256": "35fee21a0d55c6992d617b61ffb8d01523bc7d05af3984dac2ddb78670e5cd4f"
+   "url": "https://github.com/devjasha/Zurafa/releases/download/v0.1.68-windows-preview.21/Zurafa-0.1.68-windows-x64-setup.exe",
+   "size": 128820271,
+   "sha256": "00cb04c4bf1ff11495d0438a323e31daa6d1e32757b589c9a4e589ddf06b3090"
   },
   {
    "arch": "x64",
    "kind": "zip",
-   "url": "https://github.com/devjasha/Zurafa/releases/download/v0.1.67-windows-preview.20/Zurafa-0.1.67-windows-x64.zip",
-   "size": 160191307,
-   "sha256": "673805a601bffe28d549a2bd23f2a798f966c340fcb190095eff8f7fd82941ac"
+   "url": "https://github.com/devjasha/Zurafa/releases/download/v0.1.68-windows-preview.21/Zurafa-0.1.68-windows-x64.zip",
+   "size": 162793055,
+   "sha256": "74f35cbed4a0122d8e29ce9d5f3aeb7bb6ab93890eb26387fa225cb35a3cd59b"
   }
  ]
 }
