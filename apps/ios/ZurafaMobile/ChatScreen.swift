@@ -98,9 +98,10 @@ extension BlockSnapshot {
                 if !lines.isEmpty || over {
                     var log = over ? ChatLog() : self.log
                     log.add((over ? pages.lines : lines).map { Data($0.utf8) })
-                    // New lines rise into place once the chat has loaded; its history lands at once.
-                    if self.log.items.isEmpty || UIAccessibility.isReduceMotionEnabled { self.log = log }
-                    else { withAnimation(.snappy(duration: 0.3)) { self.log = log } }
+                    // New lines fade in once the chat has loaded; its history lands at once, and a read that only changed
+                    // lines already shown (a result, the last step in place) moves nothing.
+                    if over || self.log.items.isEmpty || UIAccessibility.isReduceMotionEnabled || log.items.last?.id == self.log.items.last?.id { self.log = log }
+                    else { withAnimation(ChatMotion.ease(ChatMotion.step)) { self.log = log } }
                 }
             }
             // shortcut: polls while the chat shows; have the daemon push lines as events if this lags.
@@ -153,6 +154,8 @@ struct PhoneChat: View {
     @State private var previewing: PreviewRequest?
     /// When the agent last stopped: its turn stays live until the answer is read, or `ChatLog.hold` passed.
     @State private var endedAt: Date?
+    /// When the last turn stopped being live, so its work folds after the answer came in.
+    @State private var answeredAt: Date?
     @Environment(\.scenePhase) private var phase
 
     init(pane: String, block: BlockSnapshot?, remote: RemoteHost?, composerHeight: Binding<CGFloat>, besideBar: Bool = true) {
@@ -197,7 +200,7 @@ struct PhoneChat: View {
                     }
                     ForEach(Array(turns.enumerated()).suffix(shown), id: \.element.id) { i, turn in
                         PhoneTurn(turn: turn, name: name, program: program, live: held && i == turns.count - 1, record: record,
-                                  dir: block?.foreground?.cwd ?? block?.folder)
+                                  dir: block?.foreground?.cwd ?? block?.folder, answered: i == turns.count - 1 ? answeredAt : nil)
                     }
                     if live && turns.isEmpty {
                         Label("\(name) working…", systemImage: "circle.dotted").foregroundStyle(.secondary).font(.subheadline)
@@ -252,6 +255,7 @@ struct PhoneChat: View {
         // when the agent starts or stops.
         .task(id: "\(ObjectIdentifier(feed)) \(fast)") { await feed.run(pane, fast: fast) }
         .onChange(of: live) { was, now in endedAt = was && !now ? Date() : nil }
+        .onChange(of: held) { was, now in answeredAt = was && !now ? Date() : nil }
         // Ends the hold of a turn that stopped without an answer (Esc, an error, a last tool call) even if nothing else redraws.
         .task(id: endedAt) {
             guard endedAt != nil else { return }
@@ -349,15 +353,19 @@ struct PhoneChat: View {
 }
 
 /// Opens at the newest message and keeps it in view as the chat grows and as the keyboard comes up.
-/// iOS 18 keeps the bottom anchored itself: no jump per new line, and a reader scrolled up stays put.
+/// iOS 18 keeps the bottom anchored itself while the reader is there (pinned): no jump per new line, nor when an
+/// answer's work folds above it. A reader scrolled up to read is anchored at the top instead, so nothing moves under them.
 private struct StaysAtBottom: ViewModifier {
     let proxy: ScrollViewProxy
     let count: Int
     let result: String?
+    @State private var pinned = true
 
     func body(content: Content) -> some View {
         if #available(iOS 18, *) {
-            content.defaultScrollAnchor(.bottom).defaultScrollAnchor(.bottom, for: .sizeChanges)
+            content.defaultScrollAnchor(.bottom).defaultScrollAnchor(pinned ? .bottom : .top, for: .sizeChanges)
+                // Changes only as the reader scrolls, never during a fold: the anchor holds for the whole of one.
+                .onScrollGeometryChange(for: Bool.self) { $0.visibleRect.maxY >= $0.contentSize.height - 40 } action: { pinned = $1 }
         } else {
             content.defaultScrollAnchor(.bottom)
                 .onChange(of: count) { proxy.scrollTo("end", anchor: .bottom) }
@@ -856,13 +864,20 @@ struct PhoneTurn: View {
     let record: ProgramStatus?
     /// The pane's folder, which the changed files are shown under.
     let dir: String?
+    /// When the turn stopped being live: its work folds only after the answer came in (`FoldAfter`).
+    var answered: Date?
     @State private var open: Bool?
     @State private var finished = 0
+    /// Redraws when the fold after the answer starts and ends.
+    @State private var tick = 0
+    @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.pixelAvatar) private var avatar
     @Environment(\.zurPhoto) private var photo
 
     var body: some View {
-        let shown = open ?? live
+        let _ = tick
+        let after = live ? .none : FoldAfter.phase(answered, still: still)
+        let shown = open ?? (live || after == .held)
         VStack(alignment: .leading, spacing: 8) {
             ForEach(Array(turn.notes.enumerated()), id: \.offset) { _, note in
                 switch note.kind {
@@ -882,58 +897,66 @@ struct PhoneTurn: View {
                         .padding(.horizontal, 12).padding(.vertical, 8)
                         .background(Color.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     }
-                    .transition(.asymmetric(insertion: .scale(scale: 0.9, anchor: .bottomTrailing).combined(with: .opacity), removal: .opacity))
+                    .transition(.rise.animation(ChatMotion.ease(ChatMotion.user)))
                 }
             }
             // With an avatar (Hermes) or a picture (a Zur) every answer shows it, work or not.
             if live || !turn.work.isEmpty || ((avatar != nil || photo != nil) && turn.answer != nil) {
-                Button { withAnimation(.snappy) { open = !shown } } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: shown ? "chevron.down" : "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(.secondary).frame(width: 14)
-                        // While the agent works its star turns in place of the glyph; when it answers, it bursts back.
-                        ZStack {
-                            if let photo {
-                                ZurPhoto(image: photo, working: live)
-                            } else if live {
-                                WorkingStar(waiting: record?.state == "blocked").transition(.scale(scale: 0.3).combined(with: .opacity))
-                            } else {
-                                Group {
-                                    if let avatar { PixelAvatarView(avatar: avatar.avatar, color: avatar.color) }
-                                    else { ProgramGlyph(program: program).foregroundStyle(program.badge.color.map { Color(hex: $0) } ?? .primary) }
+                // The work hangs under its line, spacing included, so a fold leaves nothing behind.
+                VStack(alignment: .leading, spacing: 0) {
+                    Button { withAnimation(.snappy) { open = !shown } } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: shown ? "chevron.down" : "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(.secondary).frame(width: 14)
+                            // While the agent works its star turns in place of the glyph; when it answers, it bursts back.
+                            ZStack {
+                                if let photo {
+                                    ZurPhoto(image: photo, working: live)
+                                } else if live {
+                                    WorkingStar(waiting: record?.state == "blocked").transition(.scale(scale: 0.3).combined(with: .opacity))
+                                } else {
+                                    Group {
+                                        if let avatar { PixelAvatarView(avatar: avatar.avatar, color: avatar.color) }
+                                        else { ProgramGlyph(program: program).foregroundStyle(program.badge.color.map { Color(hex: $0) } ?? .primary) }
+                                    }
+                                    .transition(.scale(scale: 0.3).combined(with: .opacity))
                                 }
-                                .transition(.scale(scale: 0.3).combined(with: .opacity))
+                                SparkleBurst(trigger: finished)
                             }
-                            SparkleBurst(trigger: finished)
+                            .frame(width: photo == nil ? 14 : 22, height: photo == nil ? 14 : 22)
+                            .animation(.spring(duration: 0.4, bounce: 0.15), value: live)
+                            if live {
+                                TimelineView(.periodic(from: .now, by: 1)) { ctx in Text(liveTitle(ctx.date)).contentTransition(.numericText()) }
+                                    .shimmer()
+                            } else {
+                                Text(title)
+                            }
                         }
-                        .frame(width: photo == nil ? 14 : 22, height: photo == nil ? 14 : 22)
-                        .animation(.spring(duration: 0.4, bounce: 0.5), value: live)
-                        if live {
-                            TimelineView(.periodic(from: .now, by: 1)) { ctx in Text(liveTitle(ctx.date)).contentTransition(.numericText()) }
-                                .shimmer()
-                        } else {
-                            Text(title)
+                        .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(turn.work.isEmpty)
+                    if shown || (open == nil && after == .folding) {
+                        // Folded frame by frame, so the chat's bottom anchor follows it.
+                        Collapse(shown: shown ? 1 : 0) {
+                            VStack(alignment: .leading, spacing: 14) {
+                                ForEach(turn.steps) { PhoneWorkStep(step: $0, live: live).transition($0.isTools ? .opacity.animation(ChatMotion.ease(ChatMotion.step)) : .identity) }
+                            }
+                            .padding(.leading, 10)
+                            .overlay(alignment: .leading) { Rectangle().fill(Color.primary.opacity(0.15)).frame(width: 1) }
+                            .padding(.leading, 6)
+                            .padding(.top, 8)
                         }
+                        .clipped()
+                        .opacity(shown ? 1 : 0)
                     }
-                    .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                }
-                .buttonStyle(.plain)
-                .disabled(turn.work.isEmpty)
-                if shown {
-                    VStack(alignment: .leading, spacing: 14) {
-                        ForEach(turn.steps) { PhoneWorkStep(step: $0, live: live).transition($0.isTools ? .rise : .identity) }
-                    }
-                    .padding(.leading, 10)
-                    .overlay(alignment: .leading) { Rectangle().fill(Color.primary.opacity(0.15)).frame(width: 1) }
-                    .padding(.leading, 6)
                 }
             }
             if let answer = turn.answer {
                 // The answer is plain text, full width: the phone has none to spare for a box.
-                PhoneMarkdown(text: answer.text).equatable()
-                    .streamIn(answer.arrived, length: answer.text.count)
+                // Its blocks come in one after another (`reveal`).
+                PhoneMarkdown(text: answer.text, since: answer.arrived).equatable()
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .flyIn(answer.arrived)
-                    .transition(.opacity)
+                    .transition(.identity)
                 HStack(spacing: 10) {
                     Button { UIPasteboard.general.string = answer.text } label: { Image(systemName: "doc.on.doc") }
                         .buttonStyle(.plain).accessibilityLabel("Copy the answer")
@@ -945,14 +968,15 @@ struct PhoneTurn: View {
                 // Where the answer will be, so the chat doesn't jump when it comes. Never while the agent waits on
                 // the user: the card stays the last thing.
                 HopDots().frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
-                    .transition(.opacity)
+                    .transition(.opacity.animation(ChatMotion.ease(ChatMotion.step)))
                     .accessibilityLabel("\(name) is working")
             }
             let changed = turn.changedFiles
             if !changed.isEmpty { PhoneChangedFiles(files: changed, edits: turn.work.filter(\.ok).flatMap(\.edits), dir: dir) }
         }
-        // The work folds and the answer takes the dots' place together, also when only the agent's state changed.
-        .animation(.easeOut(duration: 0.25), value: live)
+        // The answer takes the dots' place, also when only the agent's state changed; the work folds after it.
+        .animation(still ? nil : ChatMotion.ease(ChatMotion.morph), value: live)
+        .task(id: answered) { await FoldAfter.run(answered, still: still) { tick += 1 } }
         .onChange(of: live) { was, now in if was && !now { finished += 1 } }
     }
 
@@ -1062,8 +1086,7 @@ private struct PhoneWorkRow: View {
         } else {
             // What the agent says between its steps: its own words, so as readable as its answer.
             PhoneMarkdown(text: item.text).equatable()
-                .streamIn(item.arrived, length: item.text.count)
-                .flyIn(item.arrived)
+                .fadeIn(item.arrived)
         }
     }
 
@@ -1251,50 +1274,55 @@ private struct PhoneEditDiff: View {
 struct PhoneMarkdown: View, Equatable {
     let text: String
     var ink = Color.primary
+    /// When an answer came in: its blocks appear one after another (`reveal`).
+    var since: Date?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ForEach(Array(MarkdownBlock.parse(text).enumerated()), id: \.offset) { _, block in
-                switch block {
-                case .heading(let level, let t):
-                    Text(markdown(t)).font(level == 1 ? .title3.weight(.semibold) : level == 2 ? .headline : .body.weight(.semibold))
-                        .padding(.top, level <= 2 ? 4 : 0)
-                case .paragraph(let t):
-                    Text(markdown(t))
-                case .list(let items):
-                    VStack(alignment: .leading, spacing: 4) {
-                        ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                Text(item.marker).foregroundStyle(ink.opacity(0.7)).monospacedDigit()
-                                Text(markdown(item.text))
-                            }
-                            .padding(.leading, CGFloat(item.depth) * 16)
-                        }
-                    }
-                case .quote(let t):
-                    Text(markdown(t)).foregroundStyle(ink.opacity(0.7))
-                        .padding(.leading, 12)
-                        .overlay(alignment: .leading) { Rectangle().fill(ink.opacity(0.2)).frame(width: 3) }
-                case .code(_, let code):
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        Text(code).font(.footnote.monospaced()).fixedSize().padding(10)
-                    }
-                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                case .table(let rows):
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
-                            ForEach(Array(rows.enumerated()), id: \.offset) { i, row in
-                                GridRow { ForEach(Array(row.enumerated()), id: \.offset) { _, cell in Text(markdown(cell)).fontWeight(i == 0 ? .semibold : nil) } }
-                                if i == 0 { Divider() }
+            ForEach(Array(MarkdownBlock.parse(text).enumerated()), id: \.offset) { i, block in
+                Group {
+                    switch block {
+                    case .heading(let level, let t):
+                        Text(markdown(t)).font(level == 1 ? .title3.weight(.semibold) : level == 2 ? .headline : .body.weight(.semibold))
+                            .padding(.top, level <= 2 ? 4 : 0)
+                    case .paragraph(let t):
+                        Text(markdown(t))
+                    case .list(let items):
+                        VStack(alignment: .leading, spacing: 4) {
+                            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                    Text(item.marker).foregroundStyle(ink.opacity(0.7)).monospacedDigit()
+                                    Text(markdown(item.text))
+                                }
+                                .padding(.leading, CGFloat(item.depth) * 16)
                             }
                         }
-                        .font(.subheadline)
-                        .padding(10)
+                    case .quote(let t):
+                        Text(markdown(t)).foregroundStyle(ink.opacity(0.7))
+                            .padding(.leading, 12)
+                            .overlay(alignment: .leading) { Rectangle().fill(ink.opacity(0.2)).frame(width: 3) }
+                    case .code(_, let code):
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            Text(code).font(.footnote.monospaced()).fixedSize().padding(10)
+                        }
+                        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    case .table(let rows):
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
+                                ForEach(Array(rows.enumerated()), id: \.offset) { i, row in
+                                    GridRow { ForEach(Array(row.enumerated()), id: \.offset) { _, cell in Text(markdown(cell)).fontWeight(i == 0 ? .semibold : nil) } }
+                                    if i == 0 { Divider() }
+                                }
+                            }
+                            .font(.subheadline)
+                            .padding(10)
+                        }
+                        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    case .rule:
+                        Divider()
                     }
-                    .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                case .rule:
-                    Divider()
                 }
+                .reveal(since, block: i)
             }
         }
         .font(.body)
