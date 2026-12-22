@@ -384,6 +384,7 @@ extension Captains {
 /// A pane's chat; a Zur's shows its name and picture on its turns.
 struct PaneChat: View {
     @ObservedObject private var zurs = Captains.shared
+    @EnvironmentObject private var ws: Workspace
     let pane: String
     let meta: PaneMeta
     let host: String?
@@ -401,6 +402,8 @@ struct PaneChat: View {
             .environment(\.chatZurs, zur == nil ? zurs.list.filter { $0.host?.id == host }.map(Captains.chatZur) : [])
             // Notes from other Zurs show their faces, in a Zur's own chat too.
             .environment(\.chatFaces, zurs.list.map(zurs.chatFace))
+            // An approval note's Review shows that pane, where its own card answers; a remote chat's panes are on its host.
+            .environment(\.chatOpenPane, host == nil ? { ws.jump(to: $0) } : nil)
     }
 }
 

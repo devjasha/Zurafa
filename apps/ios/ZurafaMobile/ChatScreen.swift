@@ -200,7 +200,7 @@ struct PhoneChat: View {
                     }
                     ForEach(Array(turns.enumerated()).suffix(shown), id: \.element.id) { i, turn in
                         PhoneTurn(turn: turn, name: name, program: program, live: held && i == turns.count - 1, record: record,
-                                  dir: block?.foreground?.cwd ?? block?.folder, answered: i == turns.count - 1 ? answeredAt : nil)
+                                  dir: block?.foreground?.cwd ?? block?.folder, pane: pane, answered: i == turns.count - 1 ? answeredAt : nil)
                     }
                     if live && turns.isEmpty {
                         Label("\(name) working…", systemImage: "circle.dotted").foregroundStyle(.secondary).font(.subheadline)
@@ -213,6 +213,8 @@ struct PhoneChat: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .modifier(StaysAtBottom(proxy: proxy, count: feed.log.items.count, result: feed.log.items.last?.result))
+            // The composer grew (a line, the keyboard, a question card): the last message stays above it.
+            .onChange(of: composerHeight) { proxy.scrollTo("end", anchor: .bottom) }
         }
         .environment(\.zurPhoto, zur.flatMap { zurs.photos[$0.id] })
         .safeAreaInset(edge: .bottom) {
@@ -235,7 +237,10 @@ struct PhoneChat: View {
                 PreviewChip(pane: pane) { previewing = $0 }
                 // Above the composer's top left, not squeezed between it and the keyboard.
                 HStack(spacing: 12) {
-                    if let cwd = block?.foreground?.cwd { Label(URL(fileURLWithPath: cwd).lastPathComponent, systemImage: "folder") }
+                    // Not for "/" (a Zur's own folder) or a home folder: those say nothing.
+                    if let cwd = block?.foreground?.cwd, cwd != "/", cwd.wholeMatch(of: /\/(?:Users|home)\/[^\/]+\/?|\/root\/?/) == nil {
+                        Label(URL(fileURLWithPath: cwd).lastPathComponent, systemImage: "folder")
+                    }
                     if let problem { Text(problem).foregroundStyle(.red).lineLimit(1) }
                     Spacer(minLength: 0)
                     if live { ProgressView().controlSize(.small) }
@@ -246,6 +251,7 @@ struct PhoneChat: View {
             .padding(.horizontal, 12).padding(.bottom, 8)
             // Full width: into the pane bar's column, which ends above the composer.
             .padding(TerminalScreen.barEdge, besideBar ? -TerminalScreen.barWidth : 0)
+            .composerBackdrop()
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
         }
         .sheet(item: $previewing) { preview in
@@ -348,6 +354,29 @@ struct PhoneChat: View {
                 changed = before
                 problem = "Could not change that"
             }
+        }
+    }
+}
+
+extension View {
+    /// Behind the composer and what sits above it: the chat's background, fading in over 24 pt, so messages scrolled
+    /// under it don't show through the composer's glass.
+    func composerBackdrop() -> some View { modifier(ComposerBackdrop()) }
+}
+
+private struct ComposerBackdrop: ViewModifier {
+    @ObservedObject private var mac = MacClient.shared
+    @Environment(\.colorScheme) private var scheme
+    func body(content: Content) -> some View {
+        let fill = (mac.appearance?.colors(scheme)).map { Color(hex: $0.background) } ?? Color(uiColor: .systemBackground)
+        content.background(alignment: .top) {
+            VStack(spacing: 0) {
+                LinearGradient(colors: [fill.opacity(0), fill], startPoint: .top, endPoint: .bottom).frame(height: 24)
+                fill
+            }
+            .padding(.top, -24)
+            .ignoresSafeArea(edges: .bottom)
+            .allowsHitTesting(false)
         }
     }
 }
@@ -498,7 +527,7 @@ struct PhoneComposer<Menus: View>: View {
         // The picks are already on the Mac: kept as the @-mentions they are sent as, so the saved draft holds them.
         .onDisappear {
             dictation.stop()
-            if images == nil, !attached.isEmpty { draft = (attached.map { "@" + $0.path } + [draft]).joined(separator: " "); attached = [] }
+            if images == nil, !attached.isEmpty { draft = (attached.map { "@" + $0.path } + [draft]).joined(separator: "\n"); attached = [] }
         }
         .attachments(photos: $photos, files: $files, pane: pane) { attached += $0 }
         // Above the composer in the layout, so the keyboard lifts it too; the composer stays at the bottom.
@@ -615,7 +644,9 @@ extension PhoneComposer {
         dictation.stop()
         sent += 1
         if images == nil, !attached.isEmpty {
-            draft = (attached.map { "@" + $0.path } + [draft]).joined(separator: " ")
+            // Shown in the sent bubble at once, from the phone's own copy.
+            for pick in attached { if let image = pick.image { PhoneShots.remember(pick.path, image) } }
+            draft = (attached.map { "@" + $0.path } + [draft]).joined(separator: "\n")
             attached = []
         }
         send()
@@ -814,20 +845,22 @@ struct AgentMenus: View {
     }
 }
 
-/// A note another Zur or a crew agent sent (NoteCard), with the sender's picture and its pixel avatar as a badge;
-/// else a dot. "NAME@HOST" is the Zur on that host, else any of that name, this machine's first.
+/// A note another Zur or a crew agent sent: how a turn went as one line, words as a bubble with the sender's face
+/// (NoteEvent, NoteBubble). "NAME@HOST" is the Zur on that host, else any of that name, this machine's first. Review
+/// opens the pane, where its own approval card answers.
 private struct PhoneNoteRow: View {
     let note: UserNote
-    let to: String
     let at: Date?
     @ObservedObject private var captains = PhoneCaptains.shared
 
     var body: some View {
         let s = noteSender(note.from)
         let zur = captains.list.first { $0.name == s.name && $0.host?.name == s.host } ?? captains.list.first { $0.name == s.name }
-        NoteCard(note: note, color: zur?.pixel.color, to: to, at: at, size: 15) {
-            if let zur { PhoneZurFace(photo: captains.photos[zur.id], name: zur.name, size: 30, pixel: zur.pixel) }
-            else { NoteDot(color: nil) }
+        if let status = noteStatus(note.text) {
+            NoteEvent(name: s.name, status: status, pixel: zur?.pixel, at: at, size: 15,
+                      review: status.pane.map { pane in { MacClient.shared.openPane = pane } })
+        } else {
+            NoteBubble(name: s.name, text: note.text, pixel: zur?.pixel, size: 15)
         }
     }
 }
@@ -864,9 +897,12 @@ struct PhoneTurn: View {
     let record: ProgramStatus?
     /// The pane's folder, which the changed files are shown under.
     let dir: String?
+    /// The pane, whose workspace's host holds its screenshots.
+    var pane: String? = nil
     /// When the turn stopped being live: its work folds only after the answer came in (`FoldAfter`).
     var answered: Date?
     @State private var open: Bool?
+    @State private var viewing: PhoneShot?
     @State private var finished = 0
     /// Redraws when the fold after the answer starts and ends.
     @State private var tick = 0
@@ -881,16 +917,15 @@ struct PhoneTurn: View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(Array(turn.notes.enumerated()), id: \.offset) { _, note in
                 switch note.kind {
-                case .note: PhoneNoteRow(note: note, to: name, at: turn.start)
+                case .note: PhoneNoteRow(note: note, at: turn.start)
                 case .summary: PhoneSummaryLine(text: note.text)
                 case .user:
                     HStack {
                         Spacer(minLength: 48)
                         VStack(alignment: .leading, spacing: 6) {
-                            ForEach(note.images, id: \.self) { _ in
-                                Label("Screenshot", systemImage: "photo").font(.caption).foregroundStyle(.secondary)
-                                    .padding(.horizontal, 8).padding(.vertical, 4)
-                                    .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                            if !note.images.isEmpty {
+                                SentShots(paths: note.images, width: 220, load: { await PhoneShots.thumb($0, pane: pane) }) { viewing = PhoneShot(path: $0) }
+                                    .padding(.horizontal, -8).padding(.top, -4)
                             }
                             if !note.text.isEmpty { Text(note.text).textSelection(.enabled) }
                         }
@@ -978,6 +1013,7 @@ struct PhoneTurn: View {
         .animation(still ? nil : ChatMotion.ease(ChatMotion.morph), value: live)
         .task(id: answered) { await FoldAfter.run(answered, still: still) { tick += 1 } }
         .onChange(of: live) { was, now in if was && !now { finished += 1 } }
+        .sheet(item: $viewing) { PhoneShotSheet(path: $0.path, pane: pane) }
     }
 
     private var title: String {
@@ -991,6 +1027,94 @@ struct PhoneTurn: View {
         if record?.state == "blocked" { return record?.msg ?? "Waiting for you" }
         guard let start = turn.start else { return "\(name) working…" }
         return "\(name) working for \(duration(now.timeIntervalSince(start)))"
+    }
+}
+
+/// A sent screenshot opened full screen.
+struct PhoneShot: Identifiable {
+    let path: String
+    var id: String { path }
+}
+
+/// Screenshots the user sent, as the chat shows them: from the Mac's daemon (`ui.paste_thumb`; a remote workspace's from
+/// its host), kept by path for the app's life. What this phone sent itself shows at once from its own copy.
+@MainActor enum PhoneShots {
+    private static let cache = NSCache<NSString, UIImage>()
+
+    static func remember(_ path: String, _ image: UIImage) { cache.setObject(image, forKey: path as NSString) }
+
+    /// A thumbnail at most 512 px a side; nil when the Mac no longer has it (or can't be asked).
+    static func thumb(_ path: String, pane: String?) async -> CGImage? {
+        if let image = cache.object(forKey: path as NSString) { return image.cgImage }
+        guard let image = await fetch(path, max: 512, pane: pane) else { return nil }
+        cache.setObject(image, forKey: path as NSString)
+        return image.cgImage
+    }
+
+    /// The whole image (`max` 0), for the full-screen view; the thumbnail when that fails.
+    static func full(_ path: String, pane: String?) async -> UIImage? {
+        if let image = await fetch(path, max: 0, pane: pane) { return image }
+        return cache.object(forKey: path as NSString)
+    }
+
+    private static func fetch(_ path: String, max: Int, pane: String?) async -> UIImage? {
+        var request: [String: JSONValue] = ["type": .string("ui.paste_thumb"), "path": .string(path), "max": .number(Double(max))]
+        if let pane, let home = MacClient.shared.sessions.first(where: { $0.blocks[pane] != nil }), home.remote != nil { request["session"] = .string(home.sessionID) }
+        return (try? await MacClient.shared.request(request).data).flatMap(UIImage.init(data:))
+    }
+}
+
+/// A sent screenshot full screen: pinch or double-tap to zoom, drag when zoomed, share.
+private struct PhoneShotSheet: View {
+    let path: String
+    let pane: String?
+    @State private var image: UIImage?
+    @State private var loading = true
+    @State private var zoom: CGFloat = 1
+    @State private var offset: CGSize = .zero
+    @GestureState private var pinch: CGFloat = 1
+    @GestureState private var drag: CGSize = .zero
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let image {
+                    Image(uiImage: image).resizable().scaledToFit()
+                        .scaleEffect(zoom * pinch)
+                        .offset(x: offset.width + drag.width, y: offset.height + drag.height)
+                        .gesture(MagnifyGesture().updating($pinch) { v, state, _ in state = v.magnification }
+                            .onEnded { v in
+                                zoom = min(max(zoom * v.magnification, 1), 6)
+                                if zoom == 1 { offset = .zero }
+                            })
+                        .simultaneousGesture(DragGesture().updating($drag) { v, state, _ in if zoom > 1 { state = v.translation } }
+                            .onEnded { v in if zoom > 1 { offset.width += v.translation.width; offset.height += v.translation.height } })
+                        .onTapGesture(count: 2) { withAnimation(.snappy) { zoom = zoom > 1 ? 1 : 2.5; offset = .zero } }
+                        .accessibilityLabel("Screenshot")
+                } else if loading {
+                    ProgressView()
+                } else {
+                    ContentUnavailableView("Screenshot no longer on the Mac", systemImage: "photo")
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.black.ignoresSafeArea())
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+                if let image {
+                    ToolbarItem(placement: .primaryAction) {
+                        ShareLink(item: Image(uiImage: image), preview: SharePreview("Screenshot", image: Image(uiImage: image)))
+                    }
+                }
+            }
+            .toolbarBackground(.hidden, for: .navigationBar)
+        }
+        .preferredColorScheme(.dark)
+        .task {
+            image = await PhoneShots.full(path, pane: pane)
+            loading = false
+        }
     }
 }
 
@@ -1450,7 +1574,7 @@ struct SampleComposer: View {
 
     var body: some View {
         var log = ChatLog()
-        log.add(SampleNotes.lines.prefix(2).map { Data($0.utf8) })
+        log.add(SampleNotes.lines.map { Data($0.utf8) })
         let settings = AgentSettings(model: "Opus 5.5", effort: "high", mode: state == "access" ? "bypassPermissions" : "auto")
         return NavigationStack {
             ScrollView {
@@ -1459,12 +1583,14 @@ struct SampleComposer: View {
                 }
                 .padding()
             }
+            .defaultScrollAnchor(.bottom)
             .safeAreaInset(edge: .bottom) {
                 PhoneComposer(draft: $draft, focus: $composing, agent: "claude", keys: { _ in }, fullAccess: settings.mode == "bypassPermissions",
                               caption: AgentMenuItems.caption(agent: "claude", settings: settings), send: { draft = "" }) {
                     AgentMenuItems(agent: "claude", program: .claude, settings: settings, change: { _ in })
                 }
                 .padding(.horizontal, 12).padding(.bottom, 8)
+                .composerBackdrop()
             }
             .overlay(alignment: .bottomLeading) {
                 if state == "language" {
@@ -1488,8 +1614,11 @@ struct SampleNotes: View {
     static let lines = [
         #"{"kind":"user","id":"u1","text":"Is the approval card fix through review?","at":"2026-12-17T14:05:00Z"}"#,
         #"{"kind":"assistant","id":"a1","text":"Reshiram is on the second fix; Victini rechecks it next.","at":"2026-12-17T14:05:40Z"}"#,
-        #"{"kind":"user","id":"u2","text":"<zurafa from=\"captain reshiram\">P8 fix 2 is in: 0d9ba01 on rs-approval-chat, not pushed. The keyboard now belongs to one specific prompt; if it changes, the card lets go and focus returns to the message box.</zurafa>\n<zurafa from=\"t6 zur: reshiram\">finished its turn: The second chat card fix is in…</zurafa>\n<zurafa from=\"captain victini\">Recheck of 0d9ba01: OK. The chat card's keyboard is now tied to one prompt on both the Mac and the web.</zurafa>\n<zurafa from=\"t45 fix-paste\">48 tests pass</zurafa>","at":"2026-12-17T14:09:00Z"}"#,
+        #"{"kind":"user","id":"u2","text":"<zurafa from=\"captain reshiram\">P8 fix 2 is in: 0d9ba01 on rs-approval-chat, not pushed. The keyboard now belongs to one specific prompt; if it changes, the card lets go and focus returns to the message box.</zurafa>\n<zurafa from=\"t6 zur: reshiram\">finished its turn: The second chat card fix is in…</zurafa>\n<zurafa from=\"captain victini\">Recheck of 0d9ba01: OK. The chat card's keyboard is now tied to one prompt on both the Mac and the web.</zurafa>\n<zurafa from=\"t45 fix-paste\">48 tests pass</zurafa>\n<zurafa from=\"t7 zur: reshiram\">is blocked (permission); see zurafa read t7</zurafa>\n<zurafa from=\"t9 zur: latias\">hit an error: xcodebuild failed (exit 65); see zurafa read t9</zurafa>","at":"2026-12-17T14:09:00Z"}"#,
         #"{"kind":"assistant","id":"a2","text":"Both are done: the fix is in and Victini says OK. Want me to merge it?","at":"2026-12-17T14:09:20Z"}"#,
+        #"{"kind":"user","id":"u3","text":"@/var/folders/tk/T/zurafa-paste-1797929543616962000.png Ich würde gerne das Design der Agenten Nachrichten bearbeiten.","at":"2026-12-17T14:10:00Z"}"#,
+        #"{"kind":"user","id":"u4","text":"@/var/folders/tk/T/zurafa-paste-0-gone.png\nUnd das hier von letzter Woche","at":"2026-12-17T14:11:00Z"}"#,
+        #"{"kind":"user","id":"u5","text":"@/var/folders/tk/T/zurafa-paste-2-logo.png\nDas Logo, freigestellt","at":"2026-12-17T14:12:00Z"}"#,
     ]
 
     var body: some View {
@@ -1502,12 +1631,29 @@ struct SampleNotes: View {
                 }
                 .padding()
             }
+            // `-sampleBottom YES`: the newest messages, as a chat opens.
+            .defaultScrollAnchor(UserDefaults.standard.bool(forKey: "sampleBottom") ? .bottom : .top)
             .navigationTitle("giratina").navigationBarTitleDisplayMode(.inline)
         }
         .modifier(MacLook())
         .onAppear {
+            // The screenshot sent in u3, as the phone keeps its own copy; u4's is gone.
+            PhoneShots.remember("/var/folders/tk/T/zurafa-paste-1797929543616962000.png", UIGraphicsImageRenderer(size: CGSize(width: 600, height: 400)).image { c in
+                UIColor(red: 0.13, green: 0.16, blue: 0.24, alpha: 1).setFill(); c.fill(CGRect(x: 0, y: 0, width: 600, height: 400))
+                UIColor(white: 1, alpha: 0.18).setFill(); UIBezierPath(roundedRect: CGRect(x: 40, y: 36, width: 520, height: 44), cornerRadius: 12).fill()
+                let card = UIBezierPath(roundedRect: CGRect(x: 40, y: 120, width: 400, height: 150), cornerRadius: 20)
+                UIColor(red: 0.95, green: 0.52, blue: 0.23, alpha: 0.18).setFill(); card.fill()
+                UIColor(red: 0.95, green: 0.52, blue: 0.23, alpha: 1).setStroke(); card.lineWidth = 4; card.stroke()
+            })
+            // u5's: a transparent PNG, which shows on the bubble.
+            let clear = UIGraphicsImageRendererFormat()
+            clear.opaque = false
+            PhoneShots.remember("/var/folders/tk/T/zurafa-paste-2-logo.png", UIGraphicsImageRenderer(size: CGSize(width: 400, height: 280), format: clear).image { _ in
+                UIColor(red: 0.95, green: 0.52, blue: 0.23, alpha: 1).setFill(); UIBezierPath(ovalIn: CGRect(x: 60, y: 40, width: 200, height: 200)).fill()
+                UIColor(red: 0.27, green: 0.65, blue: 0.35, alpha: 1).setFill(); UIBezierPath(roundedRect: CGRect(x: 180, y: 90, width: 170, height: 120), cornerRadius: 24).fill()
+            })
             let dir = UserDefaults.standard.string(forKey: "samplePhotos")
-            PhoneCaptains.shared.preview([("giratina", "owl", "purple"), ("reshiram", "fox", "orange"), ("victini", "cat", "red")].map { name, avatar, color in
+            PhoneCaptains.shared.preview([("giratina", "owl", "purple"), ("reshiram", "fox", "orange"), ("victini", "cat", "red"), ("latias", "slime", "green")].map { name, avatar, color in
                 var fields: [String: Any] = ["name": name, "pane": "t1", "status": "done", "message": "", "agent": "claude", "cwd": "/", "dir": "/", "digest": "", "crew": [] as [Any],
                                              "pixel": ["avatar": avatar, "color": color]]
                 if let data = dir.flatMap({ FileManager.default.contents(atPath: "\($0)/\(name).jpg") }) { fields["avatar"] = data.base64EncodedString() }

@@ -300,6 +300,18 @@ enum Request {
         #[serde(default)]
         session: Option<String>,
     },
+    /// A paste the chat shows (`ui.paste_image`'s file): a JPEG thumbnail at most `max` px a side, or with
+    /// `max` 0 the file itself. Only this user's `zurafa-paste-*` files in the temp folder (see `paste_thumb`).
+    #[serde(rename = "ui.paste_thumb")]
+    UiPasteThumb {
+        id: u64,
+        path: String,
+        #[serde(default = "thumb_side")]
+        max: u32,
+        /// A remote workspace: the paste is on that workspace's host, so that host's daemon makes it.
+        #[serde(default)]
+        session: Option<String>,
+    },
     /// The Mac app's UI actions, sent on connect and whenever "Allow agents to control Zurafa"
     /// changes; an empty list means control is off.
     #[serde(rename = "ui.actions.register")]
@@ -455,6 +467,91 @@ fn save_image(bytes: &[u8], name: Option<&str>) -> std::io::Result<String> {
     use crate::win::Mode;
     std::io::Write::write_all(&mut std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path)?, bytes)?;
     Ok(path.to_string_lossy().into_owned())
+}
+fn thumb_side() -> u32 {
+    512
+}
+/// The largest thumbnail side; a bigger `max` gets this.
+const THUMB_MAX: u32 = 1024;
+/// A paste's image as the chat shows it: `(base64, mime)`. Reads only a regular file, not a link, owned by this
+/// user, directly in the temp folder (both sides canonical: on macOS /var is a link to /private/var), named
+/// `zurafa-paste-*`, and PNG or JPEG by its bytes. Checked again on the opened file, so it can't be swapped
+/// between the check and the read. `max` 0 is the file itself (at most PASTE_MAX, whose base64 fits a frame); else
+/// at most `max` (1…THUMB_MAX) px a side, decoded only when its header says at most 16k px a side and 50 MP: a JPEG,
+/// or a PNG when it has transparent pixels.
+fn paste_thumb(path: &str, max: u32) -> Result<(String, &'static str), String> {
+    use std::io::Read;
+    let refused = || "not a paste".to_string();
+    let p = std::path::Path::new(path);
+    let name = p.file_name().and_then(|n| n.to_str()).ok_or_else(refused)?;
+    if !name.starts_with("zurafa-paste-") || name.contains(['/', '\\']) || !p.is_absolute() {
+        return Err(refused());
+    }
+    let dir = std::fs::canonicalize(p.parent().ok_or_else(refused)?).map_err(|_| refused())?;
+    if dir != std::fs::canonicalize(std::env::temp_dir()).map_err(|e| e.to_string())? {
+        return Err(refused());
+    }
+    let real = dir.join(name);
+    let plain = |m: &std::fs::Metadata| {
+        #[cfg(unix)]
+        let mine = std::os::unix::fs::MetadataExt::uid(m) == unsafe { libc::getuid() };
+        #[cfg(windows)]
+        let mine = true; // %TEMP% is per user
+        mine && m.is_file() && !m.file_type().is_symlink()
+    };
+    let gone = |e: std::io::Error| if e.kind() == std::io::ErrorKind::NotFound { "gone".to_string() } else { e.to_string() };
+    if !plain(&std::fs::symlink_metadata(&real).map_err(gone)?) {
+        return Err(refused());
+    }
+    let mut open = std::fs::OpenOptions::new();
+    open.read(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut open, libc::O_NOFOLLOW);
+    let file = open.open(&real).map_err(|_| refused())?;
+    let m = file.metadata().map_err(|e| e.to_string())?;
+    if !plain(&m) {
+        return Err(refused());
+    }
+    if m.len() > PASTE_MAX as u64 {
+        return Err("too large (over 11 MB)".into());
+    }
+    let mut bytes = Vec::with_capacity(m.len() as usize);
+    file.take(PASTE_MAX as u64 + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    let (format, mime) = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        (image::ImageFormat::Png, "image/png")
+    } else if bytes.starts_with(b"\xff\xd8\xff") {
+        (image::ImageFormat::Jpeg, "image/jpeg")
+    } else {
+        return Err("not a PNG or JPEG".into());
+    };
+    if bytes.len() > PASTE_MAX {
+        return Err("too large (over 11 MB)".into());
+    }
+    if max == 0 {
+        return Ok((B64.encode(&bytes), mime));
+    }
+    let max = max.min(THUMB_MAX);
+    let reader = || image::ImageReader::with_format(std::io::Cursor::new(&bytes), format);
+    let (w, h) = reader().into_dimensions().map_err(|e| e.to_string())?;
+    if w > 16_384 || h > 16_384 || w as u64 * h as u64 > 50_000_000 {
+        return Err("too many pixels".into());
+    }
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(16_384);
+    limits.max_image_height = Some(16_384);
+    limits.max_alloc = Some(512 << 20);
+    let mut decoder = reader();
+    decoder.limits(limits);
+    let img = decoder.decode().map_err(|e| e.to_string())?;
+    let img = if w > max || h > max { img.thumbnail(max, max) } else { img };
+    let mut out = Vec::new();
+    // JPEG has no alpha (a transparent PNG would turn black), so one that uses its alpha stays a PNG.
+    if img.color().has_alpha() && img.to_rgba8().pixels().any(|p| p[3] < 255) {
+        img.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).map_err(|e| e.to_string())?;
+        return Ok((B64.encode(out), "image/png"));
+    }
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 70).encode_image(&img.to_rgb8()).map_err(|e| e.to_string())?;
+    Ok((B64.encode(out), "image/jpeg"))
 }
 /// `[A-Za-z0-9._-]` only, no leading or trailing dots, at most 100 characters (the extension kept),
 /// and a Windows device name (CON, COM1…) gets a `_`.
@@ -808,6 +905,36 @@ async fn request(
                 let _ = late.send(reply).await;
             });
             return None;
+        }
+        Request::UiPasteThumb { id, path, max, session } => {
+            let remote = match session {
+                None => None,
+                Some(s) => match terms.dispatcher.snapshot().sessions.get(&s) {
+                    Some(s) => s.remote.as_ref().map(crate::hosts::ssh_destination),
+                    None => return Some(error(id, format!("no workspace {s:?}"))),
+                },
+            };
+            if let Some(dest) = remote {
+                let late = late.clone();
+                tokio::spawn(async move {
+                    let reply = match tokio::task::spawn_blocking(move || crate::remote::paste_thumb(&dest, path, max)).await {
+                        Ok(Ok(mut v)) => {
+                            v["id"] = json!(id);
+                            v
+                        }
+                        Ok(Err(e)) => error(id, e),
+                        Err(e) => error(id, e),
+                    };
+                    let _ = late.send(reply).await;
+                });
+                return None;
+            }
+            // Awaited here, so a client's decodes run one at a time, off the async threads.
+            match tokio::task::spawn_blocking(move || paste_thumb(&path, max)).await {
+                Ok(Ok((data, mime))) => json!({"id":id,"type":"ui.paste_thumb","data":data,"mime":mime}),
+                Ok(Err(e)) => error(id, e),
+                Err(e) => error(id, e),
+            }
         }
         Request::LayoutResume { id, block, agent, session } => {
             match zurafa_events::Resume::new(&agent, &session).and_then(|r| terms.dispatcher.set_resume(&block, r)) {
@@ -1200,6 +1327,129 @@ mod tests {
     fn a_paste_over_11_mb_is_refused() {
         assert!(save_image(&vec![0; PASTE_MAX], Some("ok.bin")).is_ok());
         assert_eq!(save_image(&vec![0; PASTE_MAX + 1], Some("big.bin")).unwrap_err().to_string(), "too large (over 11 MB)");
+    }
+    /// A paste in the temp folder: its path, removed with the guard.
+    struct Pasted(std::path::PathBuf);
+    impl Drop for Pasted {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir(&self.0);
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+    fn png(w: u32, h: u32) -> Vec<u8> {
+        let mut out = Vec::new();
+        image::DynamicImage::new_rgb8(w, h).write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).unwrap();
+        out
+    }
+    fn thumb_dims(b64: &str) -> (u32, u32) {
+        image::load_from_memory(&B64.decode(b64).unwrap()).map(|i| (i.width(), i.height())).unwrap()
+    }
+    #[test]
+    fn a_paste_thumb_is_a_small_jpeg_or_the_file() {
+        let shot = Pasted(save_image(&png(1200, 600), None).unwrap().into());
+        let path = shot.0.to_str().unwrap();
+        let (data, mime) = paste_thumb(path, 512).unwrap();
+        assert_eq!((mime, thumb_dims(&data)), ("image/jpeg", (512, 256)));
+        // max is clamped to 1024; a small image keeps its size.
+        assert_eq!(thumb_dims(&paste_thumb(path, 99_999).unwrap().0), (1024, 512));
+        let small = Pasted(save_image(&png(40, 30), None).unwrap().into());
+        assert_eq!(thumb_dims(&paste_thumb(small.0.to_str().unwrap(), 512).unwrap().0), (40, 30));
+        // 0 is the file itself.
+        assert_eq!(paste_thumb(path, 0).unwrap(), (B64.encode(png(1200, 600)), "image/png"));
+        // Through /var → /private/var on macOS: the canonical path works too.
+        let canonical = std::fs::canonicalize(&shot.0).unwrap();
+        assert!(paste_thumb(canonical.to_str().unwrap(), 64).is_ok());
+    }
+    #[test]
+    fn a_paste_thumb_reads_only_pastes() {
+        let tmp = std::env::temp_dir();
+        let other = Pasted(std::env::current_dir().unwrap().join("zurafa-paste-elsewhere.png"));
+        std::fs::write(&other.0, png(4, 4)).unwrap();
+        let dir = Pasted(tmp.join(format!("zurafa-paste-dir-{}", std::process::id())));
+        std::fs::create_dir(&dir.0).unwrap();
+        let nested = Pasted(dir.0.join("zurafa-paste-in.png"));
+        std::fs::write(&nested.0, png(4, 4)).unwrap();
+        let named = Pasted(tmp.join(format!("not-a-paste-{}.png", std::process::id())));
+        std::fs::write(&named.0, png(4, 4)).unwrap();
+        let text = Pasted(save_image(b"hello", Some("a.png")).unwrap().into());
+        for path in [
+            "../zurafa-paste-1.png".to_string(),
+            format!("{}/../zurafa-paste-1.png", tmp.display()),
+            other.0.display().to_string(),
+            "/etc/zurafa-paste-1.png".into(),
+            dir.0.display().to_string(),
+            nested.0.display().to_string(),
+            format!("{}/zurafa-paste-a/b.png", tmp.display()),
+            named.0.display().to_string(),
+            "zurafa-paste-1.png".into(),
+        ] {
+            assert!(paste_thumb(&path, 64).is_err(), "{path} was read");
+        }
+        assert_eq!(paste_thumb(text.0.to_str().unwrap(), 64).unwrap_err(), "not a PNG or JPEG");
+        assert_eq!(paste_thumb(&format!("{}/zurafa-paste-0-gone.png", tmp.display()), 64).unwrap_err(), "gone");
+    }
+    #[test]
+    fn a_transparent_paste_keeps_its_alpha() {
+        let mut logo = image::RgbaImage::new(800, 400);
+        for (x, _, p) in logo.enumerate_pixels_mut() {
+            *p = if x < 400 { image::Rgba([242, 133, 58, 255]) } else { image::Rgba([0, 0, 0, 0]) };
+        }
+        let mut bytes = Vec::new();
+        logo.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).unwrap();
+        let clear = Pasted(save_image(&bytes, None).unwrap().into());
+        let (data, mime) = paste_thumb(clear.0.to_str().unwrap(), 200).unwrap();
+        let thumb = image::load_from_memory(&B64.decode(data).unwrap()).unwrap().to_rgba8();
+        assert_eq!((mime, thumb.dimensions()), ("image/png", (200, 100)));
+        assert_eq!((thumb.get_pixel(10, 50)[3], thumb.get_pixel(190, 50)[3]), (255, 0), "clear stays clear, not black");
+        // An RGBA PNG with nothing transparent is still a small JPEG.
+        let opaque = image::RgbaImage::from_pixel(300, 300, image::Rgba([10, 20, 30, 255]));
+        let mut bytes = Vec::new();
+        opaque.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).unwrap();
+        let shot = Pasted(save_image(&bytes, None).unwrap().into());
+        assert_eq!(paste_thumb(shot.0.to_str().unwrap(), 200).unwrap().1, "image/jpeg");
+    }
+    #[cfg(unix)]
+    #[test]
+    fn a_paste_thumb_follows_no_link() {
+        let secret = Pasted(std::env::current_dir().unwrap().join(format!("id_ed25519-{}", std::process::id())));
+        std::fs::write(&secret.0, png(4, 4)).unwrap();
+        let link = Pasted(std::env::temp_dir().join(format!("zurafa-paste-link-{}.png", std::process::id())));
+        std::os::unix::fs::symlink(&secret.0, &link.0).unwrap();
+        assert_eq!(paste_thumb(link.0.to_str().unwrap(), 64).unwrap_err(), "not a paste");
+        assert_eq!(paste_thumb(link.0.to_str().unwrap(), 0).unwrap_err(), "not a paste");
+    }
+    #[test]
+    fn a_paste_thumb_refuses_a_bomb() {
+        // A PNG whose header declares 30000×30000 px: refused before it is decoded.
+        let mut ihdr = b"IHDR".to_vec();
+        ihdr.extend(30_000u32.to_be_bytes());
+        ihdr.extend(30_000u32.to_be_bytes());
+        ihdr.extend([8, 2, 0, 0, 0]);
+        let crc = ihdr.iter().fold(!0u32, |c, &b| (0..8).fold(c ^ b as u32, |c, _| if c & 1 == 1 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 }));
+        let mut bomb = b"\x89PNG\r\n\x1a\n".to_vec();
+        bomb.extend(13u32.to_be_bytes());
+        bomb.extend(&ihdr);
+        bomb.extend((!crc).to_be_bytes());
+        bomb.extend(png(1, 1)[33..].iter());
+        let bomb = Pasted(save_image(&bomb, None).unwrap().into());
+        assert_eq!(paste_thumb(bomb.0.to_str().unwrap(), 512).unwrap_err(), "too many pixels");
+    }
+    #[test]
+    fn an_original_paste_fits_one_frame() {
+        // The reply's JSON around the base64 is well under the 1 MB margin left.
+        assert!(PASTE_MAX.div_ceil(3) * 4 + (1 << 20) < crate::protocol::MAX_FRAME);
+    }
+    #[tokio::test]
+    async fn a_paste_thumb_is_a_ui_request() {
+        let terms = Terminals::new();
+        let mut app = Conn::new(&terms);
+        let shot = Pasted(save_image(&png(20, 10), None).unwrap().into());
+        let r = app.send(json!({"id":1,"type":"ui.paste_thumb","path":shot.0,"max":8})).await.unwrap();
+        assert_eq!((r["type"].as_str(), r["mime"].as_str(), thumb_dims(r["data"].as_str().unwrap())), (Some("ui.paste_thumb"), Some("image/jpeg"), (8, 4)));
+        let r = app.send(json!({"id":2,"type":"ui.paste_thumb","path":"/etc/passwd"})).await.unwrap();
+        assert_eq!(r, json!({"id":2,"type":"error","message":"not a paste"}));
+        let r = app.send(json!({"id":3,"type":"ui.paste_thumb","path":shot.0,"session":"nope"})).await.unwrap();
+        assert_eq!(r["message"], "no workspace \"nope\"");
     }
     #[tokio::test]
     async fn a_paste_names_its_workspace() {

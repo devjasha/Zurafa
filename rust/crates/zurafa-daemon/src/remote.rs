@@ -468,6 +468,17 @@ pub fn paste_image(dest: &[String], data: String, name: Option<String>) -> Resul
     reply?["path"].as_str().map(str::to_owned).ok_or_else(|| "The host saved no file".into())
 }
 
+/// A paste's thumbnail from the host it was saved on (its daemon's own `ui.paste_thumb`): the reply as it came.
+pub fn paste_thumb(dest: &[String], path: String, max: u32) -> Result<Value, String> {
+    let Conn { child, mut to, mut from } = reach(dest)?;
+    let reply = ask_on(&mut to, &mut from, 11, json!({"type":"ui.paste_thumb","path":path,"max":max}));
+    if let Some(mut child) = child {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    reply
+}
+
 /// A remote pane's agent chat, which only the host can read: reaches the remote daemon the way the
 /// pane does (direct, else SSH), finds the terminal whose foreground is process `pid` there, and
 /// hands `copy` a way to ask that daemon and the terminal's id (see chat.rs), until `copy` returns

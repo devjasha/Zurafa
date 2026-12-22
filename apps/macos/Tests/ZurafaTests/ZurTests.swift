@@ -1,5 +1,6 @@
 import CoreGraphics
 import XCTest
+import AgentChat
 @testable import Zurafa
 
 final class ZurTests: XCTestCase {
@@ -101,12 +102,26 @@ final class ZurTests: XCTestCase {
         XCTAssertEqual(picked.pixel.avatar, "fox")
         XCTAssertEqual(picked.pixel.color, "teal")
         XCTAssertEqual(try zur("api").pixel.avatar, Captain.pixel("api").avatar, "none picked: the one its name gives")
+        // A look saved before fox and wizard were redrawn shows their replacements.
+        XCTAssertEqual(PixelAvatar.of(picked.pixel.avatar).id, "penguin")
+        XCTAssertEqual(PixelAvatar.of(try zur("x", pixel: ["avatar": "wizard", "color": "red"]).pixel.avatar).id, "bear")
         let team = [picked, try zur("api", lead: "boss"), try zur("solo")]
         XCTAssertEqual(Captains.barFaces(team).zurs.map(\.name), ["boss", "solo"], "nobody working: the leads")
         XCTAssertFalse(Captains.barFaces(team).working)
         let busy = [picked, try zur("api", status: "working", lead: "boss"), try zur("solo")]
         XCTAssertEqual(Captains.barFaces(busy).zurs.map(\.name), ["api"])
         XCTAssertTrue(Captains.barFaces(busy).working)
+    }
+
+    func testANameKeepsItsPixelAvatarAsDrawingsAreAdded() {
+        // What each name gave over the first 10 drawings; fox and wizard are now penguin and bear. Windows' test.js checks the same.
+        let before = ["giratina": ("frog", "teal"), "reshiram": ("ghost", "orange"), "victini": ("fox", "red"), "ampharos": ("ghost", "yellow"),
+                      "entei": ("ghost", "purple"), "latias": ("owl", "teal"), "rayquaza": ("knight", "teal"), "boss": ("wizard", "purple")]
+        for (name, (avatar, color)) in before {
+            let now = Captain.pixel(name)
+            XCTAssertEqual(now.avatar, PixelAvatar.of(avatar).id, name)
+            XCTAssertEqual(now.color, color, name)
+        }
     }
 
     @MainActor func testATeamDashboardCountsTheWholeTeam() throws {
