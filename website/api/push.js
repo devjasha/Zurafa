@@ -76,6 +76,14 @@ function contentState(s) {
     permission: (a && a.permission) === true,
     prompt: prompt(a && a.prompt),
     hash: hash(a && a.hash),
+    // The redesign's fields (zurafa 0.1.68+); older phones ignore them.
+    zur: text(a && a.zur, 60),
+    avatar: text(a && a.avatar, 40),
+    tint: text(a && a.tint, 40),
+    task: text(a && a.task, 120),
+    activity: text(a && a.activity, 120),
+    question: text(a && a.question, 160),
+    since: Number.isFinite(a && a.since) ? a.since : undefined,
   }));
   return { agents, working: count(s && s.working), blocked: count(s && s.blocked) };
 }

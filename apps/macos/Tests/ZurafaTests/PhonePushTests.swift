@@ -6,6 +6,75 @@ import XCTest
 final class PhonePushTests: XCTestCase {
     private func masked(_ text: String) -> String { Secrets.mask(text) }
 
+    func testOnlyAnOpenPhoneHoldsPushesBackAndNeverAPermissionPrompt() {
+        XCTAssertTrue(PhonePush.goesOut(phoneOpen: false, permission: false), "app closed: every push")
+        XCTAssertFalse(PhonePush.goesOut(phoneOpen: true, permission: false), "app open: no finished or Zur pushes")
+        XCTAssertTrue(PhonePush.goesOut(phoneOpen: true, permission: true), "a prompt in another pane shows nowhere else in the app")
+        XCTAssertEqual(PhonePush.relay.absoluteString, "https://zurafa-website.vercel.app/api/push/", "no 308 round trip")
+    }
+
+    private func zur(_ name: String, lead: String? = nil) throws -> Captain {
+        var fields: [String: Any] = ["name": name, "agent": "claude", "cwd": "/", "dir": "/", "status": "idle", "message": "", "digest": "", "crew": [] as [Any]]
+        if let lead { fields["lead"] = lead }
+        return try JSONDecoder().decode(Captain.self, from: JSONSerialization.data(withJSONObject: fields))
+    }
+
+    private func meta(_ state: String, kind: String? = nil) -> PaneMeta {
+        var m = PaneMeta(program: .claude)
+        m.setStatus("claude", ProgramStatus(state: state, kind: kind, msg: "x", prompt: kind == nil ? nil : "a1"))
+        m.shown = "claude"
+        return m
+    }
+
+    /// The user, 2026-12-22: only the lead sends; the lead tells you when someone may not run something.
+    @MainActor func testOnlyTheLeadPushesButEveryPromptGoesFromIt() throws {
+        let (giratina, reshiram, victini) = (try zur("giratina"), try zur("reshiram", lead: "giratina"), try zur("victini", lead: "reshiram"))
+        let list = [giratina, reshiram, victini]
+        let (done, error, asks) = (meta("done"), meta("error"), meta("blocked", kind: "permission"))
+        XCTAssertTrue(PhonePush.pushes(done, zur: giratina, own: true, in: list), "lead finished")
+        XCTAssertTrue(PhonePush.pushes(error, zur: giratina, own: true, in: list), "lead error")
+        XCTAssertFalse(PhonePush.pushes(done, zur: reshiram, own: true, in: list), "member finished")
+        XCTAssertFalse(PhonePush.pushes(error, zur: reshiram, own: true, in: list), "member error")
+        XCTAssertFalse(PhonePush.pushes(done, zur: giratina, own: false, in: list), "the lead's crew pane")
+        XCTAssertFalse(PhonePush.pushes(done, zur: nil, own: false, in: list), "a plain pane while Zurs exist")
+        XCTAssertTrue(PhonePush.pushes(done, zur: nil, own: false, in: []), "a plain pane on a Mac without Zurs")
+        XCTAssertTrue(PhonePush.pushes(asks, zur: victini, own: false, in: list), "a member's crew prompt")
+        // Sent as the top of the team; a pane with no Zur under the only lead, else under its own name.
+        XCTAssertEqual(Captains.pushLead(of: victini, in: list)?.name, "giratina")
+        XCTAssertEqual(PhonePush.promptTitle(lead: "giratina", agent: "reshiram"), "Giratina: Reshiram needs approval")
+        XCTAssertEqual(PhonePush.promptTitle(lead: "giratina", agent: "giratina"), "Giratina needs approval")
+        XCTAssertEqual(Captains.pushLead(of: nil, in: list)?.name, "giratina", "the sole lead")
+        XCTAssertNil(Captains.pushLead(of: nil, in: list + [try zur("rayquaza")]), "two leads: none")
+        XCTAssertEqual(PhonePush.promptTitle(lead: nil, agent: "Claude Code"), "Claude Code needs approval")
+        // A bad captain.json can't hang the Mac.
+        let loop = [try zur("x", lead: "y"), try zur("y", lead: "x")]
+        XCTAssertNotNil(Captains.pushLead(of: loop[0], in: loop))
+        XCTAssertFalse(PhonePush.pushes(done, zur: loop[0], own: true, in: loop))
+    }
+
+    func testPushSubtitleNeverRepeatsTheZurOrItsWorkspace() {
+        XCTAssertEqual(PhonePush.subtitle(host: nil, session: "zur: giratina", tab: "zur: giratina", zur: "giratina"), "")
+        XCTAssertEqual(PhonePush.subtitle(host: nil, session: "zur: reshiram", tab: "dictation-de", zur: "reshiram"), "dictation-de")
+        XCTAssertEqual(PhonePush.subtitle(host: nil, session: "Work", tab: "Work", zur: nil), "Work")
+        XCTAssertEqual(PhonePush.subtitle(host: "box", session: "Work", tab: "api", zur: nil), "on box · Work · api")
+        XCTAssertEqual(PhonePush.subtitle(host: nil, session: "Work", tab: nil, zur: nil), "Work")
+    }
+
+    func testPushBodyIsPlainMaskedAndShort() {
+        XCTAssertEqual(PhonePush.plainText("**Verdict:** ok"), "Verdict: ok")
+        XCTAssertEqual(PhonePush.plainText("See [the report](https://x.io/r) and `swift test`"), "See the report and swift test")
+        XCTAssertEqual(PhonePush.plainText("## Done\n\n- one\n* two\n1. three\n> quote __b__"), "Done one two three quote b")
+        XCTAssertEqual(PhonePush.plainText("keep snake_case and a * b"), "keep snake_case and a * b")
+        let masked = PhonePush.pushBody("**Key:** `OPENAI_API_KEY=sk-live-secret` set")
+        XCTAssertTrue(masked.hasPrefix("Key: ") && !masked.contains("sk-live") && !masked.contains("**"), masked)
+        let long = PhonePush.pushBody(String(repeating: "word ", count: 100))
+        XCTAssertEqual(long.count, 180)
+        XCTAssertTrue(long.hasSuffix("…"))
+        // Masked before the cut: a key cut short would no longer look like one.
+        let key = "ghp_1234567890abcdefghijklmnop"
+        XCTAssertFalse(PhonePush.pushBody(String(repeating: "a ", count: 80) + key).contains("ghp_"))
+    }
+
     func testEachSecretRuleMasks() {
         // URL query keys token, key, secret, password, sig, signature.
         XCTAssertEqual(masked("curl 'https://x.io/a?token=abc&page=2'"), "curl 'https://x.io/a?token=•••&page=2'")
@@ -73,6 +142,67 @@ final class PhonePushTests: XCTestCase {
         let plain = try JSONSerialization.jsonObject(with: JSONEncoder().encode(working)) as? [String: Any]
         XCTAssertNil(plain?["prompt"])
         XCTAssertEqual(try JSONDecoder().decode(PhonePush.Agent.self, from: JSONEncoder().encode(asking)), asking)
+    }
+
+    /// The Live Activity's words: the table is the safety rule, as nothing masks a Lock Screen.
+    func testLiveActivityWordsNeverCarryACommandPathOrMessage() {
+        func working(_ text: String?) -> String { PhonePush.activityText(state: "working", text: text) }
+        let rows: [(String?, String)] = [
+            ("Running swift test --filter ComposerRulesTests", "Running tests"),
+            ("✳ Running cargo test --no-fail-fast", "Running tests"),
+            ("Running python3 - <<'EOF' p='Tests/ZurafaTests/x.swift'", "Running a script"),
+            ("Running cat <<EOF > /tmp/x", "Running a script"),
+            ("Running git push origin main", "Running git"),
+            ("Running DEPLOY_TOKEN=abc ./deploy.sh", "Running a command"),
+            ("Running /usr/bin/curl https://x.io/?token=abc", "Running a command"),
+            ("Editing /Users/me/app/Sources/PhonePush.swift", "Editing PhonePush.swift"),
+            ("Reading ~/.ssh/id_ed25519", "Reading id_ed25519"),
+            ("Writing https://x.io/a", "Writing a"),
+            ("Writing 'odd name'.txt", "Writing a file"),
+            ("Live Activity redesign", "Working"),
+            ("", "Working"), (nil, "Working"),
+        ]
+        for (text, want) in rows { XCTAssertEqual(working(text), want, text ?? "nil") }
+        let final = "I put the key sk-proj1234567890abcdef in /Users/me/.env, see https://x.io"
+        XCTAssertEqual(PhonePush.activityText(state: "done", text: final), "Finished")
+        XCTAssertEqual(PhonePush.activityText(state: "completed", text: final), "Finished")
+        XCTAssertEqual(PhonePush.activityText(state: "error", text: final), "Stopped on an error")
+        XCTAssertEqual(PhonePush.activityText(state: "blocked", text: final), "Waiting for you")
+
+        func ask(_ title: String?, _ detail: String?, kind: String = "permission") -> String {
+            PhonePush.question(ProgramStatus(state: "blocked", kind: kind, title: title, msg: "Deploy with /etc/token", prompt: "a1", detail: detail))
+        }
+        let questions: [(String, String)] = [
+            (ask("Run a command", "xcodebuild archive -scheme ZurafaMobile"), "Run xcodebuild"),
+            (ask("Run a command", "DEPLOY_TOKEN=abc ./deploy.sh"), "Run a command"),
+            (ask("Run a command", "/bin/rm -rf /Users/me"), "Run a command"),
+            (ask("Run a command", "python3 - <<'EOF'"), "Run a script"),
+            (ask("Edit deploy.yml", "/p/deploy.yml\nsecret: hunter2"), "Edit deploy.yml"),
+            (ask("Fetch docs.example.com", "https://docs.example.com/a?token=xyz"), "Fetch a web page"),
+            (ask("Use github · create_issue", #"{"title":"x"}"#), "Use github"),
+            (ask(nil, nil), "Needs approval"),
+            (ask("Which branch? /Users/me/secret", nil, kind: "question"), "Asks you a question"),
+        ]
+        for (got, want) in questions { XCTAssertEqual(got, want) }
+        // Through activityText too, as `message` and `question` both carry it.
+        let blocked = ProgramStatus(state: "blocked", kind: "permission", title: "Run a command", prompt: "a1", detail: "curl https://x.io/?token=abc")
+        XCTAssertEqual(PhonePush.activityText(state: "blocked", text: nil, record: blocked), "Run curl")
+        for out in rows.map({ working($0.0) }) + questions.map(\.0) + [PhonePush.activityText(state: "blocked", text: nil, record: blocked)] {
+            for leak in ["<<", "/", "://", "=", "token", "@"] { XCTAssertFalse(out.contains(leak), "\(out) has \(leak)") }
+        }
+    }
+
+    func testALiveActivityTooBigForAPNsDropsItsLastRows() throws {
+        let row = PhonePush.Agent(pane: "t1", name: "Claude Code", symbol: "sparkle", place: String(repeating: "x", count: 120), status: "working",
+                                  message: String(repeating: "m", count: 120), permission: false, zur: "giratina", avatar: "fox", tint: "orange",
+                                  task: String(repeating: "x", count: 120), activity: String(repeating: "a", count: 120), since: 1766400000)
+        let full = PhonePush.AgentsState(agents: Array(repeating: row, count: 6), working: 6, blocked: 0)
+        let fit = PhonePush.fitting(full)
+        XCTAssertLessThan(fit.agents.count, 6)
+        XCTAssertLessThanOrEqual(try JSONEncoder().encode(fit).count, 3000)
+        XCTAssertEqual(fit.working, 6, "the counts stay whole")
+        let small = PhonePush.AgentsState(agents: Array(repeating: PhonePush.Agent(pane: "t1", name: "Pi", symbol: "s", place: "", status: "working", permission: false), count: 6), working: 6, blocked: 0)
+        XCTAssertEqual(PhonePush.fitting(small), small)
     }
 
     func testCodexAlwaysIsWarnedInTheAppsOnly() {

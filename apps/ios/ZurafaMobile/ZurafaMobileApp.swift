@@ -27,6 +27,19 @@ struct ZurafaMobileApp: App {
         RootView()
             .onAppear { if !address.isEmpty { MacClient.shared.connect(to: address) } }
             .onChange(of: phase) { _, phase in if phase == .active { MacClient.shared.resume() } }
+            // Open, the Mac holds pushes back: a heartbeat its daemon trusts for 45 s; leaving says so at once.
+            .task(id: phase) {
+                if phase == .active {
+                    while !Task.isCancelled {
+                        await MacClient.shared.present()
+                        try? await Task.sleep(for: .seconds(30))
+                    }
+                } else {
+                    let app = UIApplication.shared, task = app.beginBackgroundTask()
+                    await MacClient.shared.present(away: true)
+                    app.endBackgroundTask(task)
+                }
+            }
     }
 }
 

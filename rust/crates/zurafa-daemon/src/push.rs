@@ -5,7 +5,7 @@ use std::os::unix::fs::OpenOptionsExt;
 #[cfg(windows)]
 use crate::win::Mode;
 use serde::{Deserialize, Serialize};
-use std::{fs, io::Write, path::PathBuf};
+use std::{fs, io::Write, path::PathBuf, time::{Duration, Instant}};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Device {
@@ -25,10 +25,14 @@ pub struct Device {
 }
 
 const MAX_DEVICES: usize = 32;
+/// How long a `ui.present` from the iPhone app holds pushes back: its 30 s heartbeat plus slack.
+const PRESENT: Duration = Duration::from_secs(45);
 
 pub struct Devices {
     path: PathBuf,
     list: Vec<Device>,
+    /// When the iPhone app last said it is open. One per daemon: an open phone silences the others too.
+    present: Option<Instant>,
 }
 
 impl Devices {
@@ -39,7 +43,7 @@ impl Devices {
     fn at(path: PathBuf) -> Self {
         // A missing or broken file only means no phone gets notified until it registers again.
         let list = fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        Self { path, list }
+        Self { path, list, present: None }
     }
 
     pub fn list(&self) -> Vec<Device> {
@@ -74,6 +78,16 @@ impl Devices {
             self.list.remove(0); // the phone that registered longest ago
         }
         self.save()
+    }
+
+    /// The iPhone app is open (`away` false, every 30 s) or just left the foreground (`away` true).
+    pub fn present(&mut self, away: bool) {
+        self.present = (!away).then(Instant::now);
+    }
+
+    /// The iPhone app is open now: the Mac app sends it no notifications.
+    pub fn phone_open(&self) -> bool {
+        self.present.is_some_and(|t| t.elapsed() < PRESENT)
     }
 
     pub fn unregister(&mut self, token: &str) -> Result<(), String> {
@@ -118,6 +132,18 @@ mod tests {
         devices.unregister(&"b".repeat(64)).unwrap();
         assert!(Devices::at(path.clone()).list().is_empty());
         let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn open_phone_holds_pushes_for_45_s_until_it_leaves() {
+        let mut devices = Devices::at(std::env::temp_dir().join("zurafa-push-present-unused.json"));
+        assert!(!devices.phone_open(), "never heard from: push");
+        devices.present(false);
+        assert!(devices.phone_open());
+        devices.present(true);
+        assert!(!devices.phone_open(), "left the app: push at once");
+        devices.present = Instant::now().checked_sub(Duration::from_secs(46));
+        assert!(!devices.phone_open(), "no heartbeat for 45 s (crash, lost connection): push again");
     }
 
     #[test]
