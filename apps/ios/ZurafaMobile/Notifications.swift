@@ -34,10 +34,11 @@ final class Notifications: NSObject, UIApplicationDelegate, UNUserNotificationCe
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        // With the app open, Hermes' own banner (MacClient.hermesChanged) already said it, or the chat is on screen.
-        let hermes = (notification.request.content.userInfo["pane"] as? String)?.hasPrefix("hermes:") == true
-        if hermes && notification.request.trigger is UNPushNotificationTrigger { return [] }
-        return [.banner, .list, .sound]
+        // With the app open, the Mac's pushes stay quiet (it holds them back too, `MacClient.present`). Permission
+        // prompts still show: inside a pane, nothing else on screen tells of another pane's prompt. Hermes' own
+        // banner (MacClient.hermesChanged) is local and shows.
+        guard notification.request.trigger is UNPushNotificationTrigger else { return [.banner, .list, .sound] }
+        return notification.request.content.categoryIdentifier.hasPrefix("permission") ? [.banner, .list, .sound] : []
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {

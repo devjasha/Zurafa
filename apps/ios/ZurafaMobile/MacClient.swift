@@ -190,6 +190,7 @@ import UserNotifications
                 generation += 1
                 refreshHosts()
                 registerPush()
+                if UIApplication.shared.applicationState == .active { Task { await present() } }
                 // An older Mac app never sends one; keep what we have.
                 if let look = try? await request(["type": .string("ui.appearance")]).appearance { appearance = look }
                 // An older Mac answers an error; the Hermes light stays hidden.
@@ -326,6 +327,13 @@ struct PreviewBundle: Decodable {
 }
 
 extension MacClient {
+    /// Tells the Mac the app is open (every 30 s while active) or, with `away`, that it just left. While it is open
+    /// the Mac sends this phone no notifications but permission prompts. An older daemon answers an error: ignored.
+    func present(away: Bool = false) async {
+        guard state == .connected else { return }
+        _ = try? await request(["type": .string("ui.present"), "away": .bool(away)])
+    }
+
     func registerPush() {
         guard let pushToken, state == .connected else { return }
         #if DEBUG

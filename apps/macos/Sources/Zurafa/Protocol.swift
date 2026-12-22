@@ -33,6 +33,7 @@ struct Msg: Codable {
     var tailscale: TailscaleDevice? // server.status: the app's own Tailscale device, nil while off
     var appearance: MacAppearance? // ui.appearance and its broadcast
     var devices: [PushDevice]? // push.list
+    var phone_open: Bool? // push.list: the iPhone app is open (ui.present); older daemons leave it out
     var path: String? // ui.paste_image: where the Mac saved the phone's image
     var lines: [String]? // ui.chat: `zurafa-orch follow` lines of a pane's chat
     var next: Int? // ui.chat: the index to read from next

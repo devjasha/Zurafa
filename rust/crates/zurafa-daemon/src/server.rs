@@ -341,6 +341,13 @@ enum Request {
     PushUnregister { id: u64, token: String },
     #[serde(rename = "push.list")]
     PushList { id: u64 },
+    /// The iPhone app is in the foreground (a heartbeat), or with `away` just left it.
+    #[serde(rename = "ui.present")]
+    UiPresent {
+        id: u64,
+        #[serde(default)]
+        away: bool,
+    },
     #[serde(rename = "server.status")]
     ServerStatus { id: u64 },
     #[serde(rename = "server.listen")]
@@ -640,7 +647,14 @@ async fn request(
             Ok(()) => json!({"id":id,"type":"ok"}),
             Err(e) => error(id, e),
         },
-        Request::PushList { id } => json!({"id":id,"type":"push.list","devices":terms.push.lock().unwrap().list()}),
+        Request::PushList { id } => {
+            let push = terms.push.lock().unwrap();
+            json!({"id":id,"type":"push.list","devices":push.list(),"phone_open":push.phone_open()})
+        }
+        Request::UiPresent { id, away } => {
+            terms.push.lock().unwrap().present(away);
+            json!({"id":id,"type":"ok"})
+        }
         Request::UiAppearance { id, appearance } => {
             if let Some(a) = appearance {
                 terms.set_appearance(a, late);
@@ -1404,6 +1418,16 @@ mod tests {
         assert_eq!(sent, json!({"type":"appearance","appearance":look}));
         let got = request(json!({"id":2,"type":"ui.appearance"}), "c", &terms, &mut subs, &tx, &mut generation, &late).await.unwrap();
         assert_eq!(got["appearance"], look);
+    }
+    #[tokio::test]
+    async fn push_list_says_whether_the_phone_app_is_open() {
+        let terms = Terminals::new();
+        let mut c = Conn::new(&terms);
+        assert_eq!(c.send(json!({"id":1,"type":"push.list"})).await.unwrap()["phone_open"], false);
+        assert_eq!(c.send(json!({"id":2,"type":"ui.present"})).await.unwrap()["type"], "ok");
+        assert_eq!(c.send(json!({"id":3,"type":"push.list"})).await.unwrap()["phone_open"], true);
+        c.send(json!({"id":4,"type":"ui.present","away":true})).await;
+        assert_eq!(c.send(json!({"id":5,"type":"push.list"})).await.unwrap()["phone_open"], false);
     }
     #[tokio::test]
     async fn theme_pick_goes_to_the_app_that_published_the_look() {

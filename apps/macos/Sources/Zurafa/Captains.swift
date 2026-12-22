@@ -99,9 +99,7 @@ enum ZurPaneAction: Equatable { case close, sendBack, confirmStop, move, focus, 
     private func notify(_ c: Captain, _ need: CaptainNeed) {
         let title = "Zur \(c.name) needs you" + (c.host.map { " (\($0.name))" } ?? "")
         let subtitle = "\(need.kind.capitalized) · from \(need.label?.isEmpty == false ? need.label! : need.pane ?? c.name)"
-        if !PhonePush.userAtMac {
-            PhonePush.send(pane: c.host == nil ? need.pane ?? "" : "", thread: "", title: title, subtitle: subtitle, body: need.text, answerable: false)
-        }
+        PhonePush.send(pane: c.host == nil ? need.pane ?? "" : "", thread: "", title: title, subtitle: subtitle, body: need.text, answerable: false)
         Attention.shared.notify(pane: "captain:\(c.id):\(need.id)", title: title, subtitle: subtitle, body: need.text)
     }
 

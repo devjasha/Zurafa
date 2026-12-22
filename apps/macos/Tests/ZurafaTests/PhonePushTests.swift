@@ -6,6 +6,13 @@ import XCTest
 final class PhonePushTests: XCTestCase {
     private func masked(_ text: String) -> String { Secrets.mask(text) }
 
+    func testOnlyAnOpenPhoneHoldsPushesBackAndNeverAPermissionPrompt() {
+        XCTAssertTrue(PhonePush.goesOut(phoneOpen: false, permission: false), "app closed: every push")
+        XCTAssertFalse(PhonePush.goesOut(phoneOpen: true, permission: false), "app open: no finished or Zur pushes")
+        XCTAssertTrue(PhonePush.goesOut(phoneOpen: true, permission: true), "a prompt in another pane shows nowhere else in the app")
+        XCTAssertEqual(PhonePush.relay.absoluteString, "https://zurafa-website.vercel.app/api/push/", "no 308 round trip")
+    }
+
     func testEachSecretRuleMasks() {
         // URL query keys token, key, secret, password, sig, signature.
         XCTAssertEqual(masked("curl 'https://x.io/a?token=abc&page=2'"), "curl 'https://x.io/a?token=•••&page=2'")

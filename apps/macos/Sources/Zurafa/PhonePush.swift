@@ -1,16 +1,16 @@
-import CoreGraphics
 import Foundation
 
 /// Sends agent notifications to phones running the Zurafa iOS app, through the relay on the website,
 /// which holds the Apple Push key. Phones register with the daemon; see `push.register`.
 enum PhonePush {
-    static let relay = URL(string: "https://zurafa-website.vercel.app/api/push")!
+    /// With the slash: the website redirects /api/push to it.
+    static let relay = URL(string: "https://zurafa-website.vercel.app/api/push/")!
 
-    /// Someone used this Mac's keyboard or mouse in the last two minutes.
-    static var userAtMac: Bool {
-        let idle = [CGEventType.keyDown, .mouseMoved, .leftMouseDown, .scrollWheel]
-            .map { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) }.min() ?? .infinity
-        return idle < 120
+    /// Whether a push goes out: never while the iPhone app is open (the daemon's `phone_open`), except a
+    /// permission prompt, which the app shows only inside its pane. Using the Mac holds nothing back.
+    /// One open phone silences every phone: the daemon keeps one presence, not one per device.
+    static func goesOut(phoneOpen: Bool, permission: Bool) -> Bool {
+        permission || !phoneOpen
     }
 
     /// What a permission push carries so the phone can answer it: the prompt and the menu's hash
@@ -21,9 +21,12 @@ enum PhonePush {
         var always: Int?
     }
 
-    static func send(pane: String, thread: String, title: String, subtitle: String, body: String, answerable: Bool, approval: Approval? = nil) {
+    /// `permission`: a permission prompt's push, answerable or not.
+    static func send(pane: String, thread: String, title: String, subtitle: String, body: String, answerable: Bool,
+                     permission: Bool = false, approval: Approval? = nil) {
         Task {
-            guard let devices = try? await DaemonClient.shared.request(["type": .string("push.list")]).devices else { return }
+            guard let list = try? await DaemonClient.shared.request(["type": .string("push.list")]), let devices = list.devices,
+                  goesOut(phoneOpen: list.phone_open == true, permission: permission) else { return }
             // Without the prompt and its menu the phone can only open the pane.
             let category = approval == nil ? "" : approval?.always != nil ? "permission-always" : "permission"
             for device in devices {

@@ -600,9 +600,7 @@ enum EditorKind: String, Identifiable {
         guard let done = m.done, !(NSApp.isActive && hermesOpen && hermesChat == done.chat) else { return }
         let (pane, name) = ("hermes:\(done.chat)", m.name ?? "Hermes")
         let subtitle = done.failed ? "Failed · \(done.title)" : done.title
-        if !PhonePush.userAtMac {
-            PhonePush.send(pane: pane, thread: "hermes", title: name, subtitle: subtitle, body: done.text, answerable: false)
-        }
+        PhonePush.send(pane: pane, thread: "hermes", title: name, subtitle: subtitle, body: done.text, answerable: false)
         Attention.shared.notify(pane: pane, title: name, subtitle: subtitle, body: done.text)
     }
 
@@ -611,10 +609,10 @@ enum EditorKind: String, Identifiable {
         guard let session = snapshot?.sessions.first(where: { $0.value.blocks[pane] != nil })?.value else { return }
         let m = meta(pane), note = note(pane, in: session)
         let (title, subtitle, body) = (note.title, note.subtitle, note.body)
-        // Away from the Mac (or its lid closed, where the app still counts as active), the phone hears about every pane.
+        // The phone hears about every pane unless its app is open (PhonePush.goesOut).
         if m.waitingForPermission, m.record?.prompt != nil {
             pushPrompt(pane)
-        } else if !PhonePush.userAtMac {
+        } else {
             PhonePush.send(pane: pane, thread: session.sessionID, title: title, subtitle: subtitle, body: body, answerable: false)
         }
         guard NSApp.isActive else {
@@ -694,7 +692,7 @@ enum EditorKind: String, Identifiable {
     /// (a remote tab it can't read, an older agent) the push only opens the pane.
     private func pushPrompt(_ pane: String, waited: Bool = false) {
         let m = meta(pane)
-        guard !PhonePush.userAtMac, m.waitingForPermission, let record = m.record, let prompt = record.prompt, pushedPrompts[pane] != prompt,
+        guard m.waitingForPermission, let record = m.record, let prompt = record.prompt, pushedPrompts[pane] != prompt,
               let session = snapshot?.sessions.first(where: { $0.value.blocks[pane] != nil })?.value else { return }
         let approval = record.options.flatMap { labels in record.optionsHash.map {
             PhonePush.Approval(prompt: prompt, hash: $0, always: PhonePush.alwaysOption(labels, program: m.program)) } }
@@ -709,7 +707,7 @@ enum EditorKind: String, Identifiable {
         let note = note(pane, in: session)
         let title = "\(note.name) · \(Secrets.mask(record.title ?? "needs you"))"
         PhonePush.send(pane: pane, thread: session.sessionID, title: title, subtitle: note.subtitle, body: PhonePush.approvalBody(record),
-                       answerable: approval != nil, approval: approval)
+                       answerable: approval != nil, permission: true, approval: approval)
     }
 
     /// Agents for the phone's Live Activity: live panes reporting a status (agents report theirs through hooks or OSC 7501).
