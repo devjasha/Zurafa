@@ -712,6 +712,9 @@ enum EditorKind: String, Identifiable {
                        answerable: approval != nil, approval: approval)
     }
 
+    /// Each pane's status on the Live Activity and since when, for its elapsed time.
+    private var activitySince: [String: (state: String, at: Double)] = [:]
+
     /// Agents for the phone's Live Activity: live panes reporting a status (agents report theirs through hooks or OSC 7501).
     private func publishActivity() {
         guard let snapshot else { return }
@@ -721,17 +724,24 @@ enum EditorKind: String, Identifiable {
                 for pane in tab.panes {
                     let m = meta(pane)
                     guard m.ended == nil, let state = m.record?.state, state != "idle" else { continue }
-                    // A prompt shows its command or file, masked, and answers with its prompt and menu.
+                    // A prompt answers with its prompt and menu.
                     let asking = m.waitingForPermission ? m.record : nil
-                    let message = asking.map { PhonePush.approvalBody($0).split(separator: "\n").first.map(String.init) ?? "" } ?? m.statusMessage ?? m.title
+                    // Its own pane, or a crew pane in its zur-NAME workspace.
+                    let zur = zur(pane) ?? (session.remote == nil ? Captains.shared.list.first { $0.host == nil && Captains.home($0) == session.sessionID } : nil)
+                    let task = [session.label, zur.map { "zur: \($0.name)" }].contains(tab.label) ? nil : String(tab.label.prefix(120))
+                    let activity = PhonePush.activityText(state: state, text: m.statusMessage ?? m.title, record: m.record)
+                    if activitySince[pane]?.state != state { activitySince[pane] = (state, Date().timeIntervalSince1970) }
                     agents.append(PhonePush.Agent(
                         pane: pane, name: m.program.title, glyph: m.program.badge.glyph, symbol: m.program.icon, color: m.program.badge.color,
-                        place: "\(session.label) · \(tab.label)", status: state == "done" ? "completed" : state,
-                        message: String(message.prefix(120)), permission: asking?.optionsHash != nil,
-                        prompt: asking?.optionsHash == nil ? nil : asking?.prompt, hash: asking?.optionsHash))
+                        place: [zur?.name, task].compactMap { $0 }.joined(separator: " · "), status: state == "done" ? "completed" : state,
+                        message: activity, permission: asking?.optionsHash != nil,
+                        prompt: asking?.optionsHash == nil ? nil : asking?.prompt, hash: asking?.optionsHash,
+                        zur: zur.map { String($0.name.prefix(60)) }, avatar: zur?.pixel.avatar, tint: zur?.pixel.color, task: task,
+                        activity: activity, question: state == "blocked" ? activity : nil, since: activitySince[pane]?.at))
                 }
             }
         }
+        activitySince = activitySince.filter { pane in agents.contains { $0.pane == pane.key } }
         let rank = ["blocked": 0, "working": 1]
         agents.sort { (rank[$0.status] ?? 2, $0.place, $0.pane) < (rank[$1.status] ?? 2, $1.place, $1.pane) }
         PhonePush.activity(.init(agents: Array(agents.prefix(6)), working: agents.filter { $0.status == "working" }.count,
