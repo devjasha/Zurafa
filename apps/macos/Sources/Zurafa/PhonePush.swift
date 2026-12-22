@@ -13,6 +13,54 @@ enum PhonePush {
         permission || !phoneOpen
     }
 
+    /// Whether a pane's push goes to the phone at all (2026-12-22, the user: only the lead sends; it tells you when
+    /// someone may not run something). `zur`: the Zur the pane works for, `own`: it is that Zur's own pane.
+    /// A permission prompt always goes (from the lead, `promptTitle`); else only a lead Zur's own pane, or any pane
+    /// while there are no Zurs at all.
+    @MainActor static func pushes(_ m: PaneMeta, zur: Captain?, own: Bool, in list: [Captain]) -> Bool {
+        m.waitingForPermission || speaks(zur: zur, own: own, in: list)
+    }
+
+    /// Whether a pane speaks to the phone for itself (pushes, its own Live Activity row): a lead Zur's own pane,
+    /// or any pane while there are no Zurs.
+    @MainActor static func speaks(zur: Captain?, own: Bool, in list: [Captain]) -> Bool {
+        zur.map { own && Captains.lead(of: $0, in: list) == nil } ?? list.isEmpty
+    }
+
+    /// A Zur's name as a push title starts it: "giratina" → "Giratina".
+    static func titled(_ name: String) -> String { name.prefix(1).uppercased() + name.dropFirst() }
+
+    /// A permission push's title, sent as the lead: "Giratina: Reshiram needs approval"; the lead's own, or a pane with
+    /// no lead, under its own name.
+    static func promptTitle(lead: String?, agent: String) -> String {
+        let asks = "\(titled(agent)) needs approval"
+        return lead.map { $0 == agent ? asks : "\(titled($0)): \(asks)" } ?? asks
+    }
+
+    /// A push's subtitle: under a Zur only the tab, unless it repeats the workspace or the Zur ("zur: giratina");
+    /// else where the pane is, each place once.
+    static func subtitle(host: String?, session: String?, tab: String?, zur: String?) -> String {
+        if let zur { return tab.flatMap { [session, "zur: \(zur)", ""].contains($0) ? nil : $0 } ?? "" }
+        var out: [String] = []
+        for p in [host.map { "on \($0)" }, session, tab] { if let p, !p.isEmpty, !out.contains(p) { out.append(p) } }
+        return out.joined(separator: " · ")
+    }
+
+    /// `text` without Markdown: no `**`, `__`, `~~`, backticks, heading, quote or list markers; a link as its words;
+    /// whitespace collapsed to single spaces.
+    static func plainText(_ text: String) -> String {
+        var t = text.replacingOccurrences(of: #"!?\[([^\]]*)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
+        t = t.replacingOccurrences(of: #"(?m)^[ \t]*(#{1,6}|>|[-*+]|\d+[.)])[ \t]+"#, with: "", options: .regularExpression)
+        t = t.replacingOccurrences(of: #"\*\*|__|~~|`"#, with: "", options: .regularExpression)
+        return t.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
+    /// A finished pane's push body: plain words, secrets masked (before the cut, so a cut key can't slip past), at most 180.
+    static func pushBody(_ text: String) -> String {
+        let t = Secrets.mask(plainText(text))
+        return t.count > 180 ? t.prefix(179) + "…" : t
+    }
+
     /// What a permission push carries so the phone can answer it: the prompt and the menu's hash
     /// (never the labels), and the number of the "Yes, always allow" option when it may be offered.
     struct Approval: Equatable {

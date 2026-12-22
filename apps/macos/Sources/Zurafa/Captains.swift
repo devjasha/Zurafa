@@ -346,6 +346,13 @@ extension Captains {
         return c
     }
 
+    /// Who a pane's iPhone push comes from: the top of its Zur's team; for a pane with no Zur, the only lead there is.
+    static func pushLead(of zur: Captain?, in list: [Captain]) -> Captain? {
+        if let zur { return top(of: zur, in: list) }
+        let leads = list.filter { lead(of: $0, in: list) == nil }
+        return leads.count == 1 ? leads[0] : nil
+    }
+
     /// Whose Team dashboard ⇧⌘S opens: the top of the shown Zur's team, else the first Zur no one leads.
     static func dashboardLead(shown: String?, in list: [Captain]) -> Captain? {
         if let c = list.first(where: { $0.id == shown }) { return top(of: c, in: list) }

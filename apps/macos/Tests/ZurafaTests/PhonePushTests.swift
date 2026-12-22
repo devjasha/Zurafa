@@ -13,6 +13,68 @@ final class PhonePushTests: XCTestCase {
         XCTAssertEqual(PhonePush.relay.absoluteString, "https://zurafa-website.vercel.app/api/push/", "no 308 round trip")
     }
 
+    private func zur(_ name: String, lead: String? = nil) throws -> Captain {
+        var fields: [String: Any] = ["name": name, "agent": "claude", "cwd": "/", "dir": "/", "status": "idle", "message": "", "digest": "", "crew": [] as [Any]]
+        if let lead { fields["lead"] = lead }
+        return try JSONDecoder().decode(Captain.self, from: JSONSerialization.data(withJSONObject: fields))
+    }
+
+    private func meta(_ state: String, kind: String? = nil) -> PaneMeta {
+        var m = PaneMeta(program: .claude)
+        m.setStatus("claude", ProgramStatus(state: state, kind: kind, msg: "x", prompt: kind == nil ? nil : "a1"))
+        m.shown = "claude"
+        return m
+    }
+
+    /// The user, 2026-12-22: only the lead sends; the lead tells you when someone may not run something.
+    @MainActor func testOnlyTheLeadPushesButEveryPromptGoesFromIt() throws {
+        let (giratina, reshiram, victini) = (try zur("giratina"), try zur("reshiram", lead: "giratina"), try zur("victini", lead: "reshiram"))
+        let list = [giratina, reshiram, victini]
+        let (done, error, asks) = (meta("done"), meta("error"), meta("blocked", kind: "permission"))
+        XCTAssertTrue(PhonePush.pushes(done, zur: giratina, own: true, in: list), "lead finished")
+        XCTAssertTrue(PhonePush.pushes(error, zur: giratina, own: true, in: list), "lead error")
+        XCTAssertFalse(PhonePush.pushes(done, zur: reshiram, own: true, in: list), "member finished")
+        XCTAssertFalse(PhonePush.pushes(error, zur: reshiram, own: true, in: list), "member error")
+        XCTAssertFalse(PhonePush.pushes(done, zur: giratina, own: false, in: list), "the lead's crew pane")
+        XCTAssertFalse(PhonePush.pushes(done, zur: nil, own: false, in: list), "a plain pane while Zurs exist")
+        XCTAssertTrue(PhonePush.pushes(done, zur: nil, own: false, in: []), "a plain pane on a Mac without Zurs")
+        XCTAssertTrue(PhonePush.pushes(asks, zur: victini, own: false, in: list), "a member's crew prompt")
+        // Sent as the top of the team; a pane with no Zur under the only lead, else under its own name.
+        XCTAssertEqual(Captains.pushLead(of: victini, in: list)?.name, "giratina")
+        XCTAssertEqual(PhonePush.promptTitle(lead: "giratina", agent: "reshiram"), "Giratina: Reshiram needs approval")
+        XCTAssertEqual(PhonePush.promptTitle(lead: "giratina", agent: "giratina"), "Giratina needs approval")
+        XCTAssertEqual(Captains.pushLead(of: nil, in: list)?.name, "giratina", "the sole lead")
+        XCTAssertNil(Captains.pushLead(of: nil, in: list + [try zur("rayquaza")]), "two leads: none")
+        XCTAssertEqual(PhonePush.promptTitle(lead: nil, agent: "Claude Code"), "Claude Code needs approval")
+        // A bad captain.json can't hang the Mac.
+        let loop = [try zur("x", lead: "y"), try zur("y", lead: "x")]
+        XCTAssertNotNil(Captains.pushLead(of: loop[0], in: loop))
+        XCTAssertFalse(PhonePush.pushes(done, zur: loop[0], own: true, in: loop))
+    }
+
+    func testPushSubtitleNeverRepeatsTheZurOrItsWorkspace() {
+        XCTAssertEqual(PhonePush.subtitle(host: nil, session: "zur: giratina", tab: "zur: giratina", zur: "giratina"), "")
+        XCTAssertEqual(PhonePush.subtitle(host: nil, session: "zur: reshiram", tab: "dictation-de", zur: "reshiram"), "dictation-de")
+        XCTAssertEqual(PhonePush.subtitle(host: nil, session: "Work", tab: "Work", zur: nil), "Work")
+        XCTAssertEqual(PhonePush.subtitle(host: "box", session: "Work", tab: "api", zur: nil), "on box · Work · api")
+        XCTAssertEqual(PhonePush.subtitle(host: nil, session: "Work", tab: nil, zur: nil), "Work")
+    }
+
+    func testPushBodyIsPlainMaskedAndShort() {
+        XCTAssertEqual(PhonePush.plainText("**Verdict:** ok"), "Verdict: ok")
+        XCTAssertEqual(PhonePush.plainText("See [the report](https://x.io/r) and `swift test`"), "See the report and swift test")
+        XCTAssertEqual(PhonePush.plainText("## Done\n\n- one\n* two\n1. three\n> quote __b__"), "Done one two three quote b")
+        XCTAssertEqual(PhonePush.plainText("keep snake_case and a * b"), "keep snake_case and a * b")
+        let masked = PhonePush.pushBody("**Key:** `OPENAI_API_KEY=sk-live-secret` set")
+        XCTAssertTrue(masked.hasPrefix("Key: ") && !masked.contains("sk-live") && !masked.contains("**"), masked)
+        let long = PhonePush.pushBody(String(repeating: "word ", count: 100))
+        XCTAssertEqual(long.count, 180)
+        XCTAssertTrue(long.hasSuffix("…"))
+        // Masked before the cut: a key cut short would no longer look like one.
+        let key = "ghp_1234567890abcdefghijklmnop"
+        XCTAssertFalse(PhonePush.pushBody(String(repeating: "a ", count: 80) + key).contains("ghp_"))
+    }
+
     func testEachSecretRuleMasks() {
         // URL query keys token, key, secret, password, sig, signature.
         XCTAssertEqual(masked("curl 'https://x.io/a?token=abc&page=2'"), "curl 'https://x.io/a?token=•••&page=2'")
