@@ -19,6 +19,7 @@
 		A1000000000000000000000A /* Resources/zurafa-star.png in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000009 /* Resources/zurafa-star.png */; };
 		A1000000000000000000000B /* AgentFamily.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000B /* AgentFamily.swift */; };
 		A100000000000000000000C2 /* AgentChat in Frameworks */ = {isa = PBXBuildFile; productRef = A90000000000000000000002 /* AgentChat */; };
+		A100000000000000000000C3 /* AgentChat in Frameworks */ = {isa = PBXBuildFile; productRef = A90000000000000000000003 /* AgentChat */; };
 		AE0000000000000000000001 /* GhosttyTerminal.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE0000000000000000000011 /* GhosttyTerminal.swift */; };
 		AE0000000000000000000002 /* TerminalRenderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE0000000000000000000012 /* TerminalRenderView.swift */; };
 		AE0000000000000000000003 /* TerminalFrame.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE0000000000000000000013 /* TerminalFrame.swift */; };
@@ -71,6 +72,7 @@
 		A30000000000000000000003 /* Exceptions for "ZurafaAgents" folder in "ZurafaMobile" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				AgentsViews.swift,
 				AgentsWidget.swift,
 				Assets.xcassets,
 			);
@@ -108,6 +110,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A100000000000000000000C3 /* AgentChat in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -200,6 +203,9 @@
 				A30000000000000000000002 /* ZurafaAgents */,
 			);
 			name = ZurafaAgents;
+			packageProductDependencies = (
+				A90000000000000000000003 /* AgentChat */,
+			);
 			productName = ZurafaAgents;
 			productReference = A20000000000000000000011 /* ZurafaAgents.appex */;
 			productType = "com.apple.product-type.app-extension";
@@ -493,6 +499,11 @@
 			productName = GhosttyVt;
 		};
 		A90000000000000000000002 /* AgentChat */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AA0000000000000000000002 /* XCRemoteSwiftPackageReference "zurafa-chat" */;
+			productName = AgentChat;
+		};
+		A90000000000000000000003 /* AgentChat */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = AA0000000000000000000002 /* XCRemoteSwiftPackageReference "zurafa-chat" */;
 			productName = AgentChat;

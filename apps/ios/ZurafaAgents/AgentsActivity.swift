@@ -10,12 +10,20 @@ struct ZurafaAgentsAttributes: ActivityAttributes {
         var glyph: String?      // brand asset name, e.g. "claude", "openai", "googlegemini", "pi"; nil -> use `symbol`
         var symbol: String      // SF Symbol fallback, e.g. "sparkle"
         var color: Int?         // 0xRRGGBB badge color; nil = follow theme (white on dark / black on light)
-        var place: String       // "Workspace · Tab"
+        var place: String       // "Zur · task"; an older Mac: "Workspace · Tab"
         var status: String      // "working" | "blocked" | "completed" | "error"
-        var message: String?    // status message / pane title, <= 120 chars
+        var message: String?    // the neutral activity; an older Mac: status message / pane title, <= 120 chars
         var permission: Bool    // blocked on a permission prompt that Yes/No can answer
         var prompt: String?     // the prompt and menu hash Yes/No answer; nil from an older Mac
         var hash: String?
+        // From Zurafa 0.1.68 on; nil from an older Mac.
+        var zur: String? = nil      // the Zur the pane belongs to; nil for other panes
+        var avatar: String? = nil   // its pixel face and tint, AgentChat PixelAvatar ids
+        var tint: String? = nil
+        var task: String? = nil     // the tab's label, nil when it repeats the Zur
+        var activity: String? = nil // what it does, in neutral words ("Running tests"): never a command or path
+        var question: String? = nil // blocked: what it asks to do ("Run xcodebuild")
+        var since: Double? = nil    // seconds since 1970 it has been in this status
     }
     struct ContentState: Codable, Hashable {
         var agents: [Agent]     // at most 6, blocked first, then working, then completed/error

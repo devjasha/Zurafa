@@ -1,0 +1,352 @@
+import AgentChat
+import AppIntents
+import SwiftUI
+
+// The Live Activity's views, plain SwiftUI over the content state, so they can be drawn outside ActivityKit too.
+
+typealias LiveAgent = ZurafaAgentsAttributes.Agent
+
+/// The status colours, as AgentChat's pixel palette has them.
+enum Tone {
+    static let orange = 0xF2853A, blue = 0x3E7BFA, green = 0x46A758, red = 0xE5484D
+    static func rgb(_ v: Int) -> Color { Color(red: Double(v >> 16 & 0xFF) / 255, green: Double(v >> 8 & 0xFF) / 255, blue: Double(v & 0xFF) / 255) }
+    /// `v` moved `t` of the way to white (`to` 1) or black (0): readable text in a tint of its own colour.
+    static func mix(_ v: Int, _ to: Double, _ t: Double) -> Color {
+        let p = [16, 8, 0].map { Double(v >> $0 & 0xFF) / 255 }.map { $0 + (to - $0) * t }
+        return Color(red: p[0], green: p[1], blue: p[2])
+    }
+}
+
+extension LiveAgent {
+    /// The Zur's name, else the program's ("Claude Code").
+    var title: String { zur ?? name }
+    /// The task beside the name; from an older Mac its "Workspace · Tab".
+    var subtitle: String? { (zur == nil ? task ?? place : task).flatMap { $0.isEmpty ? nil : $0 } }
+    /// The second line: neutral words from the Mac.
+    var doing: String { activity ?? message ?? word }
+    var blocked: Bool { status == "blocked" }
+    var answerable: Bool { permission && prompt != nil && hash != nil }
+    var started: Date? { since.map { Date(timeIntervalSince1970: $0) } }
+    /// One word for its status, as the summary line says it.
+    var word: String {
+        switch status {
+        case "blocked": "needs you"
+        case "completed": "done"
+        case "error": "failed"
+        default: "working"
+        }
+    }
+}
+
+extension ZurafaAgentsAttributes.ContentState {
+    /// "3 working · 1 needs you"
+    var summary: String {
+        [working > 0 ? "\(working) working" : nil, blocked > 0 ? "\(blocked) needs you" : nil]
+            .compactMap { $0 }.joined(separator: " · ").nonEmpty ?? "Done"
+    }
+    /// The one the Island and the box show first: the first blocked, else the first.
+    var lead: LiveAgent? { agents.first(where: \.blocked) ?? agents.first }
+    /// The agents in `agents` beyond the ones shown, in one line: "reshiram ×2 working · ampharos done".
+    static func line(_ rest: some Sequence<LiveAgent>) -> String {
+        var groups: [(key: String, title: String, word: String, n: Int)] = []
+        for a in rest {
+            let key = a.title + "\n" + a.word
+            if let i = groups.firstIndex(where: { $0.key == key }) { groups[i].n += 1 } else { groups.append((key, a.title, a.word, 1)) }
+        }
+        return groups.map { "\($0.title)\($0.n > 1 ? " ×\($0.n)" : "") \($0.word)" }.joined(separator: " · ")
+    }
+}
+
+extension String {
+    var nonEmpty: String? { isEmpty ? nil : self }
+}
+
+/// The Lock Screen: header with chips, the one that needs you boxed with its question, then up to three rows.
+struct AgentsLockScreen: View {
+    let state: ZurafaAgentsAttributes.ContentState
+    let mac: String
+
+    var body: some View {
+        let asking = state.agents.first(where: \.blocked)
+        let rows = Array(state.agents.filter { $0.pane != asking?.pane }.prefix(asking == nil ? 3 : 2))
+        let more = state.agents.count - rows.count - (asking == nil ? 0 : 1)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Zurafa").font(.headline)
+                Spacer()
+                SummaryChips(state: state)
+            }
+            if let asking { AskingBox(agent: asking) }
+            ForEach(Array(rows.enumerated()), id: \.element.pane) { i, agent in
+                if i > 0 { Divider() }
+                AgentRow(agent: agent)
+            }
+            if more > 0 {
+                Text("+\(more) more · \(mac)").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .padding(14)
+    }
+}
+
+struct SummaryChips: View {
+    let state: ZurafaAgentsAttributes.ContentState
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if state.blocked > 0 { Chip(text: state.blocked == 1 ? "Needs you" : "\(state.blocked) need you", tone: Tone.orange, solid: true) }
+            if state.working > 0 { Chip(text: "\(state.working) working", tone: Tone.blue) }
+            if state.blocked + state.working == 0 { Chip(text: "Done", tone: Tone.green) }
+        }
+    }
+}
+
+/// A status pill: tinted, or solid orange for "needs you".
+struct Chip<Extra: View>: View {
+    let text: String
+    let tone: Int
+    var solid = false
+    var dot = false
+    @ViewBuilder var extra: Extra
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if dot { Circle().fill(Tone.rgb(tone)).frame(width: 6, height: 6) }
+            if !text.isEmpty { Text(text) }
+            extra
+        }
+        .font(.caption2.weight(.semibold))
+        .lineLimit(1)
+        .foregroundStyle(solid ? Tone.rgb(0x1A0D00) : Tone.mix(tone, scheme == .dark ? 1 : 0, 0.35))
+        .padding(.horizontal, 8).padding(.vertical, 3)
+        .background(Tone.rgb(tone).opacity(solid ? 1 : scheme == .dark ? 0.22 : 0.14), in: Capsule())
+    }
+}
+
+extension Chip where Extra == EmptyView {
+    init(text: String, tone: Int, solid: Bool = false, dot: Bool = false) {
+        self.init(text: text, tone: tone, solid: solid, dot: dot) { EmptyView() }
+    }
+}
+
+/// An agent's status at the row's end; working shows how long.
+struct StatusChip: View {
+    let agent: LiveAgent
+
+    var body: some View {
+        switch agent.status {
+        case "blocked": Chip(text: "Needs you", tone: Tone.orange, solid: true)
+        case "completed": Chip(text: "Done", tone: Tone.green, dot: true)
+        case "error": Chip(text: "Error", tone: Tone.red, dot: true)
+        default:
+            // With its time the dot alone says working, leaving the row its words.
+            if let started = agent.started {
+                Chip(text: "", tone: Tone.blue, dot: true) {
+                    Text(timerInterval: started...Date.distantFuture, countsDown: false).monospacedDigit().frame(maxWidth: 44)
+                }
+                .accessibilityLabel("Working")
+            } else {
+                Chip(text: "Working", tone: Tone.blue, dot: true)
+            }
+        }
+    }
+}
+
+/// The Zur's pixel face; another program's tile.
+struct AgentFace: View {
+    let agent: LiveAgent
+    let size: CGFloat
+    var ring = false
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
+        Group {
+            if agent.zur != nil {
+                PixelAvatarView(avatar: agent.avatar, color: agent.tint).padding(size * 0.1)
+                    .frame(width: size, height: size)
+                    .background(Color.gray.opacity(0.18), in: shape)
+            } else {
+                AgentBadge(agent: agent, size: size)
+            }
+        }
+        .overlay { if ring { shape.strokeBorder(Tone.rgb(Tone.orange), lineWidth: 2).padding(-3) } }
+    }
+}
+
+struct AgentRow: View {
+    let agent: LiveAgent
+
+    var body: some View {
+        HStack(spacing: 10) {
+            AgentFace(agent: agent, size: 34)
+            VStack(alignment: .leading, spacing: 1) {
+                NameLine(agent: agent)
+                Text(agent.doing).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            StatusChip(agent: agent)
+        }
+    }
+}
+
+/// "reshiram  dictation-de"
+struct NameLine: View {
+    let agent: LiveAgent
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            Text(agent.title).font(.subheadline.weight(.semibold)).layoutPriority(1)
+            if let subtitle = agent.subtitle { Text(subtitle).font(.footnote).foregroundStyle(.secondary) }
+        }
+        .lineLimit(1)
+    }
+}
+
+/// The one that needs you: who, what it asks, and Deny / Approve for a prompt its menu confirmed, else Open.
+struct AskingBox: View {
+    let agent: LiveAgent
+    var boxed = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            // Tapping who opens the pane, where the card shows every option.
+            Button(intent: OpenPaneIntent(pane: agent.pane)) {
+                HStack(spacing: 10) {
+                    AgentFace(agent: agent, size: 30, ring: true)
+                    NameLine(agent: agent)
+                    Spacer(minLength: 4)
+                    StatusChip(agent: agent)
+                }
+            }
+            .buttonStyle(.plain)
+            Text(agent.question ?? agent.doing).font(.subheadline.weight(.medium)).lineLimit(2)
+            HStack(spacing: 8) {
+                if agent.answerable, let prompt = agent.prompt, let hash = agent.hash {
+                    Button(intent: AnswerPermissionIntent(pane: agent.pane, key: "no", prompt: prompt, hash: hash)) {
+                        Text("Deny").frame(maxWidth: .infinity).foregroundStyle(.primary)
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(.gray)
+                    Button(intent: AnswerPermissionIntent(pane: agent.pane, key: "1", prompt: prompt, hash: hash)) {
+                        Text("Approve").frame(maxWidth: .infinity).foregroundStyle(Tone.rgb(0x1A0D00))
+                    }
+                    .tint(Tone.rgb(Tone.orange))
+                } else {
+                    Button(intent: OpenPaneIntent(pane: agent.pane)) { Text("Open").frame(maxWidth: .infinity) }
+                        .tint(Tone.rgb(Tone.orange))
+                }
+            }
+            .buttonStyle(.borderedProminent)
+            .font(.subheadline.weight(.semibold))
+        }
+        .padding(boxed ? 10 : 0)
+        .background {
+            if boxed {
+                RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Tone.rgb(Tone.orange).opacity(0.14))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Tone.rgb(Tone.orange).opacity(0.55)))
+            }
+        }
+    }
+}
+
+// MARK: Dynamic Island
+
+/// Compact and minimal: the face of the one that needs you (ringed), else of the first.
+struct IslandFace: View {
+    let state: ZurafaAgentsAttributes.ContentState
+
+    var body: some View {
+        if let lead = state.lead { AgentFace(agent: lead, size: 22, ring: lead.blocked).padding(3) }
+    }
+}
+
+/// Compact trailing: how many need you, in orange, else how many work.
+struct IslandCount: View {
+    let state: ZurafaAgentsAttributes.ContentState
+
+    var body: some View {
+        if state.blocked > 0 {
+            Label("\(state.blocked)", systemImage: "hand.raised.fill").foregroundStyle(Tone.rgb(Tone.orange))
+                .font(.caption.weight(.semibold)).labelStyle(.titleAndIcon)
+        } else {
+            HStack(spacing: 4) {
+                Circle().fill(Tone.rgb(Tone.blue)).frame(width: 7, height: 7)
+                Text("\(state.working)").font(.caption.weight(.semibold)).foregroundStyle(Tone.mix(Tone.blue, 1, 0.35))
+            }
+        }
+    }
+}
+
+/// Expanded: the one that needs you with its question and buttons, else the first two; one line for the rest.
+struct IslandExpanded: View {
+    let state: ZurafaAgentsAttributes.ContentState
+
+    var body: some View {
+        let asking = state.agents.first(where: \.blocked)
+        let shown = asking.map { [$0] } ?? Array(state.agents.prefix(2))
+        let rest = state.agents.filter { a in !shown.contains { $0.pane == a.pane } }
+        VStack(alignment: .leading, spacing: 8) {
+            if let asking {
+                AskingBox(agent: asking, boxed: false)
+            } else {
+                ForEach(shown, id: \.pane) { AgentRow(agent: $0) }
+            }
+            if !rest.isEmpty {
+                Text(ZurafaAgentsAttributes.ContentState.line(rest)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+        }
+    }
+}
+
+/// The app's tab Tile: the brand glyph in white on its color; no color follows the theme.
+struct AgentBadge: View {
+    let agent: LiveAgent
+    let size: CGFloat
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: size * 0.2, style: .continuous)
+        let fill = agent.color.map(Tone.rgb) ?? (colorScheme == .dark ? .white : .black)
+        let ink: Color = agent.color == nil && colorScheme == .dark ? .black : .white
+        shape.fill(fill.gradient)
+            .overlay(shape.strokeBorder(.white.opacity(0.25), lineWidth: 0.5))
+            .overlay(glyph.foregroundStyle(ink).frame(width: size * 0.48, height: size * 0.48))
+            .frame(width: size, height: size * 0.68)
+            .frame(width: size, height: size)
+    }
+
+    @ViewBuilder private var glyph: some View {
+        if let name = agent.glyph, UIImage(named: name) != nil {
+            Image(name).renderingMode(.template).resizable().scaledToFit()
+        } else {
+            Image(systemName: agent.symbol).resizable().scaledToFit()
+        }
+    }
+}
+
+extension ZurafaAgentsAttributes.ContentState {
+    /// Rows for previews and the build's screenshots: one Zur blocked, two working, one done, a plain Codex pane.
+    static func sample(blocked: Bool = true, answerable: Bool = true, done: Bool = false) -> Self {
+        let now = Date().timeIntervalSince1970
+        var agents: [LiveAgent] = [
+            .init(pane: "1", name: "Claude Code", glyph: "claude", symbol: "sparkle", color: 0xD97757, place: "giratina · release-0.1.68",
+                  status: "blocked", message: "Run xcodebuild", permission: answerable, prompt: answerable ? "a1b2" : nil, hash: answerable ? "6a7b8399c1ed" : nil,
+                  zur: "giratina", avatar: "frog", tint: "purple", task: "release-0.1.68", activity: "Run xcodebuild", question: "Run xcodebuild", since: now - 120),
+            .init(pane: "2", name: "Claude Code", glyph: "claude", symbol: "sparkle", color: 0xD97757, place: "reshiram · dictation-de",
+                  status: "working", message: "Running tests", permission: false,
+                  zur: "reshiram", avatar: "fox", tint: "orange", task: "dictation-de", activity: "Running tests", since: now - 252),
+            .init(pane: "3", name: "Claude Code", glyph: "claude", symbol: "sparkle", color: 0xD97757, place: "reshiram · push-presence",
+                  status: "working", message: "Editing PhonePush.swift", permission: false,
+                  zur: "reshiram", avatar: "fox", tint: "orange", task: "push-presence", activity: "Editing PhonePush.swift", since: now - 65),
+            .init(pane: "4", name: "Claude Code", glyph: "claude", symbol: "sparkle", color: 0xD97757, place: "ampharos",
+                  status: "completed", message: "Finished", permission: false,
+                  zur: "ampharos", avatar: "robot", tint: "blue", activity: "Finished", since: now - 30),
+            .init(pane: "5", name: "Codex", glyph: "openai", symbol: "sparkle", color: nil, place: "website",
+                  status: "working", message: "Running npm", permission: false, task: "website", activity: "Running npm", since: now - 600),
+        ]
+        if !blocked { agents.removeFirst() }
+        if done { agents = agents.map { var a = $0; a.status = "completed"; a.activity = "Finished"; a.question = nil; return a } }
+        return .init(agents: agents, working: agents.filter { $0.status == "working" }.count, blocked: agents.filter(\.blocked).count)
+    }
+}

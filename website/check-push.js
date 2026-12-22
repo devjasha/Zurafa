@@ -28,6 +28,18 @@ console.assert(asks.aps.category === 'permission-always' && asks.prompt === 'a1b
 console.assert(handler.alertPayload({ category: 'permission', prompt: 'a1b2' }).aps.category === undefined, 'no hash: only opens the pane');
 console.assert(handler.alertPayload({ category: 'permission-always', prompt: 'a1b2', hash: '6a7b8399c1ed' }).aps.category === undefined, 'always without its option');
 console.assert(handler.alertPayload({ category: 'permission', prompt: 'a1b2', hash: '6a7b8399c1ed', always: 2 }).always === undefined, 'always only with its category');
+const zur = handler.activityPayload({ event: 'update', state: { agents: [{ pane: 't1', zur: 'z'.repeat(99), avatar: 'fox', tint: 'orange', task: 't'.repeat(200),
+  activity: 'a'.repeat(200), question: 'q'.repeat(200), since: 1766400000.5 }, { pane: 't2', zur: 7, avatar: '', since: Infinity }, { pane: 't3', since: '1766400000' }] } });
+const [z1, z2, z3] = zur.aps['content-state'].agents;
+console.assert(z1.zur.length === 60 && z1.avatar === 'fox' && z1.tint === 'orange' && z1.task.length === 120 && z1.activity.length === 120 && z1.question.length === 160 && z1.since === 1766400000.5, 'redesign fields pass, capped');
+console.assert(z2.zur === undefined && z2.avatar === undefined && z2.since === undefined && z3.since === undefined, 'only strings and finite numbers pass');
+// The Mac's words are short (activity and question at most ~40), tab labels rarely long: six full rows with an alert fit APNs' 4 KB.
+const row = { pane: 't'.repeat(36), name: 'Claude Code', glyph: 'claude', symbol: 'sparkle', color: 0xD97757, place: 'giratina-long-name · ' + 'x'.repeat(60),
+  status: 'blocked', message: 'Editing ' + 'f'.repeat(30), permission: true, prompt: 'a'.repeat(32), hash: '6a7b8399c1ed', zur: 'giratina-long-name',
+  avatar: 'robot', tint: 'orange', task: 'x'.repeat(60), activity: 'Editing ' + 'f'.repeat(30), question: 'Editing ' + 'f'.repeat(30), since: 1766400000.123 };
+const six = handler.activityPayload({ event: 'update', alert: { title: 'giratina needs you', body: 'Run xcodebuild' }, state: { working: 5, blocked: 1, agents: Array(6).fill(row) } });
+console.log('six full rows:', JSON.stringify(six).length, 'bytes');
+console.assert(JSON.stringify(six).length < 4096, 'six agents fit APNs');
 console.log('activity payloads checked');
 handler({ method: 'POST', headers: {}, body: { kind: 'activity', token: 'ab'.repeat(32), sandbox: true, event: 'update', state: { agents: [], working: 0, blocked: 0 } } }, res);
 handler({ method: 'POST', headers: {}, body: { kind: 'activity', token: 'ab'.repeat(32), event: 'bogus' } }, res);

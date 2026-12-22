@@ -81,13 +81,77 @@ enum PhonePush {
         var glyph: String?
         var symbol: String
         var color: UInt32?
-        var place: String
+        var place: String  // older phones: "Zur · task"
         var status: String // working, blocked, completed or error
-        var message: String?
+        var message: String? // older phones: the same neutral words as `activity`
         var permission: Bool
         /// The prompt and menu hash its Yes and No answer; nil until the menu is on screen.
         var prompt: String? = nil
         var hash: String? = nil
+        /// The Zur this pane belongs to and its pixel face (ids as in AgentChat's PixelAvatar); nil for other panes.
+        var zur: String? = nil
+        var avatar: String? = nil
+        var tint: String? = nil
+        /// The tab's label; nil when it only repeats the workspace or the Zur.
+        var task: String? = nil
+        /// `activityText`: never a raw command, path or message.
+        var activity: String? = nil
+        /// Blocked only: `question`, what it asks to do in a word or two.
+        var question: String? = nil
+        /// When it entered this status, seconds since 1970.
+        var since: Double? = nil
+    }
+
+    // MARK: The words a Lock Screen shows. This table is the safety rule: no command, path, URL or final message
+    // leaves the Mac in a Live Activity, as nothing else masks them there. PhonePushTests pins it.
+
+    private static let interpreters: Set<String> = ["python", "python3", "node", "ruby", "perl", "bash", "sh", "zsh", "fish", "deno", "bun", "osascript", "php"]
+
+    /// `w` when it is a plain word (a program or file name), else nil: no "/", ":", "=", "@", quotes or spaces.
+    private static func plain(_ w: Substring?) -> String? {
+        guard let w, w.count <= 30, w.first?.isLetter == true,
+              w.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "._+-".contains($0)) }) else { return nil }
+        return String(w)
+    }
+
+    /// What an agent is doing, for the Live Activity: `text` is its status message or pane title.
+    static func activityText(state: String, text: String?, record: ProgramStatus? = nil) -> String {
+        switch state {
+        case "blocked": return record.map(question) ?? "Waiting for you"
+        case "done", "completed": return "Finished"
+        case "error": return "Stopped on an error"
+        default: break
+        }
+        // Pane titles start with a spinner glyph ("✳ Running …").
+        let words = (text ?? "").drop { !$0.isLetter }.split(whereSeparator: \.isWhitespace)
+        guard let verb = words.first else { return "Working" }
+        let rest = words.dropFirst()
+        switch verb {
+        case "Running":
+            if rest.first.map({ interpreters.contains(String($0)) }) == true || rest.contains(where: { $0.contains("<<") }) { return "Running a script" }
+            if rest.contains(where: { $0.lowercased().contains("test") }) { return "Running tests" }
+            return plain(rest.first).map { "Running \($0)" } ?? "Running a command"
+        case "Editing", "Reading", "Writing", "Updating", "Creating":
+            return plain(rest.first?.split(separator: "/").last).map { "\(verb) \($0)" } ?? "\(verb) a file"
+        default:
+            return "Working"
+        }
+    }
+
+    /// A prompt's question for the Lock Screen: the tool and the first word of what it runs or edits, never the
+    /// whole command, a path or an address.
+    static func question(_ r: ProgramStatus) -> String {
+        guard r.kind == "permission" else { return r.kind == "question" ? "Asks you a question" : "Waiting for you" }
+        let title = r.title ?? ""
+        let first = (r.detail ?? "").split(whereSeparator: \.isWhitespace).first
+        if title == "Run a command" {
+            if first.map({ interpreters.contains(String($0)) }) == true { return "Run a script" }
+            return plain(first).map { "Run \($0)" } ?? "Run a command"
+        }
+        if title.hasPrefix("Edit ") { return plain(title.dropFirst(5).split(separator: "/").last).map { "Edit \($0)" } ?? "Edit a file" }
+        if title.hasPrefix("Fetch ") { return "Fetch a web page" }
+        if title.hasPrefix("Use ") { return plain(title.dropFirst(4).split(separator: " ").first).map { "Use \($0)" } ?? "Use a tool" }
+        return "Needs approval"
     }
     struct AgentsState: Codable, Equatable {
         var agents: [Agent] // at most 6, blocked first
@@ -120,13 +184,24 @@ enum PhonePush {
             let blocked = state.blocked > (pushed?.blocked ?? 0) ? state.agents.first { $0.status == "blocked" } : nil
             pushed = state
             pushedAt = Date()
-            await pushActivity(state, alert: blocked.map { ["title": "\($0.name) needs you", "body": $0.message ?? $0.place] })
+            await pushActivity(state, alert: blocked.map { ["title": "\($0.zur ?? $0.name) needs you", "body": $0.question ?? $0.place] })
         }
+    }
+
+    /// `state` with its last rows left out until it is at most `limit` bytes: APNs refuses a whole update over 4 KB,
+    /// alert included.
+    static func fitting(_ state: AgentsState, limit: Int = 3000) -> AgentsState {
+        var state = state
+        while state.agents.count > 1, (try? JSONEncoder().encode(state).count) ?? 0 > limit { state.agents.removeLast() }
+        return state
     }
 
     @MainActor private static func pushActivity(_ state: AgentsState, alert: [String: String]?) async {
         guard let devices = try? await DaemonClient.shared.request(["type": .string("push.list")]).devices,
-              let encoded = try? JSONEncoder().encode(state), let content = try? JSONSerialization.jsonObject(with: encoded) else { return }
+              let encoded = try? JSONEncoder().encode(fitting(state)), let content = try? JSONSerialization.jsonObject(with: encoded) else { return }
+        #if DEBUG
+        print("Live Activity state: \(encoded.count) bytes (APNs takes 4 KB with the alert)")
+        #endif
         let active = state.working + state.blocked > 0
         if !active { starting = [] }
         for device in devices {

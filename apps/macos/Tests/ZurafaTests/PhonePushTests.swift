@@ -82,6 +82,67 @@ final class PhonePushTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(PhonePush.Agent.self, from: JSONEncoder().encode(asking)), asking)
     }
 
+    /// The Live Activity's words: the table is the safety rule, as nothing masks a Lock Screen.
+    func testLiveActivityWordsNeverCarryACommandPathOrMessage() {
+        func working(_ text: String?) -> String { PhonePush.activityText(state: "working", text: text) }
+        let rows: [(String?, String)] = [
+            ("Running swift test --filter ComposerRulesTests", "Running tests"),
+            ("✳ Running cargo test --no-fail-fast", "Running tests"),
+            ("Running python3 - <<'EOF' p='Tests/ZurafaTests/x.swift'", "Running a script"),
+            ("Running cat <<EOF > /tmp/x", "Running a script"),
+            ("Running git push origin main", "Running git"),
+            ("Running DEPLOY_TOKEN=abc ./deploy.sh", "Running a command"),
+            ("Running /usr/bin/curl https://x.io/?token=abc", "Running a command"),
+            ("Editing /Users/me/app/Sources/PhonePush.swift", "Editing PhonePush.swift"),
+            ("Reading ~/.ssh/id_ed25519", "Reading id_ed25519"),
+            ("Writing https://x.io/a", "Writing a"),
+            ("Writing 'odd name'.txt", "Writing a file"),
+            ("Live Activity redesign", "Working"),
+            ("", "Working"), (nil, "Working"),
+        ]
+        for (text, want) in rows { XCTAssertEqual(working(text), want, text ?? "nil") }
+        let final = "I put the key sk-proj1234567890abcdef in /Users/me/.env, see https://x.io"
+        XCTAssertEqual(PhonePush.activityText(state: "done", text: final), "Finished")
+        XCTAssertEqual(PhonePush.activityText(state: "completed", text: final), "Finished")
+        XCTAssertEqual(PhonePush.activityText(state: "error", text: final), "Stopped on an error")
+        XCTAssertEqual(PhonePush.activityText(state: "blocked", text: final), "Waiting for you")
+
+        func ask(_ title: String?, _ detail: String?, kind: String = "permission") -> String {
+            PhonePush.question(ProgramStatus(state: "blocked", kind: kind, title: title, msg: "Deploy with /etc/token", prompt: "a1", detail: detail))
+        }
+        let questions: [(String, String)] = [
+            (ask("Run a command", "xcodebuild archive -scheme ZurafaMobile"), "Run xcodebuild"),
+            (ask("Run a command", "DEPLOY_TOKEN=abc ./deploy.sh"), "Run a command"),
+            (ask("Run a command", "/bin/rm -rf /Users/me"), "Run a command"),
+            (ask("Run a command", "python3 - <<'EOF'"), "Run a script"),
+            (ask("Edit deploy.yml", "/p/deploy.yml\nsecret: hunter2"), "Edit deploy.yml"),
+            (ask("Fetch docs.example.com", "https://docs.example.com/a?token=xyz"), "Fetch a web page"),
+            (ask("Use github · create_issue", #"{"title":"x"}"#), "Use github"),
+            (ask(nil, nil), "Needs approval"),
+            (ask("Which branch? /Users/me/secret", nil, kind: "question"), "Asks you a question"),
+        ]
+        for (got, want) in questions { XCTAssertEqual(got, want) }
+        // Through activityText too, as `message` and `question` both carry it.
+        let blocked = ProgramStatus(state: "blocked", kind: "permission", title: "Run a command", prompt: "a1", detail: "curl https://x.io/?token=abc")
+        XCTAssertEqual(PhonePush.activityText(state: "blocked", text: nil, record: blocked), "Run curl")
+        for out in rows.map({ working($0.0) }) + questions.map(\.0) + [PhonePush.activityText(state: "blocked", text: nil, record: blocked)] {
+            for leak in ["<<", "/", "://", "=", "token", "@"] { XCTAssertFalse(out.contains(leak), "\(out) has \(leak)") }
+        }
+    }
+
+    func testALiveActivityTooBigForAPNsDropsItsLastRows() throws {
+        let row = PhonePush.Agent(pane: "t1", name: "Claude Code", symbol: "sparkle", place: String(repeating: "x", count: 120), status: "working",
+                                  message: String(repeating: "m", count: 120), permission: false, zur: "giratina", avatar: "fox", tint: "orange",
+                                  task: String(repeating: "x", count: 120), activity: String(repeating: "a", count: 120), since: 1766400000)
+        let full = PhonePush.AgentsState(agents: Array(repeating: row, count: 6), working: 6, blocked: 0)
+        let fit = PhonePush.fitting(full)
+        XCTAssertLessThan(fit.agents.count, 6)
+        XCTAssertLessThanOrEqual(try JSONEncoder().encode(fit).count, 3000)
+        XCTAssertEqual(fit.working, 6, "the counts stay whole")
+        let small = PhonePush.AgentsState(agents: Array(repeating: PhonePush.Agent(pane: "t1", name: "Pi", symbol: "s", place: "", status: "working", permission: false), count: 6), working: 6, blocked: 0)
+        XCTAssertEqual(PhonePush.fitting(small), small)
+    }
+
     func testCodexAlwaysIsWarnedInTheAppsOnly() {
         let codex = ProgramStatus(state: "blocked", kind: "permission", prompt: "a1",
                                   options: ["Yes, proceed (y)", "Yes, and don't ask again for commands that start with `touch x` (p)",
