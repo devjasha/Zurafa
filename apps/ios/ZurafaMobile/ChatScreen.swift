@@ -627,7 +627,7 @@ struct DictationLanguageItems: View {
                 ForEach(DictationLanguage.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.inline).labelsHidden()
-            if offDevice { Text("\(language.title) isn't on this iPhone yet: add a \(language.title) keyboard in Settings › General › Keyboard.") }
+            if offDevice { Text("\(language.title) isn't on this iPhone yet: turn on Enable Dictation and add \(language.title) in Settings › General › Keyboard › Dictation Languages.") }
         }
     }
 }
@@ -1442,7 +1442,7 @@ struct SampleComposer: View {
                 if state == "language" {
                     List { DictationLanguageItems(language: language, offDevice: UserDefaults.standard.bool(forKey: "sampleOffDevice")) { language = $0 } }
                         .scrollContentBackground(.hidden).scrollDisabled(true)
-                        .frame(width: 300, height: UserDefaults.standard.bool(forKey: "sampleOffDevice") ? 270 : 170)
+                        .frame(width: 300, height: UserDefaults.standard.bool(forKey: "sampleOffDevice") ? 300 : 170)
                         .glass(in: RoundedRectangle(cornerRadius: 22, style: .continuous), interactive: false)
                         .padding(.leading, 12).padding(.bottom, 80)
                 }
