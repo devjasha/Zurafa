@@ -336,8 +336,11 @@ const chatHost = (id) => {
     zurs: () => zursFor(id),
     joinZur: (name) => joinZur(id, name),
     zurFace: (name) => zurPerchFace(name, home(id)?.remote?.id || null),
-    // Notes from other Zurs show their pictures, in a Zur's own chat too.
+    // Notes from other Zurs show their faces, in a Zur's own chat too; an approval note's Review shows its pane.
     noteZur,
+    openPane: (pane) => showPane(pane),
+    // A sent screenshot, from the daemon of the machine it was saved on (a remote workspace's host).
+    pasteThumb: (path, max) => request({ type: 'ui.paste_thumb', path, max, session: home(id)?.remote ? home(id).session_id : undefined }),
     // Files for the pane's agent: the main process reads them and finds the pane's workspace itself; a remote one's go to its host.
     attach: zurafa.attach && {
       pick: () => zurafa.attach.pick(id),

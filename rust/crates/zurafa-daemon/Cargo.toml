@@ -6,6 +6,8 @@ edition = "2021"
 [dependencies]
 zurafa-events = { path = "../zurafa-events" }
 base64 = "0.22"
+# Thumbnails of pastes for the chat (ui.paste_thumb): PNG and JPEG only.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 libc = "0.2"
 sha2 = "0.10"
 portable-pty = "0.9"

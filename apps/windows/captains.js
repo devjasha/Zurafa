@@ -239,12 +239,13 @@ function zurPixel(name) {
   for (const ch of name) h = (h * 31 + ch.codePointAt(0)) & 0xFFFFFF;
   return { art: PIXEL_ART[h % 10], rgb: PIXEL_COLORS[Math.floor(h / 7) % PIXEL_COLORS.length] };
 }
-/** That avatar on a 12×12 canvas, scaled up unsmoothed by CSS. */
-function pixelCanvas({ art, rgb }) {
+/** That avatar on a 12×12 canvas, scaled up unsmoothed by CSS; `light` draws it in light tints, for a tile of its colour. */
+function pixelCanvas({ art, rgb }, light = false) {
   const canvas = el('canvas', 'pixel'), g = canvas.getContext('2d');
   canvas.width = canvas.height = 12;
   const mix = (to, t) => `rgb(${[16, 8, 0].map((b) => Math.round(((rgb >> b) & 0xFF) + (to - ((rgb >> b) & 0xFF)) * t)).join()})`;
-  const shade = { o: mix(0, 0.65), d: mix(0, 0.3), m: mix(0, 0), l: mix(255, 0.45), w: '#f5f5f5', k: '#1f1f29', r: '#ff8fa3', y: '#ffd44d', s: '#f5c9a1' };
+  const shade = { o: mix(0, 0.65), d: mix(0, 0.3), m: mix(0, 0), l: mix(255, 0.45), w: '#f5f5f5', k: '#1f1f29', r: '#ff8fa3', y: '#ffd44d', s: '#f5c9a1',
+    ...(light && { o: mix(0, 0.55), d: mix(255, 0.6), m: mix(255, 0.92), l: mix(255, 0.75) }) };
   [...art].forEach((c, i) => { if (shade[c]) { g.fillStyle = shade[c]; g.fillRect(i % 12, Math.floor(i / 12), 1, 1); } });
   return canvas;
 }
@@ -267,12 +268,12 @@ function zurPerchFace(name, host) {
   return pixelCanvas(c ? pixelOf(c) : zurPixel(name));
 }
 
-/** A note's sender, for the chat's note card: its picture with its pixel avatar as a badge (else the pixel avatar) and
- *  its colour. "NAME@HOST" is the Zur on that host, else any of that name, this machine's first. Null for a crew pane. */
+/** A note's sender, for the chat's note line or bubble: its pixel avatar drawn light, for the chat's tile of its colour,
+ *  and that colour. "NAME@HOST" is the Zur on that host, else any of that name, this machine's first. Null for a crew pane. */
 function noteZur(from) {
   const at = from.lastIndexOf('@'), name = at > 0 ? from.slice(0, at) : from, host = at > 0 ? from.slice(at + 1) : null;
   const c = captains.list.find((x) => x.name === name && (x.host?.name || null) === host) || captains.list.find((x) => x.name === name);
-  return c ? { face: zurFace(c, 24), color: `#${pixelOf(c).rgb.toString(16).padStart(6, '0')}` } : null;
+  return c ? { face: pixelCanvas(pixelOf(c), true), color: `#${pixelOf(c).rgb.toString(16).padStart(6, '0')}` } : null;
 }
 
 /** A picture file shrunk as the Mac does it: the middle square at 128 px, JPEG, in base64. */
