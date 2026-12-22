@@ -202,35 +202,42 @@ function toggleCaptains(id) {
 }
 
 const captainDot = (status) => el('span', `dot ${status}`);
-// The Mac's and phone's pixel avatars (zurafa-chat PixelAvatar.swift), 12 rows of 12 each: robot, cat, fox, ghost,
-// owl, frog, alien, slime, knight, wizard. Colors: red, orange, yellow, green, teal, blue, purple, pink.
+// The Mac's and phone's pixel avatars (zurafa-chat PixelAvatar.swift), 12 rows of 12 each: robot, cat, penguin, ghost, owl, frog, alien, slime, knight, bear, bunny, wyrmling, hatchling, dragon.
+// Colors: red, orange, yellow, green, teal, blue, purple, pink.
 const PIXEL_ART = [
   '.....ll..........oo.......oooooooo...ollmmmmmmo.domwwmmwwmoddomwkmmwkmoddommmmmmmmod.ommkkkkmmo..olmmmmmmdo...oooooooo.....odmmdo.....oooooooo..',
   '.o........o..oo......oo..olo....omo..olmoooommo..ommmmmmmmo.omkwmmmmkwmoomkkmmmmkkmoormmmrrmmmro.ommkmmkmmo..olmmkkmmdo...oommmmoo......oooo....',
-  'o..........ooo........ooowo......owoowmoooooomwoommmmmmmmmmoomkwmmmmkwmoomkkmmmmkkmo.owwmmmmwwo...owwwwwwo.....owkkwo.......owwo.........oo.....',
+  '....oooo......oommmmoo...ommmmmmmmo..omwwmmwwmo.omwkwwwwkwmoomwwwyywwwmoomwwwyywwwmoomwwwwwwwwmoomwwwwwwwwmo.omwwwwwwmo...oooooooo....yy....yy..',
   '....oooo......oollmmoo...ollmmmmmmo..olmmmmmmmo.omwkmmmmwkmoomkkmmmmkkmoommmmmmmmmmoommmmkkmmmmoommmmmmmmmmoommmmmmmmmdoomo.ommo.omo.o...oo...o.',
   '.o........o..oo......oo..ommmmmmmmo.ommmmmmmmmmoomwwwmmwwwmoowwkwmmwkwwoomwwwyywwwmoommmmyymmmmoomlmlmmlmlmoomllllllllmo.ommllllmmo...oyyooyyo..',
   '.............ooo....ooo.owkwo..owkwoowwwoooowwwoommmmmmmmmmoollmmmmmmmmoorkmmmmmmkroommkkkkkkmmo.ommmmmmmmo..ollllllllo.oommoooommoooddo....oddo',
   '.l........l...o......o.....oooooo.....ommmmmmo...olmmmmmmmo.ommmmmmmmmmookkkmmmmkkkookwkkmmkkwko.okkmmmmkko...ommmmmmo.....omkkmo.......oooo....',
   '.................oo.........olmo.......olmmmo.....olmmmmmo...olmmmmmmmo..omkwmmkwmo.ommkkmmkkmmoormmkmmkmmroommmmkkmmmmoodmmmmmmmmdo.oooooooooo.',
   '......ll.........ll........oooooo.....ollmmmmo...olmmmmmmmo..ommmmmmmmo..okykkkkyko..omddmmddmo..omkmmmmkmo..ommmmmmmmo...oddmmddo.....oooooo...',
-  '.....o..........omo.........ommo.......omymo.......ommmmo.....ommmmmmo..oddddddddddo..osksskso....owsssswo....owwwwwwo.....owwwwo.......owwo....',
+  '.............ooo....ooo.olmoooooomloommmmmmmmmmoomkwmmmmkwmoomkkmmmmkkmoommmwwwwmmmoommwwkkwwmmoormwwwwwwmro.ommwwwwmmo...oommmmoo......oooo....',
+  '..oo....oo...olo....olo..oro....oro..oro....oro..omoooooomo.ommmmmmmmmmoomkwmmmmkwmoomkkmmmmkkmoommmmrrmmmmo.ommmwwmmmo...ommmmmmo.....oooooo...',
+  '...o....o.....oyo..oyo....oooooooo..doommmmmmooddomwkmmwkmoddomkkmmkkmoddommmrrmmmod.omllllllmo..omllllllmo...omllllmo.....ommmmooo.....oooo.oo.',
+  '...............o....o......oooooo.....ommmmmmo..o.okwmmkwo.oowokkmmkkowoowommmmmmowoowwowwwwowwoowmwwwwwwmwoowwwwmwwwwwo.owwwwwwmwo...oooooooo..',
+  '.oo.........oyyo.........oyyoooo......oyommmoo...oommmmwkmo.ommmmmmmmmmodommmmmmmmkoodmmmmoooooodommmmowowo.odmmmmmmmo...odmmmmmo.....oooooo....',
 ];
 const PIXEL_COLORS = [0xE5484D, 0xF2853A, 0xF5C542, 0x46A758, 0x12A594, 0x3E7BFA, 0x8E4EC6, 0xE93D82];
 // Their ids, as `captain pixel` keeps them.
-const PIXEL_IDS = ['robot', 'cat', 'fox', 'ghost', 'owl', 'frog', 'alien', 'slime', 'knight', 'wizard'];
+const PIXEL_IDS = ['robot', 'cat', 'penguin', 'ghost', 'owl', 'frog', 'alien', 'slime', 'knight', 'bear', 'bunny', 'wyrmling', 'hatchling', 'dragon'];
+// Retired ids, as saved looks still hold them, and the drawings that took their place.
+const PIXEL_RENAMED = { fox: 'penguin', wizard: 'bear' };
 const PIXEL_COLOR_IDS = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink'];
 /** A Zur's pixel avatar: the one picked for it, else one from its name. An unknown id is the first art, in blue, as on the Mac. */
 function pixelOf(c) {
   if (!c.pixel) return zurPixel(c.name || '?');
-  const art = PIXEL_IDS.indexOf(c.pixel.avatar), color = PIXEL_COLOR_IDS.indexOf(c.pixel.color);
+  const art = PIXEL_IDS.indexOf(PIXEL_RENAMED[c.pixel.avatar] || c.pixel.avatar), color = PIXEL_COLOR_IDS.indexOf(c.pixel.color);
   return { art: PIXEL_ART[Math.max(art, 0)], rgb: PIXEL_COLORS[color < 0 ? 5 : color] };
 }
-/** The pixel avatar a Zur without a picture wears, picked from its name as the Mac's Captain.pixel does. */
+/** The pixel avatar a Zur without a picture wears, picked from its name as the Mac's Captain.pixel does: from the first
+ *  10 only (PixelAvatar.byName), frozen so that adding drawings moves nobody's. */
 function zurPixel(name) {
   let h = 0;
   for (const ch of name) h = (h * 31 + ch.codePointAt(0)) & 0xFFFFFF;
-  return { art: PIXEL_ART[h % PIXEL_ART.length], rgb: PIXEL_COLORS[Math.floor(h / 7) % PIXEL_COLORS.length] };
+  return { art: PIXEL_ART[h % 10], rgb: PIXEL_COLORS[Math.floor(h / 7) % PIXEL_COLORS.length] };
 }
 /** That avatar on a 12×12 canvas, scaled up unsmoothed by CSS. */
 function pixelCanvas({ art, rgb }) {

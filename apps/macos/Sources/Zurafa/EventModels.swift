@@ -382,7 +382,7 @@ struct Captain: Decodable, Hashable, Identifiable {
     var pixel: (avatar: String, color: String) { pixelPick.map { ($0.avatar, $0.color) } ?? Self.pixel(name) }
     static func pixel(_ name: String) -> (avatar: String, color: String) {
         let h = name.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFFFF }
-        return (PixelAvatar.all[h % PixelAvatar.all.count].id, PixelAvatar.colors[(h / 7) % PixelAvatar.colors.count].id)
+        return (PixelAvatar.byName[h % PixelAvatar.byName.count].id, PixelAvatar.colors[(h / 7) % PixelAvatar.colors.count].id)
     }
 
     /// Every open request in `list` once. A copy mirrored from a member whose host is read here is left out: that

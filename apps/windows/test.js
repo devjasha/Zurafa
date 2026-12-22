@@ -698,3 +698,17 @@ test('a pane notification says who, never SSH, never the live terminal title', (
     }
   }
 });
+
+test('pixel avatars: a name keeps its drawing, retired ids show their replacements', () => {
+  const node = (tag) => ({ tag, className: '', style: {}, dataset: {}, kids: [], append() {}, appendChild(k) { return k; }, setAttribute() {}, addEventListener() {} });
+  const document = { createElement: node, createElementNS: (_, tag) => node(tag), getElementById: node, addEventListener() {}, documentElement: node('html') };
+  const vm = require('node:vm'), fs = require('fs'), page = vm.createContext({ document, Model: M, setInterval() {}, localStorage: { getItem: () => null } });
+  for (const f of ['look.js', 'captains.js']) vm.runInContext(fs.readFileSync(`${__dirname}/${f}`, 'utf8'), page);
+  const art = (avatar) => page.pixelOf({ pixel: { avatar, color: 'red' } }).art;
+  assert.equal(art('fox'), art('penguin')); assert.equal(art('wizard'), art('bear'));
+  assert.notEqual(art('penguin'), art('robot')); assert.notEqual(art('dragon'), art('robot')); assert.equal(art('griffin'), art('robot'));
+  // What each name gave over the first 10 drawings, as the Mac's ZurTests checks.
+  const before = { giratina: ['frog', 0x12A594], reshiram: ['ghost', 0xF2853A], victini: ['fox', 0xE5484D], ampharos: ['ghost', 0xF5C542],
+    entei: ['ghost', 0x8E4EC6], latias: ['owl', 0x12A594], rayquaza: ['knight', 0x12A594], boss: ['wizard', 0x8E4EC6] };
+  for (const [name, [avatar, rgb]] of Object.entries(before)) assert.deepEqual(page.zurPixel(name), { art: art(avatar), rgb }, name);
+});
