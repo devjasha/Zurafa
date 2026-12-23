@@ -3,16 +3,16 @@ import XCTest
 /// The iPhone composer's rules (apps/ios/ZurafaMobile/ComposerRules.swift, linked into this target).
 final class ComposerRulesTests: XCTestCase {
     func testListeningWinsThenSendThenMic() {
-        XCTAssertEqual(ComposerButton.of(listening: true, ready: true, canDictate: true), .stop)
-        XCTAssertEqual(ComposerButton.of(listening: true, ready: false, canDictate: true), .stop)
+        XCTAssertEqual(ComposerButton.of(listening: true, ready: true, canDictate: true), .done)
+        XCTAssertEqual(ComposerButton.of(listening: true, ready: false, canDictate: true), .done)
         XCTAssertEqual(ComposerButton.of(listening: false, ready: true, canDictate: true), .send)
         XCTAssertEqual(ComposerButton.of(listening: false, ready: true, canDictate: false), .send)
         XCTAssertEqual(ComposerButton.of(listening: false, ready: false, canDictate: true), .mic)
         XCTAssertEqual(ComposerButton.of(listening: false, ready: false, canDictate: false), .sendDisabled)
     }
 
-    func testKeyboardShownDictatesInlineElseFull() {
-        XCTAssertEqual(DictationMode.of(keyboardShown: true), .inline)
+    func testKeyboardShownDictatesInTheFieldElseAsACard() {
+        XCTAssertEqual(DictationMode.of(keyboardShown: true), .compact)
         XCTAssertEqual(DictationMode.of(keyboardShown: false), .full)
     }
 
@@ -37,13 +37,48 @@ final class ComposerRulesTests: XCTestCase {
         XCTAssertEqual(DictationRules.join("fix", ""), "fix")
     }
 
+    func testHeardWordsGoBeforeKeysTypedMeanwhile() {
+        XCTAssertEqual(DictationRules.commit(base: "fix", heard: "the tests", now: "fix"), "fix the tests")
+        // A key typed during dictation lands after the words, a space between when it starts a word.
+        XCTAssertEqual(DictationRules.commit(base: "fix", heard: "the tests", now: "fixn"), "fix the tests n")
+        XCTAssertEqual(DictationRules.commit(base: "", heard: "the tests", now: "."), "the tests.")
+        XCTAssertEqual(DictationRules.commit(base: "", heard: "", now: "a"), "a")
+        // The draft lost its start (deleted, edited): the words go last.
+        XCTAssertEqual(DictationRules.commit(base: "fix it", heard: "now", now: "fix"), "fix now")
+    }
+
+    func testSpeechFillsTheFieldAndSilenceIsFlat() {
+        func db(_ d: Float) -> Float { pow(10, d / 20) }
+        XCTAssertEqual(DictationRules.level(rms: 0, peak: 0), 0)
+        XCTAssertGreaterThanOrEqual(DictationRules.level(rms: db(-35), peak: db(-35)), 0.5) // speech
+        XCTAssertEqual(DictationRules.level(rms: db(-70), peak: db(-70)), 0) // a quiet room
+        XCTAssertEqual(DictationRules.level(rms: 1, peak: 1), 1)
+        // A sharp consonant shows by its peak even when the slice's RMS is low.
+        XCTAssertGreaterThan(DictationRules.level(rms: db(-60), peak: db(-20)), 0.7)
+    }
+
+    func testLevelRisesFastAndFallsSlowly() {
+        XCTAssertEqual(DictationRules.smooth(0, 1), 0.6, accuracy: 0.001)
+        XCTAssertEqual(DictationRules.smooth(1, 0), 0.85, accuracy: 0.001)
+        var shown: Float = 0
+        for _ in 0..<5 { shown = DictationRules.smooth(shown, 0.8) } // ~1/6 s of a syllable
+        XCTAssertGreaterThan(shown, 0.78)
+    }
+
     func testLevelsBecomePixels() {
-        XCTAssertEqual(DictationRules.level(rms: 0), 0)
-        XCTAssertEqual(DictationRules.level(rms: 1), 1)
-        XCTAssertEqual(DictationRules.level(rms: 0.0001), 0) // -80 dB: silence
-        XCTAssertEqual(DictationRules.pixels(0, rows: 6), 1)
-        XCTAssertEqual(DictationRules.pixels(1, rows: 6), 6)
-        XCTAssertEqual(DictationRules.pixels(0.5, rows: 6), 3)
+        XCTAssertEqual(DictationRules.pixels(0, rows: 16), 1)
+        XCTAssertEqual(DictationRules.pixels(1, rows: 16), 16)
+        XCTAssertEqual(DictationRules.pixels(0.5, rows: 16), 8)
+    }
+
+    func testTermsAreTheAppsThenTheMacsNamesOnceEachAtMostAHundred() {
+        let terms = DictationRules.terms(["giratina", "Giratina", " ", "zurafa", "victini"] + (0..<200).map { "tab \($0)" })
+        XCTAssertEqual(terms.first, "Zurafa")
+        XCTAssertEqual(terms.filter { $0.lowercased() == "giratina" }.count, 1)
+        XCTAssertFalse(terms.contains("zurafa"))
+        XCTAssertFalse(terms.contains(""))
+        XCTAssertTrue(terms.contains("victini"))
+        XCTAssertEqual(terms.count, 100)
     }
 
     func testCaptionSkipsWhatIsUnknown() {

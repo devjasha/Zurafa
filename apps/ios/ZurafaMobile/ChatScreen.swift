@@ -429,7 +429,9 @@ struct StaysAtBottom: ViewModifier {
 }
 
 /// One capsule: + (attach, the agent's settings, the terminal's commands), the text, and one round button that
-/// dictates, sends or stops. With the keyboard down the mic turns the whole capsule into a pixel sound track.
+/// dictates or sends. Dictating, the capsule itself changes: with the keyboard down it grows into a card of pixels
+/// (a tap anywhere puts the words in the field, a swipe down throws them away); with it up only the text field
+/// turns into a strip of pixels, the round button turns blue, and the keyboard stays for typing on.
 struct PhoneComposer<Menus: View>: View {
     @Binding var draft: String
     var focus: FocusState<Bool>.Binding
@@ -455,8 +457,6 @@ struct PhoneComposer<Menus: View>: View {
     @ViewBuilder let menus: () -> Menus
     @ObservedObject private var catalog = CompletionCatalog.shared
     @StateObject private var dictation = Dictation()
-    /// The capsule is a sound track (dictating with the keyboard down).
-    @State private var track = false
     @State private var photos = false
     @State private var files = false
     /// Picks going with the next message, as thumbnails above the text, as on the Mac.
@@ -492,38 +492,52 @@ struct PhoneComposer<Menus: View>: View {
         let ready = !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attached.isEmpty
         let button = ComposerButton.of(listening: dictation.listening, ready: ready, canDictate: dictation.available)
         let shown = suggestions
+        // The text field stays, hidden, while it dictates: removing it would take the keyboard down.
+        let mode: DictationMode? = dictation.listening ? .of(keyboardShown: focus.wrappedValue) : nil
         VStack(alignment: .leading, spacing: 6) {
             if !attached.isEmpty { AttachedStrip(attached: images ?? $own) }
             HStack(alignment: .bottom, spacing: 8) {
-                if track {
-                    PixelTrack(levels: dictation.levels)
-                        .frame(maxWidth: .infinity).frame(height: size)
-                        .padding(.leading, 10)
-                        .transition(still ? .opacity : .scale(scale: 0.05, anchor: .trailing).combined(with: .opacity))
-                } else {
-                    Menu { items } label: { round("plus", fill: 0.08) { warning }.foregroundStyle(Color.primary) }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(fullAccess ? "More, full access on" : "More")
-                        .transition(.opacity)
-                    TextField(placeholder, text: $draft, axis: .vertical)
-                        .lineLimit(1...6)
-                        .frame(minHeight: size)
-                        .focused(focus)
-                        .transition(.opacity)
-                }
+                Menu { items } label: { round("plus", fill: 0.08) { warning }.foregroundStyle(Color.primary) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(fullAccess ? "More, full access on" : "More")
+                    .opacity(mode == nil ? 1 : mode == .compact ? 0.3 : 0)
+                    .disabled(mode != nil)
+                TextField(placeholder, text: $draft, axis: .vertical)
+                    .lineLimit(1...6)
+                    .frame(minHeight: size)
+                    .focused(focus)
+                    .opacity(mode == nil ? 1 : 0)
+                    .overlay {
+                        if mode == .compact {
+                            listening(PixelField(meter: dictation.meter))
+                                .transition(.opacity)
+                        }
+                    }
                 Button { act(button) } label: {
-                    round(Self.icon(button), fill: button == .send || button == .stop ? 0.22 : 0.08) { EmptyView() }
-                        .foregroundStyle(button == .sendDisabled ? Color.secondary : Color.primary)
+                    round(Self.icon(button), fill: button == .send ? 0.22 : 0.08) { EmptyView() }
+                        .foregroundStyle(button == .sendDisabled ? Color.secondary : button == .done ? Color.white : Color.primary)
+                        .background(.tint.opacity(button == .done ? 1 : 0), in: Circle())
                         .symbolEffect(.bounce.up, value: sent)
-                        .symbolEffect(.pulse, isActive: button == .stop && !still)
                         .contentTransition(.symbolEffect(.replace))
                 }
                 .buttonStyle(.plain)
                 .disabled(button == .sendDisabled)
-                .accessibilityLabel(button == .stop ? "Stop dictation" : button == .mic ? "Dictate" : "Send")
+                .accessibilityLabel(button == .done ? "Done" : button == .mic ? "Dictate" : "Send")
+                .opacity(mode == .full ? 0 : 1)
             }
             .padding(8)
-            .frame(minHeight: 52)
+            .frame(minHeight: mode == .full ? 112 : 52)
+            .overlay {
+                if mode == .full {
+                    listening(VStack(spacing: 6) {
+                        PixelField(meter: dictation.meter).frame(height: 63) // 16 rows
+                        Text(dictation.downloading.map { "Tap to finish · speech model \(Int($0 * 100)) %" } ?? "Tap to finish")
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 8))
+                    .transition(.opacity.animation(still ? nil : .easeOut(duration: 0.3).delay(0.15)))
+                }
+            }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             // Round ends while it's one line; a rounded rectangle once it grows.
             .glass(in: RoundedRectangle(cornerRadius: min(height / 2, 26), style: .continuous), interactive: false)
@@ -532,7 +546,8 @@ struct PhoneComposer<Menus: View>: View {
             .overlay(alignment: .topLeading) {
                 ZurPerch(zur: tagged, size: 24).padding(.leading, size + 24).alignmentGuide(.top) { $0[.bottom] - 1 }
             }
-            if ComposerCaption.shown, let caption, !focus.wrappedValue, !track {
+            .animation(still ? .easeInOut(duration: 0.2) : .spring(duration: 0.45, bounce: 0.2), value: mode)
+            if ComposerCaption.shown, let caption, !focus.wrappedValue, mode != .full {
                 Menu { items } label: {
                     Text(caption).font(.caption2).foregroundStyle(Color.secondary).lineLimit(2)
                         .padding(.horizontal, 18).frame(minHeight: 22)
@@ -544,13 +559,10 @@ struct PhoneComposer<Menus: View>: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .animation(.snappy(duration: 0.16), value: attached)
         .animation(.snappy(duration: 0.2), value: button)
-        // Typing (or Return) ends dictation; so do leaving the app and the end of listening.
-        .onChange(of: draft) { _, now in if dictation.listening, now != dictation.written { dictation.stop() } }
+        // A key typed while it dictates ends it: the words go in first, the key after them. So does leaving the app.
+        .onChange(of: draft) { _, now in if dictation.listening { dictation.stop(typed: now) } }
         // Back from Settings, a permission may have changed.
         .onChange(of: phase) { _, now in if now == .background { dictation.stop() } else if now == .active { dictation.refresh() } }
-        .onChange(of: dictation.listening) { _, now in
-            if !now, track { withAnimation(still ? nil : .spring(duration: 0.4)) { track = false } }
-        }
         // The picks are already on the Mac: kept as the @-mentions they are sent as, so the saved draft holds them.
         .onDisappear {
             dictation.stop()
@@ -644,29 +656,37 @@ extension PhoneComposer {
             .contentShape(Rectangle().inset(by: -4))
     }
 
+    /// The listening card or strip: one button, "Done", whose tap puts the words in the field; a swipe down cancels.
+    func listening(_ field: some View) -> some View {
+        field
+            .contentShape(Rectangle())
+            .onTapGesture { dictation.stop() }
+            .gesture(DragGesture(minimumDistance: 16).onEnded { if $0.translation.height > 30 { dictation.stop(commit: false) } })
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Done")
+            .accessibilityValue("Listening")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { dictation.stop() }
+            .accessibilityAction(named: "Cancel") { dictation.stop(commit: false) }
+    }
+
     static func icon(_ button: ComposerButton) -> String {
         switch button {
-        case .stop: "stop.fill"
-        case .mic: "mic"
+        case .mic, .done: "mic"
         case .send, .sendDisabled: "arrow.up"
         }
     }
 
     func act(_ button: ComposerButton) {
         switch button {
-        case .stop: dictation.stop()
+        case .done: dictation.stop()
         case .send: submit()
         case .sendDisabled: break
-        case .mic:
-            let mode = DictationMode.of(keyboardShown: focus.wrappedValue)
-            Task {
-                await dictation.start(after: draft) { draft = $0 }
-                if dictation.listening, mode == .full { withAnimation(still ? nil : .spring(duration: 0.45, bounce: 0.2)) { track = true } }
-            }
+        case .mic: Task { await dictation.start(after: draft) { draft = $0 } }
         }
     }
 
-    /// Sends the picks as @-mentions ahead of the text, as the Mac does. Dictation ends first, so nothing lands after.
+    /// Sends the picks as @-mentions ahead of the text, as the Mac does. Dictation ends first, its words going too.
     func submit() {
         dictation.stop()
         sent += 1
@@ -1591,7 +1611,8 @@ struct PhoneNewChat: View {
 
 #if DEBUG
 /// The composer over a chat, for screenshots without a Mac: launched with `-sampleComposer empty|typing|access`;
-/// `-sampleKeyboard YES` focuses it, `-sampleDictation YES -sampleDictate YES` dictates. `-sampleComposer language`
+/// `-sampleKeyboard YES` focuses it, `-sampleDictation YES -sampleDictate YES` dictates (`-sampleDictateHold YES`: on and
+/// on, for stills). `-sampleComposer language`
 /// shows +'s dictation items as a list (a menu can't open by itself), `-sampleOffDevice YES` as if German were missing.
 /// `-sampleComposer stream`: a message is sent after 2 s and a tall answer comes in 2 s later. `-sampleComposer under`:
 /// scrolled to the top, so the chat runs on under the composer.
