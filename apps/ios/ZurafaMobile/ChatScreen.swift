@@ -1033,15 +1033,10 @@ struct PhoneTurn: View {
                                 TimelineView(.periodic(from: .now, by: 1)) { ctx in Text(liveTitle(ctx.date)).contentTransition(.numericText()) }
                                     .shimmer()
                             } else {
-                                // "giratina · Report from 🐧 reshiram · 2s": the face of the agent whose note started the turn.
-                                Text(title.head).layoutPriority(1)
-                                if let from = title.from {
-                                    NoteFace(name: from, pixel: captains.zur(from)?.pixel).frame(width: 16, height: 16)
-                                    Text(from + title.tail)
-                                }
-                                if let badge = turn.joinedLabel {
-                                    Text(badge).font(.caption2).padding(.horizontal, 5).padding(.vertical, 1)
-                                        .background(Color.primary.opacity(0.1), in: Capsule()).fixedSize()
+                                // The duration always shows in full; where "+1 report" doesn't fit, the badge says "+1".
+                                ViewThatFits(in: .horizontal) {
+                                    foldLine(title, badge: turn.joinedLabel)
+                                    foldLine(title, badge: turn.joined == 0 ? nil : "+\(turn.joined)")
                                 }
                             }
                         }
@@ -1784,3 +1779,24 @@ struct SampleNotes: View {
     }
 }
 #endif
+
+extension PhoneTurn {
+    /// "giratina · Report from 🐧 reshiram · 2s +1 report": the face of the agent whose note started the turn. The sender's
+    /// name gives way first, then the head; the tail (duration) and the badge never shrink.
+    func foldLine(_ title: (head: String, from: String?, tail: String), badge: String?) -> some View {
+        HStack(spacing: 6) {
+            Text(title.head).layoutPriority(1)
+            if let from = title.from {
+                HStack(spacing: 0) {
+                    NoteFace(name: from, pixel: captains.zur(from)?.pixel).frame(width: 16, height: 16).padding(.trailing, 6)
+                    Text(from)
+                    Text(title.tail).fixedSize()
+                }
+            }
+            if let badge {
+                Text(badge).font(.caption2).padding(.horizontal, 5).padding(.vertical, 1)
+                    .background(Color.primary.opacity(0.1), in: Capsule()).fixedSize()
+            }
+        }
+    }
+}
