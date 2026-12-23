@@ -249,10 +249,13 @@ final class PhonePushTests: XCTestCase {
         XCTAssertEqual([s.working, s.blocked, s.agents.count], [0, 1, 1])
 
         // The lead itself asks: its prompt row is the team's row, with the team's work in it; no second row.
-        s = rows([live("t1", "blocked", zur: giratina, asking: true), live("t2", "working", zur: ampharos)])
+        var asks = live("t1", "blocked", zur: giratina, asking: true)
+        asks.row.task = "release"
+        s = rows([asks, live("t2", "working", zur: ampharos)])
         XCTAssertEqual([s.working, s.blocked, s.agents.count], [0, 1, 1])
         XCTAssertEqual(s.agents[0].hash, "h-t1")
-        XCTAssertEqual(s.agents[0].task, "Ampharos working")
+        XCTAssertEqual(s.agents[0].task, "Ampharos working · release", "who works first, the tab last, so a cut keeps the names")
+        XCTAssertEqual(s.agents[0].place, "giratina · Ampharos working · release")
 
         // All idle (no live panes): no rows, so the activity ends.
         s = rows([])

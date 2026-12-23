@@ -256,7 +256,8 @@ enum PhonePush {
             let crew = others.isEmpty ? nil : others.prefix(2).joined(separator: ", ") + (others.count > 2 ? " +\(others.count - 2)" : "") + " working"
             let team = [crew, waiting[lead.id].map { "\($0) waiting" }].compactMap { $0 }
             if let i = leadAsks[lead.id] {
-                rows[i].task = String(([rows[i].task, activity] + team).compactMap { $0 }.joined(separator: " · ").prefix(120))
+                // The team first, the tab last: a cut line must still say who works ("release · Ampharo…" did not).
+                rows[i].task = String(([activity] + team + [rows[i].task].compactMap { $0 }).joined(separator: " · ").prefix(120))
                 rows[i].place = String([rows[i].zur, rows[i].task].compactMap { $0 }.joined(separator: " · ").prefix(120))
                 continue
             }
