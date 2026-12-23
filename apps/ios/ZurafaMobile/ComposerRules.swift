@@ -54,10 +54,14 @@ enum DictationRules {
     /// meanwhile (`now`, the draft as the keyboard left it). A draft that lost its start was edited: the words go last.
     static func commit(base: String, heard: String, now: String) -> String {
         guard now.hasPrefix(base) else { return join(now, heard) }
-        let typed = now.dropFirst(base.count)
-        let said = join(base, heard)
-        guard let first = typed.first, first.isLetter || first.isNumber, said.last?.isWhitespace == false else { return said + typed }
-        return said + " " + typed
+        return glue(join(base, heard), String(now.dropFirst(base.count)))
+    }
+
+    /// Two pieces of text as one: a space between them when a word would otherwise run on ("fix" + "the"), none
+    /// before punctuation or where one is already there.
+    static func glue(_ first: String, _ next: String) -> String {
+        guard let start = next.first, let end = first.last, !end.isWhitespace, start.isLetter || start.isNumber else { return first + next }
+        return first + " " + next
     }
 
     /// A slice of audio (~1/30 s) as 0...1: the louder of RMS and peak, on a −60…−15 dB scale so speech fills the field.
@@ -79,9 +83,28 @@ enum DictationRules {
         return Array(all.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && $0.count <= 40 && seen.insert($0.lowercased()).inserted }.prefix(100))
     }
 
-    /// A level as whole pixels of a column `rows` high: at least one, so silence is a flat line.
-    static func pixels(_ level: Float, rows: Int) -> Int {
-        max(1, min(rows, Int((level * Float(rows)).rounded())))
+    /// How lit a pixel is, 0...1: a column `rows` high lit from the middle out as loud as `level`, its two ends
+    /// partly lit so it grows smoothly. Silence still lights a thin line in the middle.
+    static func lit(_ level: Float, rows: Int, row: Int) -> Float {
+        let high = max(1, level * Float(rows)), off = abs(Float(row) + 0.5 - Float(rows) / 2)
+        return min(max(high / 2 - off + 0.5, 0), 1)
+    }
+
+    /// Each column's trail, oldest first: a loud column's height fades over the next ~0.4 s (12 columns at 30 a
+    /// second) instead of dropping at once.
+    static func trails(_ levels: [Float]) -> [Float] {
+        var last: Float = 0
+        return levels.map { level in
+            last = max(level, last - 0.07)
+            return last
+        }
+    }
+
+    /// 0...1 towards the field's edges: pixel `index` of `count` fades out over the outer `over` pixels, so the field
+    /// has no hard border.
+    static func fade(_ index: Int, of count: Int, over: Int) -> Float {
+        let inside = Float(min(index, count - 1 - index)) + 0.5, x = min(max(inside / Float(max(over, 1)), 0), 1)
+        return x * x * (3 - 2 * x)
     }
 }
 

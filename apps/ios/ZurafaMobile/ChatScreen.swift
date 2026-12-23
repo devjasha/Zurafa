@@ -530,7 +530,7 @@ struct PhoneComposer<Menus: View>: View {
             .overlay {
                 if mode == .full {
                     listening(VStack(spacing: 6) {
-                        PixelField(meter: dictation.meter).frame(height: 63) // 16 rows
+                        PixelField(meter: dictation.meter).frame(height: 71) // 24 rows
                         Text(dictation.downloading.map { "Tap to finish · speech model \(Int($0 * 100)) %" } ?? "Tap to finish")
                             .font(.caption2).foregroundStyle(.secondary)
                     }

@@ -234,8 +234,10 @@ import SwiftUI
             do {
                 for try await result in results {
                     let (text, done) = part(result)
-                    if done { final += String(text.characters) }
-                    self?.heard(done ? final : final + String(text.characters), id)
+                    // A segment may or may not start with its space: words must not run together.
+                    let words = DictationRules.glue(final, String(text.characters))
+                    if done { final = words }
+                    self?.heard(words, id)
                 }
             } catch {}
             self?.ended(id)
@@ -380,31 +382,56 @@ import SwiftUI
     }
 }
 
-/// The dictation's sound picture: a field of 3 pt pixels with 1 pt gaps, the newest column on the right, each
-/// column lit from the middle out as loud as the mic was, hard on or off. Unlit pixels stay faintly there.
-/// Reduce Motion: a still field.
+/// The dictation's sound picture: a field of 2 pt pixels with 1 pt gaps, the newest column on the right, each
+/// column lit from the middle out as loud as the mic was, its ends soft and a loud column's height trailing off
+/// for a moment. Resting pixels glimmer faintly; the field fades out at every edge, so it reads as one thing.
+/// Reduce Motion: a still field, no glimmer.
 struct PixelField: View {
     @ObservedObject var meter: DictationMeter
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
-        Canvas { ctx, size in
-            let step: CGFloat = 4
-            let rows = max(1, Int((size.height + 1) / step)), columns = max(1, Int((size.width + 1) / step))
-            let levels: [Float] = still ? (0..<columns).map { [0.2, 0.45, 0.7, 0.45][$0 % 4] }
-                                        : Array(repeating: 0, count: max(0, columns - meter.levels.count)) + meter.levels.suffix(columns)
-            let left = (size.width - CGFloat(columns) * step + 1) / 2, top = (size.height - CGFloat(rows) * step + 1) / 2
-            var lit = Path(), unlit = Path()
-            for (x, level) in levels.enumerated() {
-                let high = DictationRules.pixels(level, rows: rows), from = (rows - high) / 2 // centred, as a sound track is
-                for y in 0..<rows {
-                    let cell = CGRect(x: left + CGFloat(x) * step, y: top + CGFloat(y) * step, width: 3, height: 3)
-                    if y >= from, y < from + high { lit.addRect(cell) } else { unlit.addRect(cell) }
-                }
-            }
-            ctx.fill(unlit, with: .color(.primary.opacity(0.09)), style: FillStyle(antialiased: false))
-            ctx.fill(lit, with: .style(.tint), style: FillStyle(antialiased: false))
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: still)) { time in
+            Canvas { ctx, size in draw(in: ctx, size, at: time.date.timeIntervalSinceReferenceDate) }
         }
         .accessibilityHidden(true)
+    }
+
+    private func draw(in ctx: GraphicsContext, _ size: CGSize, at now: Double) {
+        let step: CGFloat = 3, shades = 40
+        let rows = max(1, Int((size.height + 1) / step)), columns = max(1, Int((size.width + 1) / step))
+        let levels: [Float] = still ? (0..<columns).map { [0.2, 0.45, 0.7, 0.45][$0 % 4] }
+                                    : Array(repeating: 0, count: max(0, columns - meter.levels.count)) + meter.levels.suffix(columns)
+        let trails = still ? levels : DictationRules.trails(levels)
+        let left = (size.width - CGFloat(columns) * step + 1) / 2, top = (size.height - CGFloat(rows) * step + 1) / 2
+        // One path per shade, lit (tint) or resting (primary): a few dozen fills a frame, not one per pixel.
+        var lit = [Path](repeating: Path(), count: shades + 1), resting = lit
+        for x in 0..<columns {
+            let across = DictationRules.fade(x, of: columns, over: max(4, columns / 9))
+            for y in 0..<rows {
+                let edge = across * DictationRules.fade(y, of: rows, over: max(2, rows / 6))
+                let on = max(DictationRules.lit(levels[x], rows: rows, row: y), DictationRules.lit(trails[x], rows: rows, row: y) * 0.3)
+                let cell = CGRect(x: left + CGFloat(x) * step, y: top + CGFloat(y) * step, width: 2, height: 2)
+                if on > 0.1 {
+                    let shade = Int((on * edge * Float(shades)).rounded())
+                    if shade > 0 { lit[shade].addRect(cell) }
+                } else {
+                    let shade = Int(((still ? 0.09 : 0.06 + 0.1 * glimmer(x, y, now)) * edge * Float(shades)).rounded())
+                    if shade > 0 { resting[shade].addRect(cell) }
+                }
+            }
+        }
+        for shade in 1...shades {
+            let alpha = Double(shade) / Double(shades)
+            if !resting[shade].isEmpty { ctx.fill(resting[shade], with: .color(.primary.opacity(alpha)), style: FillStyle(antialiased: false)) }
+            if !lit[shade].isEmpty { ctx.fill(lit[shade], with: .style(.tint.opacity(alpha)), style: FillStyle(antialiased: false)) }
+        }
+    }
+
+    /// 0...1, now and then: each resting pixel brightens briefly at its own slow pace.
+    private func glimmer(_ x: Int, _ y: Int, _ now: Double) -> Float {
+        let seed = (sin(Double(x) * 12.9898 + Double(y) * 78.233) * 43758.5453).truncatingRemainder(dividingBy: 1)
+        let wave = sin(now * (0.8 + abs(seed) * 1.6) + seed * 6.283)
+        return Float(pow(max(wave, 0), 8))
     }
 }

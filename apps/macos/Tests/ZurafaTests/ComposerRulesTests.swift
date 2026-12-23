@@ -65,10 +65,45 @@ final class ComposerRulesTests: XCTestCase {
         XCTAssertGreaterThan(shown, 0.78)
     }
 
-    func testLevelsBecomePixels() {
-        XCTAssertEqual(DictationRules.pixels(0, rows: 16), 1)
-        XCTAssertEqual(DictationRules.pixels(1, rows: 16), 16)
-        XCTAssertEqual(DictationRules.pixels(0.5, rows: 16), 8)
+    func testSegmentsAndKeysGetASpaceOnlyBetweenWords() {
+        XCTAssertEqual(DictationRules.glue("fix", "the tests"), "fix the tests")
+        XCTAssertEqual(DictationRules.glue("fix ", "the tests"), "fix the tests")
+        XCTAssertEqual(DictationRules.glue("fix", " the tests"), "fix the tests")
+        XCTAssertEqual(DictationRules.glue("fix it", ", now"), "fix it, now")
+        XCTAssertEqual(DictationRules.glue("", "fix"), "fix")
+        XCTAssertEqual(DictationRules.glue("fix", ""), "fix")
+    }
+
+    func testColumnsGrowFromTheMiddleWithSoftEnds() {
+        // Silence: a thin line, half-lit across the two middle rows.
+        XCTAssertEqual(DictationRules.lit(0, rows: 24, row: 11), 0.5)
+        XCTAssertEqual(DictationRules.lit(0, rows: 24, row: 12), 0.5)
+        XCTAssertEqual(DictationRules.lit(0, rows: 24, row: 0), 0)
+        // Full: every row.
+        XCTAssertEqual(DictationRules.lit(1, rows: 24, row: 0), 1)
+        XCTAssertEqual(DictationRules.lit(1, rows: 24, row: 23), 1)
+        // Half: rows 6 to 17.
+        XCTAssertEqual(DictationRules.lit(0.5, rows: 24, row: 17), 1)
+        XCTAssertEqual(DictationRules.lit(0.5, rows: 24, row: 18), 0)
+        // 13 of 24 rows: the outer two half-lit, so a column grows smoothly.
+        XCTAssertEqual(DictationRules.lit(13 / 24, rows: 24, row: 18), 0.5, accuracy: 0.001)
+        XCTAssertEqual(DictationRules.lit(13 / 24, rows: 24, row: 5), 0.5, accuracy: 0.001)
+    }
+
+    func testPeaksTrailOffOverAboutAThirdOfASecond() {
+        let trails = DictationRules.trails([1] + Array(repeating: 0, count: 20))
+        XCTAssertEqual(trails[0], 1)
+        XCTAssertEqual(trails[1], 0.93, accuracy: 0.001)
+        XCTAssertGreaterThan(trails[10], 0)
+        XCTAssertEqual(trails[15], 0)
+        XCTAssertEqual(DictationRules.trails([0.2, 0.8]), [0.2, 0.8]) // a rise shows at once
+    }
+
+    func testTheFieldFadesOutAtItsEdges() {
+        XCTAssertLessThan(DictationRules.fade(0, of: 100, over: 10), 0.05)
+        XCTAssertLessThan(DictationRules.fade(99, of: 100, over: 10), 0.05)
+        XCTAssertEqual(DictationRules.fade(50, of: 100, over: 10), 1)
+        XCTAssertGreaterThan(DictationRules.fade(5, of: 100, over: 10), DictationRules.fade(2, of: 100, over: 10))
     }
 
     func testTermsAreTheAppsThenTheMacsNamesOnceEachAtMostAHundred() {
