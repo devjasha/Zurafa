@@ -156,6 +156,10 @@ struct PhoneChat: View {
     @State private var endedAt: Date?
     /// When the last turn stopped being live, so its work folds after the answer came in.
     @State private var answeredAt: Date?
+    /// Counts sends, so the chat goes to its end with each.
+    @State private var sends = 0
+    /// The composer's middle, from the top of the area below the chat: the backdrop starts there.
+    @State private var composerMiddle: CGFloat = 0
     @Environment(\.scenePhase) private var phase
 
     init(pane: String, block: BlockSnapshot?, remote: RemoteHost?, composerHeight: Binding<CGFloat>, besideBar: Bool = true) {
@@ -212,7 +216,9 @@ struct PhoneChat: View {
                 .padding(.horizontal, 16).padding(.vertical, 12)
             }
             .scrollDismissesKeyboard(.interactively)
-            .modifier(StaysAtBottom(proxy: proxy, count: feed.log.items.count, result: feed.log.items.last?.result))
+            .modifier(StaysAtBottom(proxy: proxy, count: feed.log.items.count, result: feed.log.items.last?.result, sends: sends))
+            // Another pane in the same place starts fresh: pinned, at its last message.
+            .id(pane)
             // The composer grew (a line, the keyboard, a question card): the last message stays above it.
             .onChange(of: composerHeight) { proxy.scrollTo("end", anchor: .bottom) }
         }
@@ -247,11 +253,14 @@ struct PhoneChat: View {
                 }
                 .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 10)
                 composer
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(ComposerBackdrop.space)).midY } action: { composerMiddle = $0 }
             }
             .padding(.horizontal, 12).padding(.bottom, 8)
             // Full width: into the pane bar's column, which ends above the composer.
             .padding(TerminalScreen.barEdge, besideBar ? -TerminalScreen.barWidth : 0)
-            .composerBackdrop()
+            .coordinateSpace(.named(ComposerBackdrop.space))
+            .composerBackdrop(from: composerMiddle)
+            // All of it, the question card and folder row too: the last message stays above them.
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
         }
         .sheet(item: $previewing) { preview in
@@ -314,6 +323,7 @@ struct PhoneChat: View {
             MacClient.shared.send(Msg(type: "input", terminal: pane, data: Data("\r".utf8)))
         }
         feed.log.sent(text)
+        sends += 1
         if message == draft { draft = "" } // a quick action leaves what is being typed alone
     }
 
@@ -359,22 +369,26 @@ struct PhoneChat: View {
 }
 
 extension View {
-    /// Behind the composer and what sits above it: the chat's background, fading in over 24 pt, so messages scrolled
-    /// under it don't show through the composer's glass.
-    func composerBackdrop() -> some View { modifier(ComposerBackdrop()) }
+    /// From `top` (the composer's middle, in `ComposerBackdrop.space`) down to the screen's bottom: the chat's own colour,
+    /// so messages scrolled under the composer's lower half and under it don't show through. Above, the chat runs on under
+    /// the glass, with no band: the folder row and the composer's top half sit over it.
+    func composerBackdrop(from top: CGFloat) -> some View { modifier(ComposerBackdrop(top: top)) }
 }
 
-private struct ComposerBackdrop: ViewModifier {
-    @ObservedObject private var mac = MacClient.shared
-    @Environment(\.colorScheme) private var scheme
+struct ComposerBackdrop: ViewModifier {
+    static let space = "composerArea"
+    /// The soft edge above the fill, inside the composer's glass.
+    static let ramp: CGFloat = 10
+    let top: CGFloat
     func body(content: Content) -> some View {
-        let fill = (mac.appearance?.colors(scheme)).map { Color(hex: $0.background) } ?? Color(uiColor: .systemBackground)
+        // What the chat itself draws: the Mac theme's background read as a band over the black chat.
+        let fill = Color(uiColor: .systemBackground)
         content.background(alignment: .top) {
             VStack(spacing: 0) {
-                LinearGradient(colors: [fill.opacity(0), fill], startPoint: .top, endPoint: .bottom).frame(height: 24)
+                LinearGradient(colors: [fill.opacity(0), fill], startPoint: .top, endPoint: .bottom).frame(height: Self.ramp)
                 fill
             }
-            .padding(.top, -24)
+            .padding(.top, top - Self.ramp)
             .ignoresSafeArea(edges: .bottom)
             .allowsHitTesting(false)
         }
@@ -384,17 +398,27 @@ private struct ComposerBackdrop: ViewModifier {
 /// Opens at the newest message and keeps it in view as the chat grows and as the keyboard comes up.
 /// iOS 18 keeps the bottom anchored itself while the reader is there (pinned): no jump per new line, nor when an
 /// answer's work folds above it. A reader scrolled up to read is anchored at the top instead, so nothing moves under them.
-private struct StaysAtBottom: ViewModifier {
+struct StaysAtBottom: ViewModifier {
     let proxy: ScrollViewProxy
     let count: Int
     let result: String?
+    /// Counts the user's sends: each goes to the end and pins the chat there.
+    let sends: Int
     @State private var pinned = true
+    /// A send waits for its message to come in through the feed, then goes to the end once more.
+    @State private var sent = false
 
     func body(content: Content) -> some View {
         if #available(iOS 18, *) {
             content.defaultScrollAnchor(.bottom).defaultScrollAnchor(pinned ? .bottom : .top, for: .sizeChanges)
-                // Changes only as the reader scrolls, never during a fold: the anchor holds for the whole of one.
-                .onScrollGeometryChange(for: Bool.self) { $0.visibleRect.maxY >= $0.contentSize.height - 40 } action: { pinned = $1 }
+                // Only the reader scrolling moves the pin: a geometry change fires for the chat growing too, and a message
+                // taller than 40 pt unpinned the chat as it came in, so it grew down out of view.
+                .onScrollPhaseChange { _, phase, context in
+                    let g = context.geometry, bottom = g.visibleRect.maxY >= g.contentSize.height - 40
+                    if phase == .interacting || phase == .decelerating { pinned = bottom } else if phase == .idle, bottom { pinned = true }
+                }
+                .onChange(of: sends) { pinned = true; sent = true; proxy.scrollTo("end", anchor: .bottom) }
+                .onChange(of: count) { if sent { sent = false; proxy.scrollTo("end", anchor: .bottom) } }
         } else {
             content.defaultScrollAnchor(.bottom)
                 .onChange(of: count) { proxy.scrollTo("end", anchor: .bottom) }
@@ -446,6 +470,7 @@ struct PhoneComposer<Menus: View>: View {
     @AppStorage(QuickActions.key) private var quickRaw = ""
     @ScaledMetric(relativeTo: .body) private var scaled: CGFloat = 36
     @Environment(\.scenePhase) private var phase
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var still
     /// The round buttons grow with the text, up to a point.
     private var size: CGFloat { min(scaled, 50) }
@@ -502,6 +527,8 @@ struct PhoneComposer<Menus: View>: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             // Round ends while it's one line; a rounded rectangle once it grows.
             .glass(in: RoundedRectangle(cornerRadius: min(height / 2, 26), style: .continuous), interactive: false)
+            // Lifted off the chat that runs on under it by a soft shadow, no border.
+            .shadow(color: .black.opacity(scheme == .dark ? 0.35 : 0.12), radius: 6, y: 2)
             .overlay(alignment: .topLeading) {
                 ZurPerch(zur: tagged, size: 24).padding(.leading, size + 24).alignmentGuide(.top) { $0[.bottom] - 1 }
             }
@@ -1566,31 +1593,65 @@ struct PhoneNewChat: View {
 /// The composer over a chat, for screenshots without a Mac: launched with `-sampleComposer empty|typing|access`;
 /// `-sampleKeyboard YES` focuses it, `-sampleDictation YES -sampleDictate YES` dictates. `-sampleComposer language`
 /// shows +'s dictation items as a list (a menu can't open by itself), `-sampleOffDevice YES` as if German were missing.
+/// `-sampleComposer stream`: a message is sent after 2 s and a tall answer comes in 2 s later. `-sampleComposer under`:
+/// scrolled to the top, so the chat runs on under the composer.
 struct SampleComposer: View {
     private let state = UserDefaults.standard.string(forKey: "sampleComposer") ?? "empty"
     @State private var language = DictationLanguage.pick(saved: UserDefaults.standard.string(forKey: DictationLanguage.key), languages: [])
     @State private var draft = UserDefaults.standard.string(forKey: "sampleComposer") == "typing" ? "Fix the failing composer tests" : ""
     @FocusState private var composing: Bool
-
-    var body: some View {
+    @State private var log: ChatLog = {
         var log = ChatLog()
         log.add(SampleNotes.lines.map { Data($0.utf8) })
+        return log
+    }()
+    @State private var sends = 0
+    @State private var middle: CGFloat = 0
+
+    var body: some View {
         let settings = AgentSettings(model: "Opus 5.5", effort: "high", mode: state == "access" ? "bypassPermissions" : "auto")
         return NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    ForEach(log.turns(live: false)) { PhoneTurn(turn: $0, name: "giratina", program: .claude, live: false, record: nil, dir: nil) }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Color.clear.frame(height: 1).id("top")
+                        ForEach(log.turns(live: false)) { PhoneTurn(turn: $0, name: "giratina", program: .claude, live: false, record: nil, dir: nil) }
+                        Color.clear.frame(height: 1).id("end")
+                    }
+                    .padding()
                 }
-                .padding()
+                .modifier(StaysAtBottom(proxy: proxy, count: log.items.count, result: log.items.last?.result, sends: sends))
+                .task {
+                    guard state == "under" else { return }
+                    try? await Task.sleep(for: .seconds(1))
+                    proxy.scrollTo("top", anchor: .top)
+                }
             }
-            .defaultScrollAnchor(.bottom)
             .safeAreaInset(edge: .bottom) {
                 PhoneComposer(draft: $draft, focus: $composing, agent: "claude", keys: { _ in }, fullAccess: settings.mode == "bypassPermissions",
                               caption: AgentMenuItems.caption(agent: "claude", settings: settings), send: { draft = "" }) {
                     AgentMenuItems(agent: "claude", program: .claude, settings: settings, change: { _ in })
                 }
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(ComposerBackdrop.space)).midY } action: { middle = $0 }
                 .padding(.horizontal, 12).padding(.bottom, 8)
-                .composerBackdrop()
+                .coordinateSpace(.named(ComposerBackdrop.space))
+                .composerBackdrop(from: middle)
+            }
+            .task {
+                guard state == "stream" else { return }
+                // As the feed brings them: live, one read at a time.
+                func add(_ line: String) { log.add([Data(line.utf8)]) }
+                try? await Task.sleep(for: .seconds(2))
+                add(#"{"kind":"user","id":"s1","text":"Can you sum up what changed today?"}"#)
+                sends += 1
+                for n in 1...3 {
+                    try? await Task.sleep(for: .milliseconds(400))
+                    add(#"{"kind":"tool","id":"t\#(n)","tool":"Bash","input":"git log --since=today \#(n)"}"#)
+                    add(#"{"kind":"result","for":"t\#(n)","text":"ok","ok":true}"#)
+                }
+                try? await Task.sleep(for: .milliseconds(400))
+                let answer = (1...14).map { "\($0). A change of today, described in a line long enough to wrap on a phone." }.joined(separator: "\\n")
+                add(#"{"kind":"assistant","id":"s2","text":"Here is today, in order:\n\#(answer)\nThat is all of it: the end of the answer."}"#)
             }
             .overlay(alignment: .bottomLeading) {
                 if state == "language" {

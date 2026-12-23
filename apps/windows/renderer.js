@@ -364,13 +364,14 @@ function showChat(key, pane, host, agent, into) {
   }
   c.held = true;
   into.append(c.chat.box);
-  if (c.top !== undefined) c.chat.log.scrollTop = c.top; // a log taken out of the page forgets its scroll
+  // A log taken out of the page forgets its scroll; once laid out, back at the last message unless the reader had scrolled up.
+  requestAnimationFrame(() => { const log = c.chat.log; log.scrollTop = c.bottom !== false ? log.scrollHeight : c.top; });
   c.wake?.();
   return c.chat;
 }
 function hideChat(chat) {
   const c = chat.kept;
-  Object.assign(c, { held: false, at: Date.now(), top: chat.log.scrollTop });
+  Object.assign(c, { held: false, at: Date.now(), top: chat.log.scrollTop, bottom: chat.atBottom() });
   chat.box.remove();
   tendChats();
 }
