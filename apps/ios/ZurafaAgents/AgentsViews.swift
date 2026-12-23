@@ -20,8 +20,17 @@ enum Tone {
 extension LiveAgent {
     /// The Zur's name, else the program's ("Claude Code").
     var title: String { zur ?? name }
-    /// The task beside the name; from an older Mac its "Workspace · Tab".
-    var subtitle: String? { (zur == nil ? task ?? place : task).flatMap { $0.isEmpty ? nil : $0 } }
+    /// The task beside the name; from an older Mac its "Workspace · Tab". A team with its crew: "· 3 of 4 working".
+    var subtitle: String? {
+        if let crew { return "· \(crew.filter { $0 == "working" }.count) of \(crew.count) working" }
+        return (zur == nil ? task ?? place : task).flatMap { $0.isEmpty ? nil : $0 }
+    }
+    /// The ring read aloud: "3 of 4 working, 1 waiting".
+    var crewLabel: String? {
+        guard let crew else { return nil }
+        let waiting = crew.filter { $0 == "waiting" }.count
+        return "\(crew.filter { $0 == "working" }.count) of \(crew.count) working" + (waiting > 0 ? ", \(waiting) waiting" : "")
+    }
     /// The second line: neutral words from the Mac.
     var doing: String { activity ?? message ?? word }
     var blocked: Bool { status == "blocked" }
@@ -46,6 +55,8 @@ extension ZurafaAgentsAttributes.ContentState {
     }
     /// The one the Island and the box show first: the first blocked, else the first.
     var lead: LiveAgent? { agents.first(where: \.blocked) ?? agents.first }
+    /// From a Mac that sends crews (design C3): the Island draws rings; else as before.
+    var ringed: Bool { agents.contains { $0.crew != nil } }
     /// The agents in `agents` beyond the ones shown, in one line: "reshiram ×2 working · ampharos done".
     static func line(_ rest: some Sequence<LiveAgent>) -> String {
         var groups: [(key: String, title: String, word: String, n: Int)] = []
@@ -179,7 +190,8 @@ struct AgentRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            AgentFace(agent: agent, size: 34)
+            // The ring takes the plain face's 34 pt: a Lock Screen shot showed 40 pt clipping three rows at iOS's 160 pt.
+            if let crew = agent.crew { RingedFace(agent: agent, crew: crew, size: 34, face: 26) } else { AgentFace(agent: agent, size: 34) }
             VStack(alignment: .leading, spacing: 1) {
                 NameLine(agent: agent)
                 Text(agent.doing).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
@@ -187,6 +199,55 @@ struct AgentRow: View {
             Spacer(minLength: 4)
             StatusChip(agent: agent)
         }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Design C3: one arc per person round the lead's face, in the Mac's order, 4° apart: blue works, orange waits, faint rests.
+struct CrewRing: View {
+    let crew: [String]
+
+    var body: some View {
+        let n = Double(max(crew.count, 1)), gap = 4.0 / 360
+        ZStack {
+            ForEach(Array(crew.enumerated()), id: \.offset) { i, status in
+                Circle().inset(by: 1.5).trim(from: Double(i) / n + gap / 2, to: Double(i + 1) / n - gap / 2)
+                    .stroke(style(status), lineWidth: 3)
+            }
+        }
+        .rotationEffect(.degrees(-90))
+    }
+
+    private func style(_ status: String) -> AnyShapeStyle {
+        switch status {
+        case "working": AnyShapeStyle(Tone.rgb(Tone.blue))
+        case "waiting": AnyShapeStyle(Tone.rgb(Tone.orange))
+        default: AnyShapeStyle(.secondary.opacity(0.35))
+        }
+    }
+}
+
+/// A face of `face` pt, round, inside its crew's ring of `size` pt; a program without a Zur keeps its tile.
+struct RingedFace: View {
+    let agent: LiveAgent
+    let crew: [String]
+    let size: CGFloat
+    let face: CGFloat
+
+    var body: some View {
+        ZStack {
+            CrewRing(crew: crew)
+            if agent.zur != nil {
+                PixelAvatarView(avatar: agent.avatar, color: agent.tint).padding(face * 0.15)
+                    .frame(width: face, height: face)
+                    .background(Color.gray.opacity(0.18), in: Circle())
+            } else {
+                AgentBadge(agent: agent, size: face)
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityElement()
+        .accessibilityLabel(agent.crewLabel ?? agent.word)
     }
 }
 
@@ -252,21 +313,36 @@ struct AskingBox: View {
 
 // MARK: Dynamic Island
 
-/// Compact and minimal: the face of the one that needs you (ringed), else of the first.
+/// Compact and minimal: the face of the one that needs you (ringed), else of the first; with crews in a round ring,
+/// whole and orange for the one that needs you, else the first team's.
 struct IslandFace: View {
     let state: ZurafaAgentsAttributes.ContentState
 
     var body: some View {
-        if let lead = state.lead { AgentFace(agent: lead, size: 22, ring: lead.blocked).padding(3) }
+        if let lead = state.lead {
+            if state.ringed, let crew = lead.blocked ? ["waiting"] : lead.crew {
+                RingedFace(agent: lead, crew: crew, size: 30, face: 22)
+            } else {
+                AgentFace(agent: lead, size: 22, ring: lead.blocked).padding(3)
+            }
+        }
     }
 }
 
-/// Compact trailing: how many need you, in orange, else how many work.
+/// Compact trailing: how many need you, in orange, else how many work; with crews "Needs you", else the first team's "3/4".
 struct IslandCount: View {
     let state: ZurafaAgentsAttributes.ContentState
 
     var body: some View {
-        if state.blocked > 0 {
+        if state.ringed, let lead = state.lead, lead.blocked || lead.crew != nil {
+            if lead.blocked {
+                Text("Needs you").font(.caption.weight(.semibold)).foregroundStyle(Tone.rgb(Tone.orange))
+            } else if let crew = lead.crew {
+                Text("\(crew.filter { $0 == "working" }.count)/\(crew.count)").font(.caption.weight(.semibold)).monospacedDigit()
+                    .foregroundStyle(Tone.mix(Tone.blue, 1, 0.35))
+                    .accessibilityLabel(lead.crewLabel ?? "")
+            }
+        } else if state.blocked > 0 {
             Label("\(state.blocked)", systemImage: "hand.raised.fill").foregroundStyle(Tone.rgb(Tone.orange))
                 .font(.caption.weight(.semibold)).labelStyle(.titleAndIcon)
         } else {
@@ -326,6 +402,22 @@ struct AgentBadge: View {
 }
 
 extension ZurafaAgentsAttributes.ContentState {
+    /// Design C3 team rows for previews: Giratina's team (and Rayquaza's with `teams` 2), Reshiram's prompt with `waiting`.
+    static func sampleTeams(_ teams: Int = 1, waiting: Bool = false) -> Self {
+        let now = Date().timeIntervalSince1970
+        func row(_ pane: String, _ zur: String, _ avatar: String, _ tint: String, _ doing: String, _ crew: [String]?, status: String = "working") -> LiveAgent {
+            .init(pane: pane, name: "Claude Code", glyph: "claude", symbol: "sparkle", color: 0xD97757, place: zur, status: status, message: doing,
+                  permission: status == "blocked", prompt: status == "blocked" ? "a1b2" : nil, hash: status == "blocked" ? "6a7b8399c1ed" : nil,
+                  zur: zur, avatar: avatar, tint: tint, task: status == "blocked" ? "reshiram needs approval" : nil, activity: doing,
+                  question: status == "blocked" ? doing : nil, since: now - 300, crew: crew)
+        }
+        var agents = [row("t2", "giratina", "frog", "purple", waiting ? "Ampharos editing PhonePush.swift" : "Planning",
+                          waiting ? ["working", "working", "waiting", "idle"] : ["working", "working", "working", "idle"])]
+        if waiting { agents.insert(row("t3", "giratina", "frog", "purple", "Run xcodebuild", nil, status: "blocked"), at: 0) }
+        if teams > 1 { agents.append(row("t5", "rayquaza", "knight", "teal", "Latias reading docs", ["idle", "idle", "working"])) }
+        return .init(agents: agents, working: agents.filter { $0.status == "working" }.count, blocked: agents.filter(\.blocked).count)
+    }
+
     /// Rows for previews and the build's screenshots: one Zur blocked, two working, one done, a plain Codex pane.
     static func sample(blocked: Bool = true, answerable: Bool = true, done: Bool = false) -> Self {
         let now = Date().timeIntervalSince1970

@@ -73,6 +73,16 @@ final class Notifications: NSObject, UIApplicationDelegate, UNUserNotificationCe
         if #available(iOS 17.2, *) {
             Task { for await token in Agents.pushToStartTokenUpdates { await MainActor.run { MacClient.shared.startToken = token.hex } } }
         }
+        // For screenshots without a Mac: `-sampleActivity FILE`, a ContentState as JSON, starts the Live Activity here, drawn by iOS.
+        if let file = UserDefaults.standard.string(forKey: "sampleActivity") {
+            Task {
+                for old in Agents.activities { await old.end(nil, dismissalPolicy: .immediate) }
+                do {
+                    let state = try JSONDecoder().decode(ZurafaAgentsAttributes.ContentState.self, from: Data(contentsOf: URL(fileURLWithPath: file)))
+                    _ = try Agents.request(attributes: .init(mac: "MacBook Pro"), content: .init(state: state, staleDate: nil))
+                } catch { print("sampleActivity: \(error)") }
+            }
+        }
         Task {
             for activity in Agents.activities { watch(activity) }
             for await activity in Agents.activityUpdates {

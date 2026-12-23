@@ -30,6 +30,9 @@ struct AgentsLiveActivity: Widget {
 #Preview("Lock Screen", as: .content, using: ZurafaAgentsAttributes(mac: "MacBook Pro")) {
     AgentsLiveActivity()
 } contentStates: {
+    ZurafaAgentsAttributes.ContentState.sampleTeams()
+    ZurafaAgentsAttributes.ContentState.sampleTeams(2)
+    ZurafaAgentsAttributes.ContentState.sampleTeams(2, waiting: true)
     ZurafaAgentsAttributes.ContentState.sample()
     ZurafaAgentsAttributes.ContentState.sample(blocked: false)
     ZurafaAgentsAttributes.ContentState.sample(blocked: false, done: true)
@@ -38,6 +41,8 @@ struct AgentsLiveActivity: Widget {
 #Preview("Island", as: .dynamicIsland(.expanded), using: ZurafaAgentsAttributes(mac: "MacBook Pro")) {
     AgentsLiveActivity()
 } contentStates: {
+    ZurafaAgentsAttributes.ContentState.sampleTeams(2)
+    ZurafaAgentsAttributes.ContentState.sampleTeams(2, waiting: true)
     ZurafaAgentsAttributes.ContentState.sample()
     ZurafaAgentsAttributes.ContentState.sample(blocked: false)
 }

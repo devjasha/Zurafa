@@ -40,6 +40,11 @@ const row = { pane: 't'.repeat(36), name: 'Claude Code', glyph: 'claude', symbol
 const six = handler.activityPayload({ event: 'update', alert: { title: 'giratina needs you', body: 'Run xcodebuild' }, state: { working: 5, blocked: 1, agents: Array(6).fill(row) } });
 console.log('six full rows:', JSON.stringify(six).length, 'bytes');
 console.assert(JSON.stringify(six).length < 4096, 'six agents fit APNs');
+const crews = handler.activityPayload({ event: 'update', state: { agents: [{ pane: 't1', crew: ['working', 'waiting', 'idle', 'sleeping', 7, { avatar: 'fox' }, 'working', 'idle', 'working', 'working'] }, { pane: 't2', crew: 'working' }, { pane: 't3' }] } });
+const [c1, c2, c3] = crews.aps['content-state'].agents;
+console.assert(JSON.stringify(c1.crew) === JSON.stringify(['working', 'waiting', 'idle', 'idle', 'idle', 'idle', 'working', 'idle']), 'crew: 8 known words, the rest idle');
+console.assert(c2.crew === undefined && c3.crew === undefined, 'crew only as an array');
+// Crews on six maximal rows can pass 4 KB here; the Mac's PhonePush.fitting drops crews first to stay under 3000 B.
 console.log('activity payloads checked');
 handler({ method: 'POST', headers: {}, body: { kind: 'activity', token: 'ab'.repeat(32), sandbox: true, event: 'update', state: { agents: [], working: 0, blocked: 0 } } }, res);
 handler({ method: 'POST', headers: {}, body: { kind: 'activity', token: 'ab'.repeat(32), event: 'bogus' } }, res);

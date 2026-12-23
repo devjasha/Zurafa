@@ -84,6 +84,8 @@ function contentState(s) {
     activity: text(a && a.activity, 120),
     question: text(a && a.question, 160),
     since: Number.isFinite(a && a.since) ? a.since : undefined,
+    // A team row's people for the ring (design C3): status words only, at most 8, anything else as idle.
+    crew: Array.isArray(a && a.crew) ? a.crew.slice(0, 8).map((w) => (['working', 'waiting', 'idle'].includes(w) ? w : 'idle')) : undefined,
   }));
   return { agents, working: count(s && s.working), blocked: count(s && s.blocked) };
 }

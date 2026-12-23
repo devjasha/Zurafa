@@ -331,6 +331,53 @@ final class PhonePushTests: XCTestCase {
         XCTAssertEqual(s.agents.first?.activity, "Ampharos crew working")
     }
 
+    /// Design C3 (2026-12-23): a team row carries its people's states for the ring, the lead first, then by name.
+    @MainActor func testTheTeamRowCarriesItsCrewLeadFirstThenByName() throws {
+        let giratina = try zur("giratina")
+        let (reshiram, ampharos, victini, zekrom) = (try zur("reshiram", lead: "giratina"), try zur("ampharos", lead: "giratina"),
+                                                     try zur("victini", lead: "giratina"), try zur("zekrom", lead: "reshiram"))
+        let list = [giratina, reshiram, ampharos, victini, zekrom, try zur("rayquaza")]
+        // The lead has no pane (idle), Reshiram's prompt shows under the team as waiting, Zekrom (led by Reshiram) is in it too.
+        var s = PhonePush.teamRows([live("t2", "working", zur: ampharos), live("t3", "blocked", zur: reshiram, asking: true)], in: list, now: 1100)
+        XCTAssertEqual(s.agents.map(\.status), ["blocked", "working"])
+        XCTAssertNil(s.agents[0].crew, "a member's prompt row has no ring")
+        XCTAssertEqual(s.agents[1].crew, ["idle", "working", "waiting", "idle", "idle"], "giratina, ampharos, reshiram, victini, zekrom")
+        // The lead's own prompt merged with its team's row carries the crew too.
+        s = PhonePush.teamRows([live("t1", "blocked", zur: giratina, asking: true), live("t4", "working", zur: victini, own: false)], in: list, now: 1100)
+        XCTAssertEqual(s.agents.count, 1)
+        XCTAssertEqual(s.agents[0].crew, ["waiting", "idle", "idle", "working", "idle"], "a crew pane works for its Zur")
+        // More than 8: the first 8 in that order.
+        var big = [giratina]
+        for i in 0..<10 { big.append(try zur("m\(i)", lead: "giratina")) }
+        s = PhonePush.teamRows([live("t9", "working", zur: big[10])], in: big, now: 1100)
+        XCTAssertEqual(s.agents[0].crew, ["idle"] + Array(repeating: "idle", count: 7), "m9 is 10th, cut")
+        s = PhonePush.teamRows([live("t9", "working", zur: big[1])], in: big, now: 1100)
+        XCTAssertEqual(s.agents[0].crew?.count, 8)
+        XCTAssertEqual(s.agents[0].crew?[1], "working")
+        // No Zurs: no ring.
+        XCTAssertNil(PhonePush.teamRows([live("t1", "working", zur: nil)], in: [], now: 1100).agents[0].crew)
+    }
+
+    /// Victini: crews go before rows, and a prompt row never leaves for a ring.
+    func testFittingDropsCrewsBeforeRowsAndKeepsPrompts() throws {
+        func row(_ pane: String, _ status: String, text n: Int) -> PhonePush.Agent {
+            PhonePush.Agent(pane: pane, name: "Claude Code", glyph: "claude", symbol: "sparkle", color: 0xD97757, place: "giratina · " + String(repeating: "x", count: n),
+                            status: status, message: String(repeating: "m", count: n), permission: status == "blocked", prompt: status == "blocked" ? "a1b2" : nil,
+                            hash: status == "blocked" ? "6a7b8399c1ed" : nil, zur: "giratina", avatar: "fox", tint: "orange", task: String(repeating: "x", count: n),
+                            activity: String(repeating: "a", count: n), since: 1766400000.123, crew: Array(repeating: "working", count: 8))
+        }
+        // Ordinary words: six rows with eight people each fit whole.
+        let usual = PhonePush.AgentsState(agents: (0..<6).map { row("t\($0)", $0 < 2 ? "blocked" : "working", text: 20) }, working: 4, blocked: 2)
+        XCTAssertEqual(PhonePush.fitting(usual), usual)
+        // Long words: under the limit, both prompts kept, and rows only left out once no crew is left.
+        let long = PhonePush.AgentsState(agents: (0..<6).map { row("t\($0)", $0 < 2 ? "blocked" : "working", text: 120) }, working: 4, blocked: 2)
+        let fit = PhonePush.fitting(long)
+        XCTAssertLessThanOrEqual(try JSONEncoder().encode(fit).count, 3000)
+        XCTAssertEqual(fit.agents.filter { $0.status == "blocked" }.map(\.pane), ["t0", "t1"])
+        XCTAssertLessThan(fit.agents.count, 6)
+        XCTAssertTrue(fit.agents.allSatisfy { $0.crew == nil })
+    }
+
     func testALiveActivityTooBigForAPNsDropsItsLastRows() throws {
         let row = PhonePush.Agent(pane: "t1", name: "Claude Code", symbol: "sparkle", place: String(repeating: "x", count: 120), status: "working",
                                   message: String(repeating: "m", count: 120), permission: false, zur: "giratina", avatar: "fox", tint: "orange",

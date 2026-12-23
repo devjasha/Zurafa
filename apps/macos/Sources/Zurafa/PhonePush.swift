@@ -148,6 +148,9 @@ enum PhonePush {
         var question: String? = nil
         /// When it entered this status, seconds since 1970.
         var since: Double? = nil
+        /// A team row's people for the phone's ring: the lead, then its Zurs by name, each "working", "waiting" or
+        /// "idle", at most 8; nil for other rows (and from older Macs), which draw as before.
+        var crew: [String]? = nil
     }
 
     // MARK: The words a Lock Screen shows. This table is the safety rule: no command, path, URL or final message
@@ -244,6 +247,15 @@ enum PhonePush {
                 if let i = teams.firstIndex(where: { $0.lead.id == lead.id }) { teams[i].members.append(p) } else { teams.append((lead, [p])) }
             } else if list.isEmpty { rows.append(p.row) }
         }
+        // The ring's order is the only thing telling its segments apart, so it stays put: the lead, then by name.
+        // Members on other machines known only by name (`remoteMembers` with no Captain entry) are left out.
+        func people(of lead: Captain) -> [String] {
+            let team = [lead] + list.filter { $0.id != lead.id && Captains.pushLead(of: $0, in: list)?.id == lead.id }.sorted { $0.name < $1.name }
+            return team.prefix(8).map { c in
+                let states = Set(panes.filter { $0.zur?.id == c.id }.map(\.row.status))
+                return states.contains("blocked") ? "waiting" : states.contains("working") ? "working" : "idle"
+            }
+        }
         for (lead, members) in teams {
             let workers = members.filter { $0.row.status == "working" }.sorted { ($0.row.since ?? 0) > ($1.row.since ?? 0) }
             let leads = { (p: LivePane) in p.own && p.zur?.id == lead.id }
@@ -259,6 +271,7 @@ enum PhonePush {
                 // The team first, the tab last: a cut line must still say who works ("release · Ampharo…" did not).
                 rows[i].task = String(([activity] + team + [rows[i].task].compactMap { $0 }).joined(separator: " · ").prefix(120))
                 rows[i].place = String([rows[i].zur, rows[i].task].compactMap { $0 }.joined(separator: " · ").prefix(120))
+                rows[i].crew = people(of: lead)
                 continue
             }
             let task = team.isEmpty ? nil : String(team.joined(separator: " · ").prefix(120))
@@ -268,7 +281,7 @@ enum PhonePush {
             rows.append(Agent(pane: head.row.pane, name: head.row.name, glyph: head.row.glyph, symbol: head.row.symbol, color: head.row.color,
                               place: String([zur, task].compactMap { $0 }.joined(separator: " · ").prefix(120)), status: status,
                               message: line, permission: false, zur: zur, avatar: lead.pixel.avatar, tint: lead.pixel.color, task: task,
-                              activity: line, since: since))
+                              activity: line, since: since, crew: people(of: lead)))
         }
         let rank = ["blocked": 0, "working": 1]
         rows.sort { (rank[$0.status] ?? 2, $0.place, $0.pane) < (rank[$1.status] ?? 2, $1.place, $1.pane) }
@@ -305,11 +318,14 @@ enum PhonePush {
         }
     }
 
-    /// `state` with its last rows left out until it is at most `limit` bytes: APNs refuses a whole update over 4 KB,
-    /// alert included.
+    /// `state` at most `limit` bytes: APNs refuses a whole update over 4 KB, alert included. First the last rows'
+    /// crews go, then the last rows, so a prompt (rows are sorted prompts first) never leaves for a ring.
     static func fitting(_ state: AgentsState, limit: Int = 3000) -> AgentsState {
         var state = state
-        while state.agents.count > 1, (try? JSONEncoder().encode(state).count) ?? 0 > limit { state.agents.removeLast() }
+        while (try? JSONEncoder().encode(state).count) ?? 0 > limit {
+            if let i = state.agents.lastIndex(where: { $0.crew != nil }) { state.agents[i].crew = nil }
+            else if state.agents.count > 1 { state.agents.removeLast() } else { break }
+        }
         return state
     }
 

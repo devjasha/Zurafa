@@ -24,6 +24,7 @@ struct ZurafaAgentsAttributes: ActivityAttributes {
         var activity: String? = nil // what it does, in neutral words ("Running tests"): never a command or path
         var question: String? = nil // blocked: what it asks to do ("Run xcodebuild")
         var since: Double? = nil    // seconds since 1970 it has been in this status
+        var crew: [String]? = nil   // a team row's people, lead first then by name: "working" | "waiting" | "idle", <= 8
     }
     struct ContentState: Codable, Hashable {
         var agents: [Agent]     // at most 6, blocked first, then working, then completed/error
