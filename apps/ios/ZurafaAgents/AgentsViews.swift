@@ -91,7 +91,8 @@ struct AgentsLockScreen: View {
             if let asking { AskingBox(agent: asking) }
             ForEach(Array(rows.enumerated()), id: \.element.pane) { i, agent in
                 if i > 0 { Divider() }
-                AgentRow(agent: agent)
+                // Beside a prompt the "+N more" line has no room, so the row says it under its chip.
+                AgentRow(agent: agent, more: asking == nil ? 0 : more)
             }
             if more > 0, asking == nil {
                 Text("+\(more) more · \(mac)").font(.caption).foregroundStyle(.secondary)
@@ -188,6 +189,7 @@ struct AgentFace: View {
 
 struct AgentRow: View {
     let agent: LiveAgent
+    var more = 0
 
     var body: some View {
         HStack(spacing: 10) {
@@ -198,7 +200,10 @@ struct AgentRow: View {
                 Text(agent.doing).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 4)
-            StatusChip(agent: agent)
+            VStack(alignment: .trailing, spacing: 2) {
+                StatusChip(agent: agent)
+                if more > 0 { Text("+\(more) more").font(.caption2).foregroundStyle(.secondary) }
+            }
         }
         .accessibilityElement(children: .combine)
     }
