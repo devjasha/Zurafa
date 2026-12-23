@@ -1,12 +1,12 @@
-version: 0.1.68
+version: 0.1.69
 files:
-  - url: https://github.com/devjasha/Zurafa/releases/download/v0.1.68-linux-preview.4/Zurafa-0.1.68-linux-x64.AppImage
-    sha512: ZT4tTxPfLB2WN0bb6PyUL8JK1AlXXnkG7YpgAAkupuyA+UBKMnNZCrsAWJZE8NRa123UIiXp2WBYUpAcyl3rNw==
-    size: 133704980
-  - url: https://github.com/devjasha/Zurafa/releases/download/v0.1.68-linux-preview.4/Zurafa-0.1.68-linux-x64.deb
-    sha512: JWZbLKRtBP5QSDvv/UyF6WKFGTglk3t3kc0yJJ11NRl9J8MAShYco33Krdnws1nSniRFjnywnlT1EsSXrsKFNg==
-    size: 119382364
-path: https://github.com/devjasha/Zurafa/releases/download/v0.1.68-linux-preview.4/Zurafa-0.1.68-linux-x64.AppImage
-sha512: ZT4tTxPfLB2WN0bb6PyUL8JK1AlXXnkG7YpgAAkupuyA+UBKMnNZCrsAWJZE8NRa123UIiXp2WBYUpAcyl3rNw==
-releaseDate: '2026-12-22T12:09:03.000Z'
-signature: eF1zN/bRTM3ahOEKJXUsbAKt9KK+Eu69UPRDAOKMHPkDtRHYJY9utDwfLKDmeLg7+SyYBsHOdwWcqkNmENF5Ag==
+  - url: https://github.com/devjasha/Zurafa/releases/download/v0.1.69-linux-preview.5/Zurafa-0.1.69-linux-x64.AppImage
+    sha512: 7WzcSvZ9XHOy3BXB61OR2cWYGMZjoTLHN+KhVzHF3vLek3mFKVi2yEAz+XtPWqPdl7HuDKMbZFgTVye6yv27ug==
+    size: 133717273
+  - url: https://github.com/devjasha/Zurafa/releases/download/v0.1.69-linux-preview.5/Zurafa-0.1.69-linux-x64.deb
+    sha512: UOsgtrt2f2afC6YOTfWmxTDOJJS1CLh6538K9IiEHD9AqKoJMTQQrnaP6Nt4QFRGzrgCJNDCd0OXRV++2wB9tg==
+    size: 119402180
+path: https://github.com/devjasha/Zurafa/releases/download/v0.1.69-linux-preview.5/Zurafa-0.1.69-linux-x64.AppImage
+sha512: 7WzcSvZ9XHOy3BXB61OR2cWYGMZjoTLHN+KhVzHF3vLek3mFKVi2yEAz+XtPWqPdl7HuDKMbZFgTVye6yv27ug==
+releaseDate: '2026-12-23T20:06:33.000Z'
+signature: cCYBaoKfS1co4PJUQrjzW4fRp/mUEWI/Uu4e0kMEOhROVFYZo7LERkZ4yCTRdnLU02OQwgHetExwpnoIxzEnAg==

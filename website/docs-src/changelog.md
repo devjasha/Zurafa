@@ -2,6 +2,15 @@
 
 What changed in each Zurafa release. On the Mac, Zurafa installs updates itself through Sparkle, so you get these without downloading again. Downloads for every version are on [GitHub releases](https://github.com/devjasha/Zurafa/releases).
 
+## 0.1.69
+
+**December 23, 2026**
+
+- **Chats stay at the latest message.** A chat only leaves its last message when you scroll up yourself; a long answer coming in no longer pulls you away. Sending a message takes you back to the end, and a chat you open again starts at its last message. On the iPhone the composer now floats over the chat without the dark band behind it.
+- **Team notes fold into the lead's chat.** A note from a crew member shows as a step in the lead's work ("giratina · Report from reshiram"), a note that repeats an earlier one becomes a checkmark, and a run of repeats folds together. Blocked and error notes keep their own line with Review. A crew member's report is no longer sent to its lead twice.
+- **A Live Activity per team.** The iPhone Lock Screen and Dynamic Island show one row for each team that is working, with a ring of the team's people around the lead's face and how many of them are busy ("3 of 4 working"). When something needs you, the approval box fits on the Lock Screen and a "+N more" hint tells you about the other teams.
+- **Redesigned iPhone dictation.** While you speak, the composer turns into a live pixel field that moves with your voice. One tap puts your words into the message, a swipe down throws them away. With the keyboard open, only the text field turns into the pixel strip, and keys you type land after your words. Recognition is more accurate and adds punctuation on iOS 26.
+
 ## 0.1.68
 
 **December 22, 2026**
