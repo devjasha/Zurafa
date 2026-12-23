@@ -207,6 +207,75 @@ enum PhonePush {
         var blocked: Int
     }
 
+    /// A live pane for the Live Activity: its row as it would show alone (its own Zur's face, the tab as `task`),
+    /// the Zur it works for, whether it is that Zur's own pane, and whether it shows a permission prompt.
+    struct LivePane {
+        var row: Agent
+        var zur: Captain?
+        var own: Bool
+        var asking: Bool
+    }
+
+    /// The Live Activity's rows (2026-12-23, the user: a team's work shows while only a member works): one row per
+    /// team under its lead's name and face, live while anyone on it works, saying who in `activity` ("Ampharos running
+    /// tests") and the others in `task` ("Reshiram working · 1 waiting"); and one row per prompt, with the exact pane
+    /// and hash its buttons answer. A lead's own prompt is its team's row. A pane with no Zur while Zurs exist shows
+    /// only when it asks; with no Zurs each pane is its own row. Done panes leave after 10 minutes. Prompts first, at most 6.
+    @MainActor static func teamRows(_ panes: [LivePane], in list: [Captain], now: Double) -> AgentsState {
+        var rows: [Agent] = [], teams: [(lead: Captain, members: [LivePane])] = []
+        var leadAsks: [String: Int] = [:], waiting: [String: Int] = [:] // lead id → its own prompt's row; members' prompts
+        for p in panes where p.row.status != "completed" || now - (p.row.since ?? now) <= 600 {
+            let lead = Captains.pushLead(of: p.zur, in: list)
+            if p.row.status == "blocked" {
+                var row = p.row
+                if let lead, p.own, p.zur?.id == lead.id { leadAsks[lead.id] = rows.count }
+                else if let lead {
+                    waiting[lead.id, default: 0] += 1
+                    // Someone else's prompt shows under its lead: "giratina · reshiram needs approval".
+                    if lead.id != p.zur?.id {
+                        row.task = String("\(p.zur?.name ?? row.name) \(p.asking ? "needs approval" : "needs you")".prefix(120))
+                        row.zur = String(lead.name.prefix(60))
+                        (row.avatar, row.tint) = (lead.pixel.avatar, lead.pixel.color)
+                    }
+                }
+                row.place = String([row.zur, row.task].compactMap { $0 }.joined(separator: " · ").prefix(120))
+                rows.append(row)
+            } else if let lead, p.zur != nil {
+                if let i = teams.firstIndex(where: { $0.lead.id == lead.id }) { teams[i].members.append(p) } else { teams.append((lead, [p])) }
+            } else if list.isEmpty { rows.append(p.row) }
+        }
+        for (lead, members) in teams {
+            let workers = members.filter { $0.row.status == "working" }.sorted { ($0.row.since ?? 0) > ($1.row.since ?? 0) }
+            let leads = { (p: LivePane) in p.own && p.zur?.id == lead.id }
+            guard let head = workers.first(where: leads) ?? workers.first ?? members.max(by: { ($0.row.since ?? 0) < ($1.row.since ?? 0) }) else { continue }
+            func name(_ p: LivePane) -> String { titled(p.zur?.name ?? p.row.name) + (p.own ? "" : " crew") }
+            let said = head.row.activity ?? "Working"
+            let activity = leads(head) ? said : "\(name(head)) \(said.prefix(1).lowercased() + said.dropFirst())"
+            var others: [String] = []
+            for p in workers where p.row.pane != head.row.pane && !others.contains(name(p)) && name(p) != name(head) { others.append(name(p)) }
+            let crew = others.isEmpty ? nil : others.prefix(2).joined(separator: ", ") + (others.count > 2 ? " +\(others.count - 2)" : "") + " working"
+            let team = [crew, waiting[lead.id].map { "\($0) waiting" }].compactMap { $0 }
+            if let i = leadAsks[lead.id] {
+                // The team first, the tab last: a cut line must still say who works ("release · Ampharo…" did not).
+                rows[i].task = String(([activity] + team + [rows[i].task].compactMap { $0 }).joined(separator: " · ").prefix(120))
+                rows[i].place = String([rows[i].zur, rows[i].task].compactMap { $0 }.joined(separator: " · ").prefix(120))
+                continue
+            }
+            let task = team.isEmpty ? nil : String(team.joined(separator: " · ").prefix(120))
+            let status = !workers.isEmpty ? "working" : members.contains { $0.row.status == "error" } ? "error" : "completed"
+            let since = workers.isEmpty ? members.compactMap(\.row.since).max() : workers.compactMap(\.row.since).min()
+            let zur = String(lead.name.prefix(60)), line = String(activity.prefix(120))
+            rows.append(Agent(pane: head.row.pane, name: head.row.name, glyph: head.row.glyph, symbol: head.row.symbol, color: head.row.color,
+                              place: String([zur, task].compactMap { $0 }.joined(separator: " · ").prefix(120)), status: status,
+                              message: line, permission: false, zur: zur, avatar: lead.pixel.avatar, tint: lead.pixel.color, task: task,
+                              activity: line, since: since))
+        }
+        let rank = ["blocked": 0, "working": 1]
+        rows.sort { (rank[$0.status] ?? 2, $0.place, $0.pane) < (rank[$1.status] ?? 2, $1.place, $1.pane) }
+        return AgentsState(agents: Array(rows.prefix(6)), working: rows.filter { $0.status == "working" }.count,
+                           blocked: rows.filter { $0.status == "blocked" }.count)
+    }
+
     @MainActor private static var latest: AgentsState?
     @MainActor private static var pushed: AgentsState?
     @MainActor private static var pushedAt = Date.distantPast
