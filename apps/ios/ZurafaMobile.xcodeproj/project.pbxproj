@@ -75,6 +75,7 @@
 				AgentsViews.swift,
 				AgentsWidget.swift,
 				Assets.xcassets,
+				LockScreenRows.swift,
 			);
 			target = A60000000000000000000001 /* ZurafaMobile */;
 		};

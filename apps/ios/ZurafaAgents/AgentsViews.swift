@@ -72,31 +72,32 @@ extension String {
     var nonEmpty: String? { isEmpty ? nil : self }
 }
 
-/// The Lock Screen: header with chips, the one that needs you boxed with its question, then up to three rows.
+/// The Lock Screen: header with chips, the one that needs you boxed with its question, then the rows `lockScreen` picks.
 struct AgentsLockScreen: View {
     let state: ZurafaAgentsAttributes.ContentState
     let mac: String
 
     var body: some View {
-        let asking = state.agents.first(where: \.blocked)
-        let rows = Array(state.agents.filter { $0.pane != asking?.pane }.prefix(asking == nil ? 3 : 2))
-        let more = state.agents.count - rows.count - (asking == nil ? 0 : 1)
+        let (asking, rows, more) = lockScreen(state.agents, blocked: \.blocked)
         VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("Zurafa").font(.headline)
-                Spacer()
-                SummaryChips(state: state)
+            // Beside a prompt neither header nor "+N more" fits in iOS's 160 pt; the box says "Needs you" itself.
+            if asking == nil {
+                HStack {
+                    Text("Zurafa").font(.headline)
+                    Spacer()
+                    SummaryChips(state: state)
+                }
             }
             if let asking { AskingBox(agent: asking) }
             ForEach(Array(rows.enumerated()), id: \.element.pane) { i, agent in
                 if i > 0 { Divider() }
                 AgentRow(agent: agent)
             }
-            if more > 0 {
+            if more > 0, asking == nil {
                 Text("+\(more) more · \(mac)").font(.caption).foregroundStyle(.secondary)
             }
         }
-        .padding(14)
+        .padding(asking == nil ? 14 : 10)
     }
 }
 
@@ -300,8 +301,9 @@ struct AskingBox: View {
             }
             .buttonStyle(.borderedProminent)
             .font(.subheadline.weight(.semibold))
+            .controlSize(boxed ? .small : .regular) // the Lock Screen's 160 pt
         }
-        .padding(boxed ? 10 : 0)
+        .padding(boxed ? 8 : 0)
         .background {
             if boxed {
                 RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Tone.rgb(Tone.orange).opacity(0.14))
