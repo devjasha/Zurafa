@@ -901,14 +901,33 @@ private struct PhoneNoteRow: View {
     @ObservedObject private var captains = PhoneCaptains.shared
 
     var body: some View {
-        let s = noteSender(note.from)
-        let zur = captains.list.first { $0.name == s.name && $0.host?.name == s.host } ?? captains.list.first { $0.name == s.name }
+        let s = noteSender(note.from), zur = captains.zur(note.from)
         if let status = noteStatus(note.text) {
             NoteEvent(name: s.name, status: status, pixel: zur?.pixel, at: at, size: 15,
                       review: status.pane.map { pane in { MacClient.shared.openPane = pane } })
         } else {
             NoteBubble(name: s.name, text: note.text, pixel: zur?.pixel, size: 15)
         }
+    }
+}
+
+/// A note in the lead's work fold (`NoteStep`), with the sender's face as `PhoneNoteRow` finds it.
+private struct PhoneFoldNote: View {
+    let step: ChatStep
+    @ObservedObject private var captains = PhoneCaptains.shared
+
+    var body: some View {
+        if let note = step.note {
+            NoteStep(note: note, repeats: step.repeats, pixel: captains.zur(note.from)?.pixel, size: 15) { MacClient.shared.openPane = $0 }
+        }
+    }
+}
+
+extension PhoneCaptains {
+    /// A note's sender: "NAME@HOST" is the Zur on that host, else any of that name, this machine's first.
+    func zur(_ from: String) -> Captain? {
+        let s = noteSender(from)
+        return list.first { $0.name == s.name && $0.host?.name == s.host } ?? list.first { $0.name == s.name }
     }
 }
 
@@ -948,7 +967,10 @@ struct PhoneTurn: View {
     var pane: String? = nil
     /// When the turn stopped being live: its work folds only after the answer came in (`FoldAfter`).
     var answered: Date?
+    /// Open from the start (the samples); nil folds as usual.
+    var opened: Bool?
     @State private var open: Bool?
+    @ObservedObject private var captains = PhoneCaptains.shared
     @State private var viewing: PhoneShot?
     @State private var finished = 0
     /// Redraws when the fold after the answer starts and ends.
@@ -960,11 +982,12 @@ struct PhoneTurn: View {
     var body: some View {
         let _ = tick
         let after = live ? .none : FoldAfter.phase(answered, still: still)
-        let shown = open ?? (live || after == .held)
+        let shown = open ?? opened ?? (live || after == .held)
+        let steps = turn.steps, title = turn.foldTitle(name)
         VStack(alignment: .leading, spacing: 8) {
             ForEach(Array(turn.notes.enumerated()), id: \.offset) { _, note in
                 switch note.kind {
-                case .note: PhoneNoteRow(note: note, at: turn.start)
+                case .note: if !note.inFold { PhoneNoteRow(note: note, at: turn.start) }
                 case .summary: PhoneSummaryLine(text: note.text)
                 case .user:
                     HStack {
@@ -983,7 +1006,7 @@ struct PhoneTurn: View {
                 }
             }
             // With an avatar (Hermes) or a picture (a Zur) every answer shows it, work or not.
-            if live || !turn.work.isEmpty || ((avatar != nil || photo != nil) && turn.answer != nil) {
+            if live || !steps.isEmpty || ((avatar != nil || photo != nil) && turn.answer != nil) {
                 // The work hangs under its line, spacing included, so a fold leaves nothing behind.
                 VStack(alignment: .leading, spacing: 0) {
                     Button { withAnimation(.snappy) { open = !shown } } label: {
@@ -1010,18 +1033,27 @@ struct PhoneTurn: View {
                                 TimelineView(.periodic(from: .now, by: 1)) { ctx in Text(liveTitle(ctx.date)).contentTransition(.numericText()) }
                                     .shimmer()
                             } else {
-                                Text(title)
+                                // "giratina · Report from 🐧 reshiram · 2s": the face of the agent whose note started the turn.
+                                Text(title.head).layoutPriority(1)
+                                if let from = title.from {
+                                    NoteFace(name: from, pixel: captains.zur(from)?.pixel).frame(width: 16, height: 16)
+                                    Text(from + title.tail)
+                                }
+                                if let badge = turn.joinedLabel {
+                                    Text(badge).font(.caption2).padding(.horizontal, 5).padding(.vertical, 1)
+                                        .background(Color.primary.opacity(0.1), in: Capsule()).fixedSize()
+                                }
                             }
                         }
                         .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                     }
                     .buttonStyle(.plain)
-                    .disabled(turn.work.isEmpty)
+                    .disabled(steps.isEmpty)
                     if shown || (open == nil && after == .folding) {
                         // Folded frame by frame, so the chat's bottom anchor follows it.
                         Collapse(shown: shown ? 1 : 0) {
                             VStack(alignment: .leading, spacing: 14) {
-                                ForEach(turn.steps) { PhoneWorkStep(step: $0, live: live).transition($0.isTools ? .opacity.animation(ChatMotion.ease(ChatMotion.step)) : .identity) }
+                                ForEach(steps) { PhoneWorkStep(step: $0, live: live).transition($0.isTools ? .opacity.animation(ChatMotion.ease(ChatMotion.step)) : .identity) }
                             }
                             .padding(.leading, 10)
                             .overlay(alignment: .leading) { Rectangle().fill(Color.primary.opacity(0.15)).frame(width: 1) }
@@ -1061,13 +1093,6 @@ struct PhoneTurn: View {
         .task(id: answered) { await FoldAfter.run(answered, still: still) { tick += 1 } }
         .onChange(of: live) { was, now in if was && !now { finished += 1 } }
         .sheet(item: $viewing) { PhoneShotSheet(path: $0.path, pane: pane) }
-    }
-
-    private var title: String {
-        guard let start = turn.start, let end = turn.end, end > start else {
-            return turn.work.isEmpty ? "\(name) worked" : "\(name) worked · \(turn.work.count) steps"
-        }
-        return "\(name) worked for \(duration(end.timeIntervalSince(start)))"
     }
 
     private func liveTitle(_ now: Date) -> String {
@@ -1191,7 +1216,9 @@ private struct PhoneWorkStep: View {
     @State private var open = false
 
     var body: some View {
-        if step.isTools {
+        if step.note != nil {
+            PhoneFoldNote(step: step)
+        } else if step.isTools {
             VStack(alignment: .leading, spacing: 8) {
                 Button { withAnimation(.snappy) { open.toggle() } } label: {
                     HStack(spacing: 6) {
@@ -1691,9 +1718,18 @@ struct SampleComposer: View {
 }
 
 /// Notes in a Zur's chat, for screenshots without a Mac: launched with `-sampleNotes YES`, and `-samplePhotos DIR`
-/// for NAME.jpg pictures. Nothing connects to a Mac.
+/// for NAME.jpg pictures; `-sampleOpen YES` opens every turn's work. Nothing connects to a Mac.
 struct SampleNotes: View {
     static let lines = [
+        // A crew report and the finished note that repeats it: one round (variant C), "+1 report".
+        #"{"kind":"user","id":"c0","text":"How far is the dictation?","at":"2026-12-17T13:58:00Z"}"#,
+        #"{"kind":"assistant","id":"c0a","text":"Live Activity C3 is in review; the dictation starts next.","at":"2026-12-17T13:58:20Z"}"#,
+        #"{"kind":"user","id":"c1","text":"<zurafa from=\"captain reshiram\">Dictation redesign started: t32 on dictation-redesign (B2-1 pixel animation exactly, one button no icons, card when keyboard closed, K1 when open, recognition fixes).</zurafa>","at":"2026-12-17T14:00:00Z"}"#,
+        #"{"kind":"tool","id":"c1t","tool":"Read","input":"handoffs/2026-12-17-dictation.md","title":"Read handoffs/2026-12-17-dictation.md","at":"2026-12-17T14:00:01Z"}"#,
+        #"{"kind":"result","for":"c1t","text":"ok","ok":true,"at":"2026-12-17T14:00:01Z"}"#,
+        #"{"kind":"assistant","id":"c1a","text":"Reshiram started the dictation. It is built in pane t32: the B2-1 pixel animation, one button without icons, the card while the keyboard is closed and K1 while it is open.","at":"2026-12-17T14:00:02Z"}"#,
+        #"{"kind":"user","id":"c2","text":"<zurafa from=\"t33 zur: reshiram\">finished its turn: Dictation redesign started: t32 on dictation-redesign (B2-1 pixel animation exactly…; see zurafa read t33</zurafa>","at":"2026-12-17T14:00:30Z"}"#,
+        #"{"kind":"assistant","id":"c2a","text":"That is Reshiram's start again; nothing new.","at":"2026-12-17T14:00:32Z"}"#,
         #"{"kind":"user","id":"u1","text":"Is the approval card fix through review?","at":"2026-12-17T14:05:00Z"}"#,
         #"{"kind":"assistant","id":"a1","text":"Reshiram is on the second fix; Victini rechecks it next.","at":"2026-12-17T14:05:40Z"}"#,
         #"{"kind":"user","id":"u2","text":"<zurafa from=\"captain reshiram\">P8 fix 2 is in: 0d9ba01 on rs-approval-chat, not pushed. The keyboard now belongs to one specific prompt; if it changes, the card lets go and focus returns to the message box.</zurafa>\n<zurafa from=\"t6 zur: reshiram\">finished its turn: The second chat card fix is in…</zurafa>\n<zurafa from=\"captain victini\">Recheck of 0d9ba01: OK. The chat card's keyboard is now tied to one prompt on both the Mac and the web.</zurafa>\n<zurafa from=\"t45 fix-paste\">48 tests pass</zurafa>\n<zurafa from=\"t7 zur: reshiram\">is blocked (permission); see zurafa read t7</zurafa>\n<zurafa from=\"t9 zur: latias\">hit an error: xcodebuild failed (exit 65); see zurafa read t9</zurafa>","at":"2026-12-17T14:09:00Z"}"#,
@@ -1709,7 +1745,10 @@ struct SampleNotes: View {
         return NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    ForEach(log.turns(live: false)) { PhoneTurn(turn: $0, name: "giratina", program: .claude, live: false, record: nil, dir: nil) }
+                    ForEach(log.turns(live: false)) {
+                        PhoneTurn(turn: $0, name: "giratina", program: .claude, live: false, record: nil, dir: nil,
+                                  opened: UserDefaults.standard.bool(forKey: "sampleOpen") ? true : nil)
+                    }
                 }
                 .padding()
             }
@@ -1735,7 +1774,7 @@ struct SampleNotes: View {
                 UIColor(red: 0.27, green: 0.65, blue: 0.35, alpha: 1).setFill(); UIBezierPath(roundedRect: CGRect(x: 180, y: 90, width: 170, height: 120), cornerRadius: 24).fill()
             })
             let dir = UserDefaults.standard.string(forKey: "samplePhotos")
-            PhoneCaptains.shared.preview([("giratina", "owl", "purple"), ("reshiram", "fox", "orange"), ("victini", "cat", "red"), ("latias", "slime", "green")].map { name, avatar, color in
+            PhoneCaptains.shared.preview([("giratina", "owl", "purple"), ("reshiram", "penguin", "orange"), ("victini", "cat", "red"), ("latias", "slime", "green")].map { name, avatar, color in
                 var fields: [String: Any] = ["name": name, "pane": "t1", "status": "done", "message": "", "agent": "claude", "cwd": "/", "dir": "/", "digest": "", "crew": [] as [Any],
                                              "pixel": ["avatar": avatar, "color": color]]
                 if let data = dir.flatMap({ FileManager.default.contents(atPath: "\($0)/\(name).jpg") }) { fields["avatar"] = data.base64EncodedString() }

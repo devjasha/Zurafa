@@ -6,7 +6,7 @@ import PackageDescription
 // ZURAFA_CHAT_SRC=<checkout> builds against a local one instead, to try unpushed changes; it rewrites
 // Package.resolved, which `scripts/pins.sh check` then flags: git checkout it before committing.
 let chat: Package.Dependency = ProcessInfo.processInfo.environment["ZURAFA_CHAT_SRC"].map { .package(path: $0) }
-    ?? .package(url: "https://github.com/devjasha/zurafa-chat", revision: "66958881286f8703bb81779985cf86228958fae0")
+    ?? .package(url: "https://github.com/devjasha/zurafa-chat", revision: "fca05ca753d0a2d2e9377e5cb16726545220d52a")
 
 let package = Package(
     name: "Zurafa",
