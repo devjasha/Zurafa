@@ -731,13 +731,12 @@ enum EditorKind: String, Identifiable {
     /// Each pane's status on the Live Activity and since when, for its elapsed time.
     private var activitySince: [String: (state: String, at: Double)] = [:]
 
-    /// Agents for the phone's Live Activity (agents report their status through hooks or OSC 7501): the lead Zurs, with their
-    /// team's working panes as a count, and any pane that needs you, shown under its lead. Done rows leave after 10 minutes.
+    /// Agents for the phone's Live Activity (agents report their status through hooks or OSC 7501), one row per team and
+    /// one per prompt: PhonePush.teamRows.
     private func publishActivity() {
         guard let snapshot else { return }
-        let list = Captains.shared.list, now = Date().timeIntervalSince1970
-        var agents: [PhonePush.Agent] = []
-        var live = Set<String>(), crew: [String: Int] = [:], leadRow: [String: String] = [:] // crew working by lead id; lead id by row
+        let now = Date().timeIntervalSince1970
+        var panes: [PhonePush.LivePane] = [], live = Set<String>()
         for session in snapshot.sessions.values {
             for tab in tabs(in: session) {
                 for pane in tab.panes {
@@ -745,43 +744,25 @@ enum EditorKind: String, Identifiable {
                     guard m.ended == nil, let state = m.record?.state, state != "idle" else { continue }
                     live.insert(pane)
                     if activitySince[pane]?.state != state { activitySince[pane] = (state, now) }
-                    let z = paneZur(pane, in: session), lead = Captains.pushLead(of: z?.zur, in: list)
-                    let speaks = PhonePush.speaks(zur: z?.zur, own: z?.own ?? false, in: list)
-                    guard speaks || state == "blocked" else {
-                        if state == "working", let lead { crew[lead.id, default: 0] += 1 }
-                        continue
-                    }
-                    if state == "done", now - (activitySince[pane]?.at ?? now) > 600 { continue }
+                    let z = paneZur(pane, in: session)
                     // A prompt answers with its prompt and menu.
                     let asking = m.waitingForPermission ? m.record : nil
                     let activity = PhonePush.activityText(state: state, text: m.statusMessage ?? m.title, record: m.record)
-                    var task = [session.label, z.map { "zur: \($0.zur.name)" }].contains(tab.label) ? nil : String(tab.label.prefix(120))
-                    // Someone else's prompt shows under its lead: "giratina · reshiram needs approval".
-                    let under = lead.flatMap { $0.id == z?.zur.id ? nil : $0 }
-                    if under != nil { task = String("\(z?.zur.name ?? m.program.title) \(asking != nil ? "needs approval" : "needs you")".prefix(120)) }
-                    let face = under ?? z?.zur
-                    if speaks, let z { leadRow[pane] = z.zur.id }
-                    agents.append(PhonePush.Agent(
+                    let task = [session.label, z.map { "zur: \($0.zur.name)" }].contains(tab.label) ? nil : String(tab.label.prefix(120))
+                    let face = z?.zur
+                    panes.append(.init(row: PhonePush.Agent(
                         pane: pane, name: m.program.title, glyph: m.program.badge.glyph, symbol: m.program.icon, color: m.program.badge.color,
                         place: [face?.name, task].compactMap { $0 }.joined(separator: " · "), status: state == "done" ? "completed" : state,
                         message: activity, permission: asking?.optionsHash != nil,
                         prompt: asking?.optionsHash == nil ? nil : asking?.prompt, hash: asking?.optionsHash,
                         zur: face.map { String($0.name.prefix(60)) }, avatar: face?.pixel.avatar, tint: face?.pixel.color, task: task,
-                        activity: activity, question: state == "blocked" ? activity : nil, since: activitySince[pane]?.at))
+                        activity: activity, question: state == "blocked" ? activity : nil, since: activitySince[pane]?.at),
+                        zur: z?.zur, own: z?.own ?? false, asking: asking != nil))
                 }
             }
         }
         activitySince = activitySince.filter { live.contains($0.key) }
-        // "giratina · 2 crew working": its team's work rides in the lead row's task.
-        for i in agents.indices {
-            guard let n = leadRow[agents[i].pane].flatMap({ crew[$0] }) else { continue }
-            agents[i].task = [agents[i].task, "\(n) crew working"].compactMap { $0 }.joined(separator: " · ")
-            agents[i].place = [agents[i].zur, agents[i].task].compactMap { $0 }.joined(separator: " · ")
-        }
-        let rank = ["blocked": 0, "working": 1]
-        agents.sort { (rank[$0.status] ?? 2, $0.place, $0.pane) < (rank[$1.status] ?? 2, $1.place, $1.pane) }
-        PhonePush.activity(.init(agents: Array(agents.prefix(6)), working: agents.filter { $0.status == "working" }.count,
-                                 blocked: agents.filter { $0.status == "blocked" }.count))
+        PhonePush.activity(PhonePush.teamRows(panes, in: Captains.shared.list, now: now))
     }
 
     /// Answers a permission prompt from its notification, if the pane is still asking.

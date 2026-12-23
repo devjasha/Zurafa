@@ -192,6 +192,142 @@ final class PhonePushTests: XCTestCase {
         }
     }
 
+    private func live(_ pane: String, _ state: String, zur: Captain?, own: Bool = true, text: String? = nil, since: Double = 1000,
+                      asking: Bool = false) -> PhonePush.LivePane {
+        let activity = PhonePush.activityText(state: state, text: text)
+        return .init(row: PhonePush.Agent(pane: pane, name: "Claude Code", symbol: "sparkle", place: zur?.name ?? "", status: state == "done" ? "completed" : state,
+                                          message: activity, permission: asking, prompt: asking ? "p-\(pane)" : nil, hash: asking ? "h-\(pane)" : nil,
+                                          zur: zur?.name, avatar: zur?.pixel.avatar, tint: zur?.pixel.color, activity: activity, since: since),
+                     zur: zur, own: own, asking: asking)
+    }
+
+    /// The user, 2026-12-23: no Live Activity while Ampharos works and Giratina is idle. One row per team, under its lead.
+    @MainActor func testTheLiveActivityShowsATeamWhileOnlyAMemberWorks() throws {
+        let (giratina, ampharos, reshiram) = (try zur("giratina"), try zur("ampharos", lead: "giratina"), try zur("reshiram", lead: "giratina"))
+        let (rayquaza, latios) = (try zur("rayquaza"), try zur("latios", lead: "rayquaza"))
+        let list = [giratina, ampharos, reshiram, rayquaza, latios]
+        func rows(_ panes: [PhonePush.LivePane], in l: [Captain]? = nil, now: Double = 1100) -> PhonePush.AgentsState {
+            PhonePush.teamRows(panes, in: l ?? list, now: now)
+        }
+
+        // Lead idle, a member working: one working row named after the lead, saying who.
+        var s = rows([live("t2", "working", zur: ampharos, text: "Running swift test")])
+        XCTAssertEqual(s.working, 1)
+        XCTAssertEqual(s.agents.map(\.zur), ["giratina"])
+        XCTAssertEqual(s.agents[0].avatar, giratina.pixel.avatar)
+        XCTAssertEqual(s.agents[0].activity, "Ampharos running tests")
+        XCTAssertEqual(s.agents[0].pane, "t2", "a tap opens the one at work")
+
+        // Lead and two members working: one row, the lead's own words, the others in task; since is the earliest.
+        s = rows([live("t1", "working", zur: giratina, text: "Editing /a/Workspace.swift", since: 1050),
+                  live("t2", "working", zur: ampharos, since: 1020), live("t3", "working", zur: reshiram, since: 1040)])
+        XCTAssertEqual(s.agents.count, 1)
+        XCTAssertEqual(s.agents[0].activity, "Editing Workspace.swift")
+        XCTAssertEqual(s.agents[0].task, "Reshiram, Ampharos working", "newest first, names only")
+        XCTAssertEqual(s.agents[0].place, "giratina · Reshiram, Ampharos working")
+        XCTAssertEqual(s.agents[0].since, 1020)
+        XCTAssertEqual(s.agents[0].pane, "t1")
+
+        // The newest worker speaks when the lead is idle.
+        s = rows([live("t2", "working", zur: ampharos, since: 1000), live("t3", "working", zur: reshiram, text: "Reading x.md", since: 1050)])
+        XCTAssertEqual(s.agents[0].activity, "Reshiram reading x.md")
+        XCTAssertEqual(s.agents[0].task, "Ampharos working")
+
+        // A member's prompt: the team row stays working and says "1 waiting"; the prompt has its own row with the hash.
+        s = rows([live("t2", "working", zur: ampharos), live("t3", "blocked", zur: reshiram, asking: true)])
+        XCTAssertEqual([s.working, s.blocked], [1, 1], "one prompt, one blocked row")
+        XCTAssertEqual(s.agents.map(\.status), ["blocked", "working"])
+        XCTAssertEqual(s.agents[0].hash, "h-t3")
+        XCTAssertEqual(s.agents[0].pane, "t3")
+        XCTAssertEqual(s.agents[0].zur, "giratina")
+        XCTAssertEqual(s.agents[0].task, "reshiram needs approval")
+        XCTAssertEqual(s.agents[1].task, "1 waiting")
+        XCTAssertEqual(s.agents[1].pane, "t2", "never the asking pane: the phone keys rows by pane")
+
+        // Only the asking member is active: the prompt row alone.
+        s = rows([live("t3", "blocked", zur: reshiram, asking: true)])
+        XCTAssertEqual([s.working, s.blocked, s.agents.count], [0, 1, 1])
+
+        // The lead itself asks: its prompt row is the team's row, with the team's work in it; no second row.
+        s = rows([live("t1", "blocked", zur: giratina, asking: true), live("t2", "working", zur: ampharos)])
+        XCTAssertEqual([s.working, s.blocked, s.agents.count], [0, 1, 1])
+        XCTAssertEqual(s.agents[0].hash, "h-t1")
+        XCTAssertEqual(s.agents[0].task, "Ampharos working")
+
+        // All idle (no live panes): no rows, so the activity ends.
+        s = rows([])
+        XCTAssertEqual(s.working + s.blocked, 0)
+
+        // Two teams: two rows.
+        s = rows([live("t2", "working", zur: ampharos), live("t5", "working", zur: latios)])
+        XCTAssertEqual(Set(s.agents.compactMap(\.zur)), ["giratina", "rayquaza"])
+        XCTAssertEqual(s.working, 2)
+
+        // No Zurs: one row per pane, as before.
+        s = rows([live("t1", "working", zur: nil), live("t2", "completed", zur: nil)], in: [])
+        XCTAssertEqual(s.agents.map(\.pane), ["t1", "t2"])
+        XCTAssertEqual(s.working, 1)
+    }
+
+    /// The decision (2026-12-23): a pane with no Zur, while Zurs exist, keeps nothing alive; it shows only when it asks.
+    @MainActor func testAPaneWithNoZurShowsOnlyWhenItAsks() throws {
+        let list = [try zur("giratina"), try zur("ampharos", lead: "giratina")]
+        var s = PhonePush.teamRows([live("t9", "working", zur: nil)], in: list, now: 1100)
+        XCTAssertEqual([s.working, s.blocked, s.agents.count], [0, 0, 0], "the sole lead's activity is not kept alive")
+        s = PhonePush.teamRows([live("t9", "blocked", zur: nil, asking: true)], in: list, now: 1100)
+        XCTAssertEqual(s.blocked, 1)
+        XCTAssertEqual(s.agents[0].task, "Claude Code needs approval")
+    }
+
+    @MainActor func testDoneMembersLeaveTheTeamAndPromptsComeFirst() throws {
+        let (giratina, ampharos, reshiram) = (try zur("giratina"), try zur("ampharos", lead: "giratina"), try zur("reshiram", lead: "giratina"))
+        let list = [giratina, ampharos, reshiram]
+        // Only done members: one completed row, timed from the newest finish, gone 10 minutes after it.
+        let done = [live("t2", "done", zur: ampharos, since: 1000), live("t3", "done", zur: reshiram, since: 1300)]
+        var s = PhonePush.teamRows(done, in: list, now: 1400)
+        XCTAssertEqual(s.agents.map(\.status), ["completed"])
+        XCTAssertEqual(s.agents[0].since, 1300)
+        XCTAssertEqual(s.agents[0].activity, "Reshiram finished")
+        XCTAssertNil(s.agents[0].task, "done members aren't counted as working")
+        XCTAssertEqual(PhonePush.teamRows(done, in: list, now: 1300 + 601).agents.count, 0)
+        // A done member beside a worker isn't named.
+        s = PhonePush.teamRows([live("t2", "working", zur: ampharos), live("t3", "done", zur: reshiram, since: 1050)], in: list, now: 1100)
+        XCTAssertEqual(s.agents[0].activity, "Ampharos working")
+        XCTAssertNil(s.agents[0].task)
+
+        // Seven teams at work and two prompts: both prompts stay in the 6 rows.
+        var many: [Captain] = [], panes: [PhonePush.LivePane] = []
+        for i in 0..<7 {
+            let lead = try zur("lead\(i)"), member = try zur("member\(i)", lead: "lead\(i)")
+            many += [lead, member]
+            panes.append(live("w\(i)", "working", zur: member))
+        }
+        panes += [live("b1", "blocked", zur: many[13], asking: true), live("b2", "blocked", zur: many[11], asking: true)]
+        s = PhonePush.teamRows(panes, in: many, now: 1100)
+        XCTAssertEqual(s.agents.count, 6)
+        XCTAssertEqual(Set(s.agents.prefix(2).map(\.pane)), ["b1", "b2"])
+        XCTAssertEqual([s.working, s.blocked], [7, 2], "the counts stay whole")
+    }
+
+    /// The team row's words come from activityText only, never raw text.
+    @MainActor func testTheTeamRowSaysWhoInSafeWords() throws {
+        let list = [try zur("giratina"), try zur("ampharos", lead: "giratina")]
+        let cases: [(String?, String)] = [
+            ("Running git push origin main", "Ampharos running git"),
+            ("Running DEPLOY_TOKEN=abc ./deploy.sh", "Ampharos running a command"),
+            ("Editing /Users/me/.env", "Ampharos editing a file"),
+            ("✳ Thinking about the token sk-live-123", "Ampharos working"),
+            (nil, "Ampharos working"),
+        ]
+        for (text, want) in cases {
+            let s = PhonePush.teamRows([live("t2", "working", zur: list[1], text: text)], in: list, now: 1100)
+            XCTAssertEqual(s.agents.first?.activity, want, text ?? "nil")
+        }
+        // A Zur's crew pane is named as its crew.
+        let s = PhonePush.teamRows([live("t4", "working", zur: list[1], own: false)], in: list, now: 1100)
+        XCTAssertEqual(s.agents.first?.activity, "Ampharos crew working")
+    }
+
     func testALiveActivityTooBigForAPNsDropsItsLastRows() throws {
         let row = PhonePush.Agent(pane: "t1", name: "Claude Code", symbol: "sparkle", place: String(repeating: "x", count: 120), status: "working",
                                   message: String(repeating: "m", count: 120), permission: false, zur: "giratina", avatar: "fox", tint: "orange",
