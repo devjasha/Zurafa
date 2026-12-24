@@ -407,6 +407,7 @@ function draw() {
   stage(s, w);
   drawDashboard();
   drawToasts();
+  refreshTeamPop();
   if (activity) drawActivity();
   if (w && fresh !== w.selected_block) { fresh = w.selected_block; focus(); }
   tendChats();

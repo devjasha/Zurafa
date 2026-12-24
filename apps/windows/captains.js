@@ -498,7 +498,7 @@ function teamPill(c) {
     ...(parts.length ? parts.flatMap((p, i) => (i ? [el('span', 'soft', '·'), p] : [p])) : [el('span', 'soft', 'all quiet')]), el('span', 'soft', '›'));
   b.title = `Team of ${c.name}: ${Model.teamPillText(t.counts)}`;
   b.setAttribute('aria-label', b.title);
-  b.onclick = () => pop(b, teamPop(c), { width: 340 });
+  b.onclick = () => { if (pop(b, teamPop(c), { width: 340 })) popped.team = zurId(c); };
   return b;
 }
 /** A team row's face: a Zur's picture or pixel avatar, a crew member's initial. */
@@ -514,7 +514,8 @@ function memberFace(r, size) {
 function teamPop(c) {
   const t = Model.zurTeamGroups(c, captains.list), titles = { needs: 'Needs you', failed: 'Failed', working: 'Working', waiting: 'Waiting', done: 'Done' };
   return add(el('div', 'zurbar teampop'), el('div', 'ttitle', `Team of ${c.name}`), ...Model.teamGroups.flatMap((g) => {
-    const rows = t.rows.filter((r) => r.group === g), cards = g === 'needs' ? t.requests.map(({ holder, n }) => needCard(holder, n)) : [];
+    // A request this lead holds already has its card above the chat: here only a line that leads to it.
+    const rows = t.rows.filter((r) => r.group === g), cards = g === 'needs' ? t.requests.map(({ holder, n, asker }) => (holder === c ? askLine(c, n, asker) : needCard(holder, n))) : [];
     return rows.length || cards.length ? [el('div', 'tsec', titles[g]), ...cards, ...rows.map((r) => teamRow(r, g === 'needs'))] : [];
   }));
 }
@@ -530,14 +531,26 @@ function teamRow(r, needs) {
   pressable(row, 'button', `Open ${name}`, open);
   return row;
 }
-/** A blocked member's buttons: on this PC at a permission prompt, Allow (option 1, a plain Yes) and Deny (its last
- *  No), answered as the approval card answers; else Open. */
+/** A request whose card is already above the chat: who asks what, and a click that closes the popover and unfolds it. */
+function askLine(c, n, asker) {
+  const line = add(el('div', 'trow ask'), el('span', 'askmark', '?'), add(el('div', 'zcol'), el('div', 'ell', `${asker.name} asks: ${n.text}`), el('div', 'soft small', 'Answer on its card above the chat')));
+  pressable(line, 'button', `${asker.name} asks: ${n.text}. Answer on its card above the chat`, () => { closePop(); captains.folded.delete(zurId(c)); draw(); });
+  return line;
+}
+/** A blocked member's buttons (Model.teamAnswer): Allow and Deny answer as the approval card does, Review and Open show its chat. */
 function teamAnswer({ c, m }, open) {
-  const pane = m ? m.pane : c.pane, x = !c.host && pane && home(pane), meta = x && !x.remote && metaOf(pane), r = meta?.permission && meta.record;
-  const labels = (r?.prompt && r.options) || [], yes = Model.plainYes(labels), no = Model.noOption(labels);
+  const pane = m ? m.pane : c.pane, x = !c.host && pane && home(pane), r = x && !x.remote ? metaOf(pane).record : null;
   const b = (text, kind, click) => { const btn = el('button', `btn${kind}`, text); btn.onclick = (e) => { e.stopPropagation(); closePop(); click(); }; return btn; };
-  return add(el('span', 'row'), ...(yes || no ? [yes && b('Allow', ' primary', () => answerPermission(pane, 1, r.prompt)), no && b('Deny', ' danger', () => answerPermission(pane, no, r.prompt))]
-    : [b('Open', '', open)]));
+  const make = { allow: () => b('Allow', ' primary', () => answerPermission(pane, 1, r.prompt)), review: () => b('Review', '', open),
+    deny: () => b('Deny', ' danger', () => answerPermission(pane, Model.noOption(r.options), r.prompt)), open: () => b('Open', '', open) };
+  const kinds = Model.teamAnswer((m || c).status, r, !!r);
+  return kinds.length ? add(el('span', 'row'), ...kinds.map((k) => make[k]())) : null;
+}
+/** An open team popover follows the team: redrawn from the fresh list and pane states, unless a field in it is being typed in. */
+function refreshTeamPop() {
+  const c = popped?.team && captains.list.find((x) => zurId(x) === popped.team);
+  if (!c || (popped.box.contains(document.activeElement) && Model.typing(document.activeElement))) return;
+  popped.box.replaceChildren(teamPop(c));
 }
 /** What a pane's Zur bar shows, so it redraws when that changes. */
 const zurBarKey = (c, pane) => [zurId(c), c.status, c.needs, c.crew, Model.zurTeamGroups(c, captains.list).rows.map((r) => [zurId(r.c), r.m?.pane, r.group, r.c.avatar?.length, r.c.pixel]), c.avatar?.length, c.pixel, Model.zurBar(c, captains.list).line, captains.folded.has(zurId(c)), zurClosing(pane)];

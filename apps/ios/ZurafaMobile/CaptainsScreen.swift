@@ -828,7 +828,10 @@ private struct PhoneTeamSheet: View {
                     if !shown.isEmpty || (g == .needsYou && !requests.isEmpty) {
                         Section(g.title) {
                             if g == .needsYou {
-                                ForEach(requests) { r in PhoneNeedCard(captain: r.holder, need: r.need).listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12)) }
+                                // One this lead holds has its card above the chat already: here only a line that leads to it.
+                                ForEach(requests) { r in
+                                    if r.holder.id == c.id { askLine(r) } else { PhoneNeedCard(captain: r.holder, need: r.need).listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12)) }
+                                }
                             }
                             ForEach(shown) { r in
                                 if g == .needsYou && r.status == "blocked", let pane = r.pane { prompt(r, pane: pane) } else { row(r) }
@@ -874,6 +877,23 @@ private struct PhoneTeamSheet: View {
         .onAppear { if UserDefaults.standard.string(forKey: "sampleTeamSheet") == "large" { detent = .large } }
         #endif
         .modifier(MacLook())
+    }
+
+    /// A request whose card is above the chat: who asks what; a tap closes the sheet, onto the card.
+    private func askLine(_ r: ZurRequest) -> some View {
+        Button { dismiss() } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "questionmark").font(.caption.bold()).foregroundStyle(.white).frame(width: 26, height: 26).background(.orange, in: Circle())
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("\(r.asker.name) asks: \(r.need.text)").font(.subheadline).lineLimit(1)
+                    Text("Answer on its card above the chat").font(.footnote).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .foregroundStyle(.primary)
+        .accessibilityHint("Closes the team, onto the card")
     }
 
     /// A member's page, here in the sheet; a crew agent's pane on the Mac.

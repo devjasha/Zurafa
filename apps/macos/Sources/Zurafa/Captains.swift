@@ -878,7 +878,7 @@ struct ZurBar: View {
                     .help(role.map { "\(c.name), \($0)" } ?? c.name)
                     .accessibilityLabel([c.name, status, role].compactMap { $0 }.joined(separator: ", "))
                 PaneState(meta: meta)
-                TeamPill(captain: c)
+                TeamPill(captain: c) { withAnimation(.easeOut(duration: 0.15)) { needsOpen = true } }
                 if !c.openNeeds.isEmpty {
                     Button { withAnimation(.easeOut(duration: 0.15)) { needsOpen.toggle() } } label: {
                         Label("\(c.openNeeds.count) waiting on you", systemImage: needsOpen ? "chevron.up" : "chevron.down")
@@ -927,6 +927,8 @@ extension Captains {
 /// quiet"); a click shows the whole team. Nothing in it moves: the chat under it keeps the eye.
 struct TeamPill: View {
     let captain: Captain
+    /// Unfolds the requests under the bar, where their cards answer them.
+    var showRequests: () -> Void = {}
     @ObservedObject private var captains = Captains.shared
     @State private var open = false
 
@@ -960,7 +962,7 @@ struct TeamPill: View {
             .buttonStyle(.plain).fixedSize()
             .help("\(captain.name)'s team: who needs you, who works, who waits")
             .accessibilityLabel("Team of \(captain.name): " + (parts.isEmpty ? "all quiet" : parts.map(\.text).joined(separator: ", ")))
-            .popover(isPresented: $open, arrowEdge: .bottom) { TeamPopover(captain: captain, close: { open = false }) }
+            .popover(isPresented: $open, arrowEdge: .bottom) { TeamPopover(captain: captain, close: { open = false }, showRequests: showRequests) }
         }
     }
 }
@@ -987,6 +989,7 @@ struct TeamPopover: View {
     @ObservedObject private var captains = Captains.shared
     let captain: Captain
     var close: () -> Void = {}
+    var showRequests: () -> Void = {}
 
     var body: some View {
         let c = captains.list.first { $0.id == captain.id } ?? captain
@@ -1003,7 +1006,10 @@ struct TeamPopover: View {
                             Text(g.title.uppercased()).font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
                                 .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 2)
                             if g == .needsYou {
-                                ForEach(requests) { NeedCard(captain: $0.holder, need: $0.need).padding(.horizontal, 10).padding(.bottom, 4) }
+                                // One this lead holds has its card under the bar already: here only a line that leads to it.
+                                ForEach(requests) { r in
+                                    if r.holder.id == c.id { askLine(r) } else { NeedCard(captain: r.holder, need: r.need).padding(.horizontal, 10).padding(.bottom, 4) }
+                                }
                             }
                             ForEach(shown) { row($0) }
                         }
@@ -1014,6 +1020,22 @@ struct TeamPopover: View {
             .frame(maxHeight: 480).fixedSize(horizontal: false, vertical: true)
         }
         .frame(width: 360)
+    }
+
+    private func askLine(_ r: ZurRequest) -> some View {
+        Button { close(); showRequests() } label: {
+            HStack(spacing: 9) {
+                Image(systemName: "questionmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.white).frame(width: 26, height: 26).background(.orange, in: Circle())
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("\(r.asker.name) asks: \(r.need.text)").font(.system(size: 13)).lineLimit(1)
+                    Text("Answer on its card above the chat").font(.system(size: 12)).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).padding(.horizontal, 14).padding(.vertical, 5)
+        .help(r.need.text)
     }
 
     private func open(_ r: TeamRow) {

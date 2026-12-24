@@ -742,3 +742,14 @@ test('a saved app icon is one of the shipped ones, else the original', () => {
   assert.equal(appIconId('{"id":"christmas"}'), 'christmas');
   for (const bad of ['', '{', 'null', '{"id":"neon"}', '{"id":"../icon"}', '{"id":["mint"]}']) assert.equal(appIconId(bad), 'original', bad);
 });
+
+test('a team row\'s buttons match the Mac and iPhone: only blocked, Review without a plain Yes, else Open', () => {
+  const rec = (options) => ({ state: 'blocked', kind: 'permission', prompt: 'p1', options });
+  const plain = rec(['Yes', 'Yes, and don\'t ask again', 'No, and tell Claude']), always = rec(['Yes, and don\'t ask again for npm', 'No']);
+  assert.deepEqual(M.teamAnswer('idle', plain, true), [], 'asking only: its card answers it');
+  assert.deepEqual(M.teamAnswer('blocked', plain, true), ['allow', 'deny']);
+  assert.deepEqual(M.teamAnswer('blocked', always, true), ['review', 'deny'], 'no plain Yes: Review, never a blind Allow');
+  assert.deepEqual(M.teamAnswer('blocked', plain, false), ['open'], 'a remote pane opens');
+  assert.deepEqual(M.teamAnswer('blocked', { ...plain, options: null }, true), ['open'], 'menu not confirmed yet');
+  assert.deepEqual(M.teamAnswer('blocked', rec(['Yes', 'Always']), true), ['open'], 'no No to answer');
+});

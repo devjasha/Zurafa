@@ -510,6 +510,13 @@
   const plainYes = (labels) => !!labels[0] && /^yes/i.test(labels[0]) && !isAutoMode(labels[0]) && alwaysOption(labels) !== 1;
   /** The No a list row may answer: the last option that starts with "No", from 1; null when none does. */
   const noOption = (labels) => { const i = labels.findLastIndex((l) => /^no/i.test(l)); return i < 0 ? null : i + 1; };
+  /** A team row's buttons under Needs you, as on the Mac and iPhone: only a blocked one gets any. While its permission
+   *  menu is confirmed on this PC (`local`): Allow for a plain Yes, else Review (its chat), and Deny; else Open. */
+  function teamAnswer(status, record, local) {
+    if (status !== 'blocked') return [];
+    const labels = (local && record?.state === 'blocked' && record?.kind === 'permission' && record?.prompt && record?.options) || [];
+    return noOption(labels) ? [plainYes(labels) ? 'allow' : 'review', 'deny'] : ['open'];
+  }
   /** A card goes once its prompt is replaced, its pane stops asking, or its menu, once shown, has left the screen. */
   function cardGone(toast, meta) {
     const r = meta?.record;
@@ -521,6 +528,6 @@
     return [...new Uint8Array(digest).slice(0, 6)].map((b) => b.toString(16).padStart(2, '0')).join('');
   }
 
-  root.Model = { optionsHash, answerFor, toastItems, approvalNote, unnamedTabs, paneNote, cardFocus, isAutoMode, pressOption, approvalKey, cardGone, alwaysOption, alwaysWarning, CODEX_RULES_WARNING, chatPages, pagesQuery, pagesEarlier, pagesTake, pagesPrepend, asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurId, zurNews, remoteTab, crewNews, zurLead, zurTree, zurTeam, zurBar, zurBarStatus, paneActions, ended, zurHome, zurWorkspace, zurSplit, zurRow, zurGoTo, zurClosing, zurCloseTab, zurInView, zurOpening, zurRail, zurDashboard, zurRequests, teamGroups, zurTeamGroups, teamPillText, plainYes, noOption, dashboardLead, zurAge, zurHistory, typing, theme, shells, base, staleChats };
+  root.Model = { optionsHash, answerFor, toastItems, approvalNote, unnamedTabs, paneNote, cardFocus, isAutoMode, pressOption, approvalKey, cardGone, alwaysOption, alwaysWarning, CODEX_RULES_WARNING, chatPages, pagesQuery, pagesEarlier, pagesTake, pagesPrepend, asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurId, zurNews, remoteTab, crewNews, zurLead, zurTree, zurTeam, zurBar, zurBarStatus, paneActions, ended, zurHome, zurWorkspace, zurSplit, zurRow, zurGoTo, zurClosing, zurCloseTab, zurInView, zurOpening, zurRail, zurDashboard, zurRequests, teamGroups, zurTeamGroups, teamPillText, teamAnswer, plainYes, noOption, dashboardLead, zurAge, zurHistory, typing, theme, shells, base, staleChats };
   if (typeof module !== 'undefined') module.exports = root.Model;
 })(globalThis);
