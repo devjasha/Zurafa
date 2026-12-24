@@ -338,6 +338,8 @@ const chatHost = (id) => {
     zurFace: (name) => zurPerchFace(name, home(id)?.remote?.id || null),
     // Notes from other Zurs show their faces, in a Zur's own chat too; an approval note's Review shows its pane.
     noteZur,
+    // The thread's colour: a Zur's pixel colour, else the program's brand colour (none: the chat's ink).
+    color: () => noteZur(metaOf(id).agentName)?.color || Model.program(metaOf(id).program).color,
     openPane: (pane) => showPane(pane),
     // A sent screenshot, from the daemon of the machine it was saved on (a remote workspace's host).
     pasteThumb: (path, max) => request({ type: 'ui.paste_thumb', path, max, session: home(id)?.remote ? home(id).session_id : undefined }),
