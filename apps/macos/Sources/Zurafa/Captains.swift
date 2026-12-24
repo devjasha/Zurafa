@@ -96,6 +96,15 @@ enum ZurPaneAction: Equatable { case close, sendBack, confirmStop, move, focus, 
         readHosts.formUnion(byHost.keys)
     }
 
+    #if DEBUG
+    /// Shows `list` as if read, for off-screen shots; nothing is asked.
+    func preview(_ list: [Captain]) {
+        byHost = ["": list]
+        publish()
+        read = true
+    }
+    #endif
+
     private func notify(_ c: Captain, _ need: CaptainNeed) {
         let title = "Zur \(c.name) needs you" + (c.host.map { " (\($0.name))" } ?? "")
         let subtitle = "\(need.kind.capitalized) · from \(need.label?.isEmpty == false ? need.label! : need.pane ?? c.name)"
@@ -869,7 +878,7 @@ struct ZurBar: View {
                     .help(role.map { "\(c.name), \($0)" } ?? c.name)
                     .accessibilityLabel([c.name, status, role].compactMap { $0 }.joined(separator: ", "))
                 PaneState(meta: meta)
-                CrewPill(captain: c)
+                TeamPill(captain: c)
                 if !c.openNeeds.isEmpty {
                     Button { withAnimation(.easeOut(duration: 0.15)) { needsOpen.toggle() } } label: {
                         Label("\(c.openNeeds.count) waiting on you", systemImage: needsOpen ? "chevron.up" : "chevron.down")
@@ -906,34 +915,155 @@ struct ZurBar: View {
     }
 }
 
-/// A Zur's crew in its bar: up to three status dots and "N crew"; a click shows the crew's chips.
-struct CrewPill: View {
+extension Captains {
+    /// `c`'s team as its pill and popover show it: its crew, then every Zur under it with its crew.
+    func teamRows(of c: Captain) -> [TeamRow] {
+        let asked = Dictionary(grouping: Captain.requests(in: list), by: \.asker.id)
+        return TeamRow.rows(lead: c, team: Array(Self.team(of: c, in: list).zurs.dropFirst())) { asked[$0.id]?.count ?? 0 }
+    }
+}
+
+/// A lead's team in its bar: up to four faces, whoever needs you first, and "1 needs you · 2 working" (else "all
+/// quiet"); a click shows the whole team. Nothing in it moves: the chat under it keeps the eye.
+struct TeamPill: View {
     let captain: Captain
+    @ObservedObject private var captains = Captains.shared
     @State private var open = false
 
     var body: some View {
-        let crew = captain.crew
-        if !crew.isEmpty {
+        let rows = captains.teamRows(of: captain), parts = TeamGroup.pill(rows.map(\.group))
+        if !rows.isEmpty {
             Button { open.toggle() } label: {
-                HStack(spacing: 5) {
-                    HStack(spacing: -4) {
-                        ForEach(crew.prefix(3), id: \.pane) { m in
-                            Circle().fill(ZurStatus.color(m.status)).frame(width: 10, height: 10)
-                                .overlay(Circle().strokeBorder(.background, lineWidth: 1.5))
+                HStack(spacing: 6) {
+                    HStack(spacing: -5) {
+                        ForEach(rows.sorted { $0.group.rawValue < $1.group.rawValue }.prefix(4)) { r in
+                            TeamRowFace(row: r, size: 18).overlay(Circle().strokeBorder(Theme.background, lineWidth: 1.5))
                         }
                     }
-                    Text("\(crew.count) crew").font(.caption.weight(.medium)).lineLimit(1)
+                    Group {
+                        if parts.isEmpty {
+                            Text("all quiet").foregroundStyle(.secondary)
+                        } else {
+                            parts.enumerated().reduce(Text("")) { line, p in
+                                line + Text(p.offset == 0 ? "" : " · ").foregroundStyle(.secondary)
+                                    + Text(p.element.text).foregroundStyle(TeamRowFace.tint(p.element.group)).fontWeight(p.element.group == .needsYou ? .semibold : .medium)
+                            }
+                        }
+                    }
+                    .font(.caption).lineLimit(1)
+                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(.tertiary)
                 }
-                .padding(.horizontal, 8).padding(.vertical, 3)
+                .padding(.leading, 3).padding(.trailing, 8).padding(.vertical, 2)
                 .background(.quaternary.opacity(0.6), in: Capsule())
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain).fixedSize()
-            .help("Agents \(captain.name) started for its current tasks")
-            .accessibilityLabel("\(crew.count) crew: \(crew.map { $0.label.isEmpty ? $0.pane : $0.label }.joined(separator: ", "))")
-            .popover(isPresented: $open, arrowEdge: .bottom) {
-                CrewStrip(captain: captain).padding(.top, 10).frame(width: 340)
+            .help("\(captain.name)'s team: who needs you, who works, who waits")
+            .accessibilityLabel("Team of \(captain.name): " + (parts.isEmpty ? "all quiet" : parts.map(\.text).joined(separator: ", ")))
+            .popover(isPresented: $open, arrowEdge: .bottom) { TeamPopover(captain: captain, close: { open = false }) }
+        }
+    }
+}
+
+/// A team row's face: a Zur's picture or pixel avatar, a crew member's initial.
+struct TeamRowFace: View {
+    let row: TeamRow
+    let size: CGFloat
+    @ObservedObject private var captains = Captains.shared
+    var body: some View {
+        if row.crew == nil { captains.face(row.zur, size: size, badge: false) } else { ZurFace(photo: nil, name: row.name, size: size).background(Theme.background, in: Circle()) }
+    }
+
+    static func tint(_ g: TeamGroup) -> Color {
+        switch g { case .needsYou: .orange; case .failed: .red; case .working: ZurStatus.color("working"); default: .secondary }
+    }
+}
+
+/// The lead's team, grouped: Needs you (its requests, answered as on their card, and its members' and crew's
+/// permission prompts, Allow and Deny as on the approval card), Failed, Working, Waiting, Done. A row opens that
+/// one: a Zur in the Zurs panel, a crew agent's pane.
+struct TeamPopover: View {
+    @EnvironmentObject var ws: Workspace
+    @ObservedObject private var captains = Captains.shared
+    let captain: Captain
+    var close: () -> Void = {}
+
+    var body: some View {
+        let c = captains.list.first { $0.id == captain.id } ?? captain
+        let rows = captains.teamRows(of: c)
+        let ids = Set([c.id] + rows.map(\.zur.id))
+        let requests = Captain.requests(in: captains.list).filter { ids.contains($0.asker.id) }
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Team of \(c.name)").font(.headline).padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 4)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(TeamGroup.allCases, id: \.self) { g in
+                        let shown = rows.filter { $0.group == g }
+                        if !shown.isEmpty || (g == .needsYou && !requests.isEmpty) {
+                            Text(g.title.uppercased()).font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
+                                .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 2)
+                            if g == .needsYou {
+                                ForEach(requests) { NeedCard(captain: $0.holder, need: $0.need).padding(.horizontal, 10).padding(.bottom, 4) }
+                            }
+                            ForEach(shown) { row($0) }
+                        }
+                    }
+                }
+                .padding(.bottom, 10)
             }
+            .frame(maxHeight: 480).fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(width: 360)
+    }
+
+    private func open(_ r: TeamRow) {
+        close()
+        if let m = r.crew { ws.showCrew(m, of: r.zur) } else { ws.captainShown = r.zur.id; ws.captainsOpen = true }
+    }
+
+    private func row(_ r: TeamRow) -> some View {
+        HStack(spacing: 9) {
+            Button { open(r) } label: {
+                HStack(spacing: 9) {
+                    TeamRowFace(row: r, size: 26)
+                        .overlay(alignment: .bottomTrailing) {
+                            Circle().fill(ZurStatus.color(r.status)).frame(width: 9, height: 9).overlay(Circle().strokeBorder(Theme.background, lineWidth: 1.5))
+                        }
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack(spacing: 5) {
+                            Text(r.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                            if let tag = r.crew == nil ? r.zur.host?.name : "crew of \(r.zur.name)" { Text(tag).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                        }
+                        Text(r.message.isEmpty ? CaptainsPanel.status(r.status) : r.message.split(whereSeparator: \.isNewline).joined(separator: " "))
+                            .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help([r.name, CaptainsPanel.status(r.status), r.message].filter { !$0.isEmpty }.joined(separator: " · "))
+            if r.group == .needsYou, r.status == "blocked", let pane = r.pane { promptButtons(r, pane: pane) }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 5)
+    }
+
+    /// A blocked pane's prompt, as its approval card answers it: Allow (a plain Yes only) and Deny while its menu
+    /// is confirmed on this Mac; else, or for a remote pane, Open shows it.
+    @ViewBuilder private func promptButtons(_ r: TeamRow, pane: String) -> some View {
+        let record = r.zur.host == nil ? ws.metas[pane]?.record.flatMap { $0.answerable ? $0 : nil } : nil
+        let labels = record?.options ?? []
+        if let record, let no = ProgramStatus.noOption(labels) {
+            Button("Deny") { ws.answerPermission(pane, key: String(no), prompt: record.prompt, hash: record.optionsHash) }
+                .tint(.red).controlSize(.small)
+            if ProgramStatus.plainYes(labels) {
+                Button("Allow") { ws.answerPermission(pane, key: "1", prompt: record.prompt, hash: record.optionsHash) }
+                    .buttonStyle(.borderedProminent).controlSize(.small)
+            } else {
+                Button("Review") { open(r) }.controlSize(.small).help("Its options need a look: \"always\" or auto mode")
+            }
+        } else {
+            Button("Open") { open(r) }.controlSize(.small)
         }
     }
 }
@@ -993,6 +1123,7 @@ struct NeedCard: View {
                 TextField("Answer", text: $answer, axis: .vertical).textFieldStyle(.roundedBorder).onSubmit(reply)
                 if need.kind == "approval" {
                     Button("Approve") { answer = "Approved."; reply() }.buttonStyle(.borderedProminent)
+                    Button("Deny") { answer = "Denied."; reply() }
                 }
                 Button("Send", action: reply).disabled(answer.trimmingCharacters(in: .whitespaces).isEmpty)
                 Button { dismiss() } label: { Image(systemName: "xmark") }.buttonStyle(.borderless).help("Dismiss without answering")

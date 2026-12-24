@@ -477,14 +477,8 @@ function zurBar(c, who, pane, away) {
     const name = add(el('div', 'zcol ell'), el('b', '', c.name), el('span', 'zst soft', ` · ${v.status}`));
     name.title = [c.name, v.role].filter(Boolean).join(', ');
     name.setAttribute('aria-label', [c.name, v.status, v.role].filter(Boolean).join(', '));
-    const crew = c.crew.length && el('button', 'crewpill');
-    if (crew) {
-      add(crew, add(el('span', 'dots'), ...c.crew.slice(0, 3).map((m) => captainDot(m.status))), el('span', '', `${c.crew.length} crew`));
-      crew.title = `Agents ${c.name} started for its current tasks`;
-      crew.onclick = () => pop(crew, add(el('div', 'crewline crewpop'), ...c.crew.map((m) => crewChip(c, m))), { width: 320 });
-    }
     who = add(el('div', 'row zur'), add(el('span', 'dface'), zurFace(c, 28), captainDot(c.status || 'closed')),
-      name, el('span', 'zstate'), crew, pill, el('span', 'grow'), tool('dots', `More actions for ${c.name} and its pane`, (e) => zurMenu(e.currentTarget, c, true, pane)),
+      name, el('span', 'zstate'), teamPill(c), pill, el('span', 'grow'), tool('dots', `More actions for ${c.name} and its pane`, (e) => zurMenu(e.currentTarget, c, true, pane)),
       zurClosing(pane) === 'sendBack' && tool('shrink', 'Back to Panel (Ctrl+Shift+I)', () => backToPanel(pane)), el('span', 'ztools'));
     return add(el('div', 'zurbar'), who, !folded && v.needs && add(el('div', 'needs'), ...c.needs.map((n) => needCard(c, n))));
   }
@@ -493,8 +487,60 @@ function zurBar(c, who, pane, away) {
   if (crew) crew.firstChild.title = `Agents ${c.name} started for its current tasks. They come and go.`;
   return add(el('div', 'zurbar'), who, needs?.length && add(el('div', 'needs'), ...needs), crew);
 }
+/** The team pill in a Zur pane's bar, when it has members or crew: four faces at most, the most urgent first, then
+ *  "N needs you · N failed · N working" (or "all quiet") and ›. A click opens the team's popover. Calm: nothing moves. */
+function teamPill(c) {
+  const t = Model.zurTeamGroups(c, captains.list);
+  if (!t.rows.length) return null;
+  const rank = (r) => Model.teamGroups.indexOf(r.group), words = { needs: 'needs you', failed: 'failed', working: 'working' };
+  const parts = Object.keys(words).filter((g) => t.counts[g]).map((g) => el('span', `t${g}`, `${t.counts[g]} ${words[g]}`));
+  const b = add(el('button', 'teampill'), add(el('span', 'tstack'), ...[...t.rows].sort((x, y) => rank(x) - rank(y)).slice(0, 4).map((r) => memberFace(r, 20))),
+    ...(parts.length ? parts.flatMap((p, i) => (i ? [el('span', 'soft', '·'), p] : [p])) : [el('span', 'soft', 'all quiet')]), el('span', 'soft', '›'));
+  b.title = `Team of ${c.name}: ${Model.teamPillText(t.counts)}`;
+  b.setAttribute('aria-label', b.title);
+  b.onclick = () => pop(b, teamPop(c), { width: 340 });
+  return b;
+}
+/** A team row's face: a Zur's picture or pixel avatar, a crew member's initial. */
+function memberFace(r, size) {
+  if (!r.m) return zurFace(r.c, size, false);
+  const f = el('span', 'face initial', (r.m.label || r.m.pane || '?')[0].toUpperCase());
+  f.style.width = f.style.height = `${size}px`;
+  f.style.fontSize = `${Math.round(size * 0.42)}px`;
+  return f;
+}
+/** The team popover: "Team of NAME", then Needs you (the team's requests, then who needs you), Failed, Working,
+ *  Waiting and Done, empty ones left out. A row opens that member's chat. */
+function teamPop(c) {
+  const t = Model.zurTeamGroups(c, captains.list), titles = { needs: 'Needs you', failed: 'Failed', working: 'Working', waiting: 'Waiting', done: 'Done' };
+  return add(el('div', 'zurbar teampop'), el('div', 'ttitle', `Team of ${c.name}`), ...Model.teamGroups.flatMap((g) => {
+    const rows = t.rows.filter((r) => r.group === g), cards = g === 'needs' ? t.requests.map(({ holder, n }) => needCard(holder, n)) : [];
+    return rows.length || cards.length ? [el('div', 'tsec', titles[g]), ...cards, ...rows.map((r) => teamRow(r, g === 'needs'))] : [];
+  }));
+}
+/** A team popover row: face and dot, name ("crew of X", or a remote Zur's host), its latest word on one line; under
+ *  Needs you, its answer buttons. A click opens its chat: a crew member's pane, a Zur's workspace (else the panel). */
+function teamRow(r, needs) {
+  const { c, m } = r, who = m || c, name = m ? m.label || m.pane : c.name;
+  const open = () => { closePop(); if (m) return openCrew(c, m); const g = zurGo(c); if (g) g.click(); else toggleCaptains(zurId(c)); };
+  const latest = el('div', 'soft ell', (who.message || '').replace(/[*`]/g, ''));
+  latest.title = who.message || '';
+  const line = add(el('div', 'zcol'), add(el('div', 'row'), el('b', 'ell', name), m ? el('span', 'soft small ell', `crew of ${c.name}`) : c.host && el('span', 'soft small ell', c.host.name)), latest);
+  const row = add(el('div', 'trow'), add(el('span', 'dface'), memberFace(r, 26), captainDot(who.status || 'closed')), line, needs && teamAnswer(r, open));
+  pressable(row, 'button', `Open ${name}`, open);
+  return row;
+}
+/** A blocked member's buttons: on this PC at a permission prompt, Allow (option 1, a plain Yes) and Deny (its last
+ *  No), answered as the approval card answers; else Open. */
+function teamAnswer({ c, m }, open) {
+  const pane = m ? m.pane : c.pane, x = !c.host && pane && home(pane), meta = x && !x.remote && metaOf(pane), r = meta?.permission && meta.record;
+  const labels = (r?.prompt && r.options) || [], yes = Model.plainYes(labels), no = Model.noOption(labels);
+  const b = (text, kind, click) => { const btn = el('button', `btn${kind}`, text); btn.onclick = (e) => { e.stopPropagation(); closePop(); click(); }; return btn; };
+  return add(el('span', 'row'), ...(yes || no ? [yes && b('Allow', ' primary', () => answerPermission(pane, 1, r.prompt)), no && b('Deny', ' danger', () => answerPermission(pane, no, r.prompt))]
+    : [b('Open', '', open)]));
+}
 /** What a pane's Zur bar shows, so it redraws when that changes. */
-const zurBarKey = (c, pane) => [zurId(c), c.status, c.needs, c.crew, c.avatar?.length, c.pixel, Model.zurBar(c, captains.list).line, captains.folded.has(zurId(c)), zurClosing(pane)];
+const zurBarKey = (c, pane) => [zurId(c), c.status, c.needs, c.crew, Model.zurTeamGroups(c, captains.list).rows.map((r) => [zurId(r.c), r.m?.pane, r.group, r.c.avatar?.length, r.c.pixel]), c.avatar?.length, c.pixel, Model.zurBar(c, captains.list).line, captains.folded.has(zurId(c)), zurClosing(pane)];
 /** A Zur's ⋯, in the panel and in the Zur bar (`inBar`): open its chat here, its workspace, its terminal, its settings, Stop.
  * In the bar, of pane `barPane`: its role first, and that pane's actions (but close) last, under "Pane". */
 function zurMenu(anchor, c, inBar, barPane) {
@@ -539,12 +585,12 @@ const zurStatus = (s) => (s === 'closed' ? 'Not running' : s[0].toUpperCase() + 
 function needCard(c, n) {
   const answer = el('textarea'), send = el('button', 'btn primary', 'Send'), drop = tool('x', 'Dismiss without answering', () => captain(['answer', c.name, String(n.id), '--drop'], c.host), 11);
   answer.rows = 2; answer.placeholder = 'Answer';
-  const reply = (text) => text && captain(['answer', c.name, String(n.id), '--', text], c.host);
+  const reply = (text) => { if (!text) return; if (send.closest('.pop')) closePop(); captain(['answer', c.name, String(n.id), '--', text], c.host); };
   send.onclick = () => reply(answer.value.trim());
-  const approve = n.kind === 'approval' && el('button', 'btn', 'Approve');
-  if (approve) approve.onclick = () => reply('Approved.');
+  const approve = n.kind === 'approval' && el('button', 'btn', 'Approve'), deny = approve && el('button', 'btn', 'Deny');
+  if (approve) { approve.onclick = () => reply('Approved.'); deny.onclick = () => reply('Denied.'); }
   return add(el('div', 'need'), add(el('div', 'row'), el('b', '', n.kind), el('span', 'grow'), el('span', 'soft small', `from ${n.label || n.pane || c.name}${n.zur && n.zur !== c.name && !(n.label || '').includes(n.zur) ? ` · ${n.zur}` : ''}`)),
-    el('p', '', n.text), answer, add(el('div', 'row'), el('span', 'grow'), approve, send, drop));
+    el('p', '', n.text), answer, add(el('div', 'row'), el('span', 'grow'), approve, deny, send, drop));
 }
 
 /** "Show Zur Workspaces", kept on this PC; off (hidden), they fold into the sidebar's Zur rows and come last in the pickers. */

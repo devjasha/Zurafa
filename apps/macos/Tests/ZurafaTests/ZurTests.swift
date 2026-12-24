@@ -231,6 +231,28 @@ final class ZurTests: XCTestCase {
         XCTAssertEqual([none.total, none.needsYou, none.working], [0, 0, 0])
     }
 
+    func testTheTeamPillGroupsEachMemberOnce() throws {
+        let groups = [("blocked", 0), ("idle", 1), ("error", 0), ("working", 0), ("starting", 0), ("idle", 0), ("done", 0), ("closed", 0), ("exited", 0)]
+            .map { TeamGroup(status: $0.0, asks: $0.1) }
+        XCTAssertEqual(groups, [.needsYou, .needsYou, .failed, .working, .working, .waiting, .done, .done, .done], "asking beats idle")
+        XCTAssertEqual(TeamGroup.pill(groups).map(\.text), ["2 needs you", "1 failed", "2 working"])
+        XCTAssertEqual(TeamGroup.pill([.done, .waiting]).map(\.text), [], "the pill says all quiet")
+        XCTAssertEqual(TeamGroup.allCases.map(\.title), ["Needs you", "Failed", "Working", "Waiting", "Done"])
+
+        func zur(_ name: String, status: String, crew: [[String: String]] = []) throws -> Captain {
+            let fields: [String: Any] = ["name": name, "agent": "claude", "cwd": "/", "dir": "/", "status": status, "message": "m-\(name)", "digest": "",
+                                         "crew": crew.map { $0.merging(["label": "", "message": ""]) { a, _ in a } }]
+            return try JSONDecoder().decode(Captain.self, from: JSONSerialization.data(withJSONObject: fields))
+        }
+        let lead = try zur("boss", status: "blocked", crew: [["pane": "t1", "status": "working"]])
+        let team = [try zur("api", status: "idle", crew: [["pane": "t3", "status": "error", "label": "fix"]]), try zur("ui", status: "done")]
+        let rows = TeamRow.rows(lead: lead, team: team) { $0.name == "api" ? 1 : 0 }
+        XCTAssertEqual(rows.map(\.name), ["t1", "api", "fix", "ui"], "the lead's crew, then each member and its crew; never the lead")
+        XCTAssertEqual(rows.map(\.group), [.working, .needsYou, .failed, .done])
+        XCTAssertEqual(rows.map(\.pane), ["t1", nil, "t3", nil])
+        XCTAssertEqual(Set(rows.map(\.id)).count, 4)
+    }
+
     func testEachRequestIsResolvedOnceToWhoAsked() throws {
         func zur(_ name: String, lead: String? = nil, needs: [[String: Any]] = [], host: ZurHost? = nil) throws -> Captain {
             var fields: [String: Any] = ["name": name, "agent": "claude", "cwd": "/", "dir": "/", "status": "idle", "message": "", "digest": "", "crew": [] as [Any],

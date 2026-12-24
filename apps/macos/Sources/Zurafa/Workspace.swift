@@ -169,6 +169,10 @@ enum EditorKind: String, Identifiable {
     var tab: Tab { tabs.indices.contains(selected) ? tabs[selected] : Tab(id: "", label: "", layout: .pane(""), focus: "", zoomed: false) }
     /// Live metas cover every workspace, so the sidebar and session switches show current icons and statuses.
     func meta(_ id: String) -> PaneMeta { metas[id] ?? PaneMeta() }
+    #if DEBUG
+    /// A pane's meta as if the daemon sent it, for off-screen shots.
+    func preview(_ id: String, _ meta: PaneMeta) { metas[id] = meta }
+    #endif
     func tabs(in session: SessionSnapshot) -> [Tab] {
         session.windows.map { w in Tab(id: w.windowID, label: w.label, layout: w.layout, focus: w.selectedBlock, zoomed: w.zoomedBlock != nil, floating: w.floating ?? []) }
     }

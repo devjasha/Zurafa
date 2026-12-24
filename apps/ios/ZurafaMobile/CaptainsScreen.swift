@@ -149,6 +149,19 @@ import SwiftUI
         return r?.state == "blocked" && r?.kind == "permission" && r?.options != nil ? r : nil
     }
 
+    /// Panes whose row just answered, so a second tap can't answer again.
+    @Published private(set) var sending: Set<String> = []
+
+    /// A row's Yes or No (option `n`): the prompt and menu it shows, so the Mac types only while the pane still shows them.
+    func answer(_ pane: String, _ n: Int, _ record: ProgramStatus?) {
+        guard let prompt = record?.prompt, let hash = record?.optionsHash, !sending.contains(pane) else { return }
+        sending.insert(pane)
+        Task { @MainActor in
+            await MacClient.shared.answerPermission(pane, key: String(n), prompt: prompt, hash: hash)
+            sending.remove(pane)
+        }
+    }
+
     /// Remote members of `c` ("NAME@HOST") whose host isn't read here, so only `remoteSeen` tells of them.
     func unreadMembers(of c: Captain) -> [String] {
         (c.remoteMembers ?? []).filter { key in !list.contains { z in z.host.map { "\(z.name)@\($0.name)" } == key } }
@@ -421,8 +434,6 @@ struct ZursList: View {
     @State private var creating = false
     /// The prompt whose sheet is open: its full command and every option.
     @State private var sheet: PromptSheet?
-    /// Panes whose row just answered, so a second tap can't answer again.
-    @State private var sending: Set<String> = []
     /// Team members hidden, leads kept; remembered on this phone. A search shows every match anyway.
     @AppStorage("zursLeadsOnly") private var leadsOnly = false
 
@@ -455,9 +466,9 @@ struct ZursList: View {
                         let name = e.crew.map { $0.label.isEmpty ? $0.pane : $0.label } ?? e.zur.name
                         let said = e.crew.map { $0.message.isEmpty ? ZurStatus.word("blocked") : plainLine($0.message) } ?? ""
                         PromptRow(name: name, place: e.crew == nil ? "Zur" : "\(e.zur.name)'s crew", asking: asking, said: said,
-                                  since: asking?.prompt.map(Self.since), sending: sending.contains(e.pane),
+                                  since: asking?.prompt.map(Self.since), sending: captains.sending.contains(e.pane),
                                   open: { open(e) }, more: { sheet = PromptSheet(pane: e.pane, prompt: asking?.prompt ?? "", name: name) },
-                                  answer: { answer(e.pane, $0, asking) })
+                                  answer: { captains.answer(e.pane, $0, asking) })
                     }
                 } header: {
                     Text("Waiting on you · \(captains.requests.count + blocked.count)")
@@ -524,16 +535,6 @@ extension ZursList {
 
     private func open(_ e: (zur: Captain, crew: CaptainCrew?, pane: String)) {
         if let crew = e.crew { captains.openCrew(crew, of: e.zur) } else { mac.openPane = e.pane; captains.open = false }
-    }
-
-    /// A row's Yes or No: the prompt and menu it shows, so the Mac types only while the pane still shows them.
-    private func answer(_ pane: String, _ n: Int, _ record: ProgramStatus?) {
-        guard let prompt = record?.prompt, let hash = record?.optionsHash, !sending.contains(pane) else { return }
-        sending.insert(pane)
-        Task { @MainActor in
-            await MacClient.shared.answerPermission(pane, key: String(n), prompt: prompt, hash: hash)
-            sending.remove(pane)
-        }
     }
 }
 
@@ -686,7 +687,7 @@ struct CaptainDetail: View {
                     .frame(maxHeight: 300).fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal).padding(.top, 8)
                 }
-                if captains.leads(c) { PhoneTeamPanel(captain: c) }
+                if captains.leads(c) { PhoneTeamPill(captain: c) }
                 Divider()
                 if let here = captains.localPane(c) {
                     PhoneChat(pane: here.pane, block: here.block, remote: here.remote, composerHeight: $composerHeight, besideBar: false)
@@ -733,149 +734,194 @@ struct CaptainDetail: View {
     }
 }
 
-/// The Zur's team on its page: a header with its counts and Hide/Show, then one row per member and crew agent,
-/// whoever needs you first, capped at a few rows so the chat keeps the screen. A member pushes "zur:ID"; one on a host
-/// not read here is greyed, from what this Zur's machine last saw of it; a crew agent opens its pane. A long press
-/// shows the latest word.
-private struct PhoneTeamPanel: View {
+extension PhoneCaptains {
+    /// `c`'s team as its pill and sheet show it: its crew, then everyone under it with their crews.
+    func teamRows(of c: Captain) -> [TeamRow] { TeamRow.rows(lead: c, team: team(of: c)) { self.asks(of: $0).count } }
+}
+
+/// The Zur's team on its page, in one pill under its title: up to four faces, whoever needs you first, and
+/// "1 needs you · 2 working" (else "all quiet"). A tap opens the team's sheet. Nothing in it moves: the chat
+/// under it keeps the eye.
+private struct PhoneTeamPill: View {
     let captain: Captain
     @ObservedObject private var captains = PhoneCaptains.shared
-    /// The ids of the Zurs whose team is folded away, a JSON array; remembered on this phone.
-    @AppStorage("zurTeamHidden") private var hiddenIDs = "[]"
-    @ScaledMetric(relativeTo: .subheadline) private var rowHeight: CGFloat = 46
-
-    private var hidden: [String] { (try? JSONDecoder().decode([String].self, from: Data(hiddenIDs.utf8))) ?? [] }
+    @State private var open = false
+    @ScaledMetric(relativeTo: .subheadline) private var face: CGFloat = 22
 
     var body: some View {
-        let summary = captains.summary(of: captain), folded = hidden.contains(captain.id)
-        VStack(spacing: 0) {
+        let rows = captains.teamRows(of: captain), parts = TeamGroup.pill(rows.map(\.group))
+        Button { open = true } label: {
             HStack(spacing: 8) {
-                Text("Team").font(.subheadline.bold()).fixedSize()
-                Text("\(summary.total)").font(.subheadline).foregroundStyle(.secondary).fixedSize()
-                TeamChips(summary: summary, total: false)
-                Button(folded ? "Show" : "Hide") {
-                    let ids = hidden.filter { $0 != captain.id } + (folded ? [] : [captain.id])
-                    hiddenIDs = String(decoding: (try? JSONEncoder().encode(ids)) ?? Data("[]".utf8), as: UTF8.self)
+                HStack(spacing: -7) {
+                    ForEach(rows.sorted { $0.group.rawValue < $1.group.rawValue }.prefix(4)) { r in
+                        TeamFace(row: r, size: face).overlay(Circle().strokeBorder(Color(uiColor: .systemBackground), lineWidth: 2))
+                    }
                 }
-                .font(.subheadline).fixedSize()
-                .accessibilityLabel(folded ? "Show team" : "Hide team")
-            }
-            .padding(.horizontal).padding(.vertical, 8)
-            if !folded {
-                // About four rows, three on a small screen; past that it scrolls (half a row shows there is more). Rows
-                // grow with the text size, but the panel stops growing at large sizes, so the chat keeps room.
-                let small = (UIApplication.shared.connectedScenes.first as? UIWindowScene).map { $0.screen.bounds.height < 700 } ?? false
-                ScrollView { VStack(spacing: 0) { rows } }
-                    .scrollBounceBehavior(.basedOnSize)
-                    .frame(maxHeight: min(rowHeight, 70) * (small ? 3.5 : 4.5)).fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
-    /// Its own crew, then everyone under it on every level (as "Team N" counts), whoever needs you first, then who
-    /// works, each followed by its crew; then their members on hosts not read here.
-    @ViewBuilder private var rows: some View {
-        let members = captains.team(of: captain).enumerated().sorted { a, b in (rank(a.element), a.offset) < (rank(b.element), b.offset) }.map(\.element)
-        ForEach(captain.crew) { crewRow($0, of: captain) }
-        ForEach(members) { m in
-            memberRow(m)
-            ForEach(m.crew) { crewRow($0, of: m) }
-        }
-        ForEach(([captain] + members).flatMap { z in captains.unreadMembers(of: z).map { (lead: z, key: $0) } }, id: \.key) { lead, key in
-            let seen = lead.remoteSeen?[key], name = String(key[..<(key.lastIndex(of: "@") ?? key.endIndex)])
-            let status = seen?.status ?? "closed", message = seen?.reachable == false ? "Out of reach" : seen?.message ?? ""
-            row(name: key, status: status, message: message, size: 28) { PhoneZurFace(photo: nil, name: name, size: 28) }
-                .opacity(0.45)
-                .contextMenu { copy(message) } preview: {
-                    preview(name: key, status: status, message: message) { PhoneZurFace(photo: nil, name: name, size: 40) }
+                Group {
+                    if parts.isEmpty {
+                        Text("all quiet").foregroundStyle(.secondary)
+                    } else {
+                        parts.enumerated().reduce(Text("")) { line, p in
+                            line + Text(p.offset == 0 ? "" : " · ").foregroundStyle(.secondary)
+                                + Text(p.element.text).foregroundStyle(TeamFace.tint(p.element.group)).fontWeight(p.element.group == .needsYou ? .semibold : .regular)
+                        }
+                    }
                 }
-        }
-    }
-
-    private func rank(_ m: Captain) -> Int { m.status == "blocked" || !captains.asks(of: m).isEmpty ? 0 : m.status == "working" ? 1 : 2 }
-
-    private func memberRow(_ m: Captain) -> some View {
-        NavigationLink(value: "zur:\(m.id)") {
-            row(name: m.name, host: m.host?.name, status: m.status, message: m.message, asks: captains.asks(of: m), size: 28) {
-                PhoneZurFace(photo: captains.photos[m.id], name: m.name, size: 28, working: m.status == "working", pixel: m.pixel)
+                .font(.subheadline).lineLimit(1)
+                Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
             }
+            .padding(.leading, rows.isEmpty ? 12 : 4).padding(.trailing, 12).padding(.vertical, 3)
+            .background(Color(uiColor: .secondarySystemFill), in: Capsule())
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .contextMenu { copy(m.message) } preview: {
-            preview(name: m.host.map { "\(m.name) · \($0.name)" } ?? m.name, status: m.status, message: m.message) {
-                PhoneZurFace(photo: captains.photos[m.id], name: m.name, size: 40, pixel: m.pixel)
-            }
+        .padding(.bottom, 6)
+        .accessibilityLabel("Team of \(captain.name): " + (parts.isEmpty ? "all quiet" : parts.map(\.text).joined(separator: ", ")))
+        .accessibilityHint("Shows who works, who waits and what needs you")
+        .sheet(isPresented: $open) { PhoneTeamSheet(captain: captain) }
+        #if DEBUG
+        .onAppear { if ["YES", "large"].contains(UserDefaults.standard.string(forKey: "sampleTeamSheet")) { open = true } }
+        #endif
+    }
+}
+
+/// A team row's face: a Zur's picture or pixel avatar, still; a crew member's initial.
+private struct TeamFace: View {
+    let row: TeamRow
+    let size: CGFloat
+    @ObservedObject private var captains = PhoneCaptains.shared
+    var body: some View {
+        if let crew = row.crew {
+            let name = crew.label.isEmpty ? crew.pane : crew.label
+            Text(name.first.map { String($0).uppercased() } ?? "?").font(.system(size: size * 0.42, weight: .semibold)).foregroundStyle(.secondary)
+                .frame(width: size, height: size).background(Color(uiColor: .tertiarySystemFill), in: Circle()).background(Color(uiColor: .systemBackground), in: Circle())
+        } else {
+            PhoneZurFace(photo: captains.photos[row.zur.id], name: row.zur.name, size: size, pixel: row.zur.pixel)
         }
     }
 
-    /// A crew agent of `lead`, indented under it. A remote crew's panes are the host's: the Mac gets a tab attached to it, and that opens.
-    private func crewRow(_ m: CaptainCrew, of lead: Captain) -> some View {
-        let name = m.label.isEmpty ? m.pane : m.label
-        return Button { captains.openCrew(m, of: lead) } label: {
-            row(name: name, tag: "crew", status: m.status, message: m.message, size: 24) { initial(name, size: 24) }
+    /// The colour a group's words wear in the pill.
+    static func tint(_ g: TeamGroup) -> Color {
+        switch g { case .needsYou: .orange; case .failed: .red; case .working: ZurStatus.color("working"); default: .secondary }
+    }
+}
+
+/// The lead's team, grouped: Needs you (its requests, answered as on its card, and the permission prompts of its
+/// members and crew, Yes and No as in "Waiting on you"), Failed, Working, Waiting, Done; then members on hosts not
+/// read here, greyed. A member opens its page here; a crew agent its pane on the Mac.
+private struct PhoneTeamSheet: View {
+    let captain: Captain
+    @ObservedObject private var captains = PhoneCaptains.shared
+    @Environment(\.dismiss) private var dismiss
+    @State private var path: [String] = []
+    @State private var detent = PresentationDetent.medium
+
+    var body: some View {
+        let c = captains.list.first { $0.id == captain.id } ?? captain
+        let rows = captains.teamRows(of: c), team = captains.team(of: c)
+        let ids = Set(([c] + team).map(\.id))
+        let requests = captains.requests.filter { ids.contains($0.asker.id) }
+        NavigationStack(path: $path) {
+            List {
+                ForEach(TeamGroup.allCases, id: \.self) { g in
+                    let shown = rows.filter { $0.group == g }
+                    if !shown.isEmpty || (g == .needsYou && !requests.isEmpty) {
+                        Section(g.title) {
+                            if g == .needsYou {
+                                ForEach(requests) { r in PhoneNeedCard(captain: r.holder, need: r.need).listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12)) }
+                            }
+                            ForEach(shown) { r in
+                                if g == .needsYou && r.status == "blocked", let pane = r.pane { prompt(r, pane: pane) } else { row(r) }
+                            }
+                        }
+                    }
+                }
+                let away = ([c] + team).flatMap { z in captains.unreadMembers(of: z).map { (lead: z, key: $0) } }
+                if !away.isEmpty {
+                    Section("On other devices") {
+                        ForEach(away, id: \.key) { lead, key in
+                            let seen = lead.remoteSeen?[key], name = String(key[..<(key.lastIndex(of: "@") ?? key.endIndex)])
+                            line(name: key, status: seen?.status ?? "closed", message: seen?.reachable == false ? "Out of reach" : seen?.message ?? "") {
+                                PhoneZurFace(photo: nil, name: name, size: 26)
+                            }
+                            .opacity(0.5)
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Team of \(c.name)").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .navigationDestination(for: String.self) { value in
+                if value.hasPrefix("zur:") {
+                    CaptainDetail(id: String(value.dropFirst(4)))
+                } else if let r = rows.first(where: { "prompt:\($0.id)" == value }), let pane = r.pane {
+                    ScrollView {
+                        if let record = captains.prompt(pane, of: r.zur) {
+                            ApprovalCard(pane: pane, record: record, agent: r.crew?.agent ?? r.zur.agent, openChat: { open(r) }, done: { path.removeAll() })
+                                .padding(.horizontal)
+                        } else {
+                            ContentUnavailableView("Answered elsewhere", systemImage: "checkmark.circle", description: Text("This prompt isn't waiting any more."))
+                        }
+                    }
+                    .navigationTitle(r.name).navigationBarTitleDisplayMode(.inline)
+                }
+            }
         }
-        .buttonStyle(.plain)
-        .padding(.leading, 22)
+        .presentationDetents([.medium, .large], selection: $detent)
+        .presentationDragIndicator(.visible)
+        .onChange(of: path) { if !path.isEmpty { detent = .large } }
+        #if DEBUG
+        .onAppear { if UserDefaults.standard.string(forKey: "sampleTeamSheet") == "large" { detent = .large } }
+        #endif
+        .modifier(MacLook())
+    }
+
+    /// A member's page, here in the sheet; a crew agent's pane on the Mac.
+    private func open(_ r: TeamRow) {
+        if let crew = r.crew { dismiss(); captains.openCrew(crew, of: r.zur) } else { path.append("zur:\(r.zur.id)") }
+    }
+
+    /// A permission prompt, as in "Waiting on you": Yes and No while its menu is confirmed, else Open.
+    private func prompt(_ r: TeamRow, pane: String) -> some View {
+        let asking = captains.prompt(pane, of: r.zur)
+        return PromptRow(name: r.name, place: r.crew == nil ? "Zur" : "\(r.zur.name)'s crew", asking: asking,
+                         said: r.message.isEmpty ? ZurStatus.word("blocked") : plainLine(r.message),
+                         since: asking?.prompt.map(ZursList.since), sending: captains.sending.contains(pane),
+                         open: { open(r) }, more: { path.append("prompt:\(r.id)") }, answer: { captains.answer(pane, $0, asking) })
+    }
+
+    private func row(_ r: TeamRow) -> some View {
+        Button { open(r) } label: {
+            line(name: r.name, tag: r.crew == nil ? r.zur.host?.name : "crew of \(r.zur.name)", status: r.status, message: r.message) {
+                TeamFace(row: r, size: 26)
+            }
+        }
+        .foregroundStyle(.primary)
         .contextMenu {
-            copy(m.message)
-            Button("Release from Crew", systemImage: "person.badge.minus") {
-                Task { await captains.run(["release", m.pane], on: lead.host) }
+            if !r.message.isEmpty { Button("Copy Latest Message", systemImage: "doc.on.doc") { UIPasteboard.general.string = r.message } }
+            if let crew = r.crew {
+                Button("Release from Crew", systemImage: "person.badge.minus") { Task { await captains.run(["release", crew.pane], on: r.zur.host) } }
             }
-        } preview: {
-            preview(name: name, status: m.status, message: m.message) { initial(name, size: 40) }
         }
     }
 
-    /// One line of the panel: face with its status, name, "status · what it's doing" or what it asks, and a red count of its requests.
-    private func row(name: String, host: String? = nil, tag: String? = nil, status: String, message: String, asks: [ZurRequest] = [],
-                     size: CGFloat, @ViewBuilder face: () -> some View) -> some View {
+    /// One line of the sheet: face with its status, name and tag, and what it's doing on one line.
+    private func line(name: String, tag: String? = nil, status: String, message: String, @ViewBuilder face: () -> some View) -> some View {
         let said = plainLine(message)
         return HStack(spacing: 10) {
-            face().statusMark(status, size: size)
+            face().statusMark(status, size: 26)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 5) {
                     Text(name).font(.subheadline.weight(.semibold)).lineLimit(1)
-                    if let host { Text(host).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
-                    if let tag {
-                        Text(tag).font(.caption2).foregroundStyle(.secondary)
-                            .padding(.horizontal, 5).background(Color(uiColor: .secondarySystemFill), in: RoundedRectangle(cornerRadius: 4))
-                    }
+                    if let tag { Text(tag).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                 }
-                statusLine(status, said, asks: asks.first?.need.text).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                Text(said.isEmpty ? ZurStatus.word(status) : said).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 0)
-            if !asks.isEmpty { CountBadge(count: asks.count) }
         }
-        .padding(.horizontal).padding(.vertical, 5)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityLabel([name, host, tag, ZurStatus.word(status), asks.isEmpty ? nil : "\(asks.count) waiting on you",
-                             asks.first.map { "asks: \($0.need.text)" } ?? said].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", "))
-    }
-
-    private func initial(_ name: String, size: CGFloat) -> some View {
-        Text(name.first.map { String($0).uppercased() } ?? "?").font(.system(size: size * 0.4, weight: .semibold)).foregroundStyle(.secondary)
-            .frame(width: size, height: size).background(.quaternary, in: Circle())
-    }
-
-    @ViewBuilder private func copy(_ message: String) -> some View {
-        if !message.isEmpty { Button("Copy Latest Message", systemImage: "doc.on.doc") { UIPasteboard.general.string = message } }
-    }
-
-    private func preview(name: String, status: String, message: String, @ViewBuilder face: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 10) {
-                face()
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(name).font(.headline)
-                    Text(ZurStatus.word(status)).font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            let said = message.isEmpty ? "No messages yet" : message
-            Text((try? AttributedString(markdown: said, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(said))
-                .font(.subheadline).foregroundStyle(.secondary).lineLimit(8)
-        }
-        .padding(16).frame(width: 300, alignment: .leading)
+        .accessibilityLabel([name, tag, ZurStatus.word(status), said].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", "))
     }
 }
 
@@ -987,7 +1033,10 @@ private struct PhoneNeedCard: View {
             Text(need.text).textSelection(.enabled)
             TextField("Answer", text: $answer, axis: .vertical).textFieldStyle(.roundedBorder).lineLimit(1...5)
             HStack {
-                if need.kind == "approval" { Button("Approve") { reply("Approved.") }.buttonStyle(.borderedProminent) }
+                if need.kind == "approval" {
+                    Button("Approve") { reply("Approved.") }.buttonStyle(.borderedProminent)
+                    Button("Deny") { reply("Denied.") }.buttonStyle(.bordered).tint(.red)
+                }
                 Button("Send") { reply(answer) }.buttonStyle(.bordered).disabled(answer.trimmingCharacters(in: .whitespaces).isEmpty)
                 Spacer()
                 Button("Dismiss", role: .destructive) {
@@ -1160,8 +1209,9 @@ struct SampleZurs: View {
              "crew": [crew("t41", "prompt-test", "blocked", "Claude needs your permission"), crew("t42", "deploy-fix", "blocked", "Claude needs your permission")],
              "needs": [["id": 3, "kind": "approval", "text": "OK to merge rs-ios-zurs into main?", "zur": "reshiram"]]],
             ["name": "ampharos", "lead": "giratina", "pane": "t2", "status": "working", "message": "Summarizing live Zur list fields"],
-            ["name": "reshiram", "lead": "giratina", "pane": "t3", "status": "done", "message": "Zurafa 0.1.64 is out on Mac, Windows and iPhone."],
-            ["name": "victini", "lead": "giratina", "pane": "t4", "status": "done", "message": "Verdict: OK. Both fixes are right.",
+            ["name": "reshiram", "lead": "giratina", "pane": "t3", "status": "done", "message": "Zurafa 0.1.64 is out on Mac, Windows and iPhone.",
+             "crew": [crew("t31", "island-ring", "working", "Ring in the Island, last polish"), crew("t32", "chat-width", "error", "Build failed: ChatList.swift:176")]],
+            ["name": "victini", "lead": "giratina", "pane": "t4", "status": "idle", "message": "Waits for Reshiram's branch.",
              "crew": [crew("t52", "quote-check", "done", "All seven pages loaded.")]],
             ["name": "rayquaza", "agent": "codex", "pane": "t5", "status": "blocked", "message": "Running pnpm test in elbe-tool"],
             ["name": "latias", "lead": "rayquaza", "pane": "t6", "status": "working", "message": "Running the billing tests",

@@ -319,6 +319,33 @@
     const needs = zurs.flatMap((c) => (c.needs || []).map((n) => ({ c, n })));
     return { zurs, rows, needs, working: rows.filter((r) => (r.m || r.c).status === 'working').length };
   }
+  /** Every open request in `list` once, with the Zur that asked it: its `zur` names it ("NAME" on the holder's host,
+   *  or "NAME@HOST"), else the holder. A copy mirrored from a member read here is left out: that member holds the
+   *  original. As the Mac's Captain.requests(in:). */
+  function zurRequests(list) {
+    return list.flatMap((holder) => (holder.needs || []).flatMap((n) => {
+      const at = n.zur ? n.zur.lastIndexOf('@') : -1;
+      const asker = !n.zur ? null : at < 0 ? list.find((x) => x.name === n.zur && (x.host?.id || null) === (holder.host?.id || null))
+        : list.find((x) => x.name === n.zur.slice(0, at) && x.host?.name === n.zur.slice(at + 1));
+      return n.remote_id != null && at >= 0 && asker ? [] : [{ holder, n, asker: asker || holder }];
+    }));
+  }
+  /** The team pill's groups, in the order they show. */
+  const teamGroups = ['needs', 'failed', 'working', 'waiting', 'done'];
+  /** Lead `l`'s team for its pill and popover: `rows` ({ c, m, group }, `m` a crew member or null) in tree order, the
+   *  lead's own crew first, then every Zur under it, each followed by its crew (the lead itself is no row); `counts`
+   *  per group; `requests` ({ holder, n, asker }) asked by the lead or anyone in its team. A Zur that asked a request
+   *  needs you as a blocked one does. */
+  function zurTeamGroups(l, list) {
+    const zurs = zurDashboard(l, list).zurs, requests = zurRequests(list).filter((r) => zurs.includes(r.asker));
+    const asking = new Set(requests.map((r) => r.asker));
+    const group = (s, asks) => (s === 'blocked' || asks ? 'needs' : s === 'error' ? 'failed' : s === 'working' || s === 'starting' ? 'working' : s === 'idle' ? 'waiting' : 'done');
+    const rows = zurs.flatMap((c) => [...(c === l ? [] : [{ c, m: null, group: group(c.status, asking.has(c)) }]), ...(c.crew || []).map((m) => ({ c, m, group: group(m.status) }))]);
+    const counts = Object.fromEntries(teamGroups.map((g) => [g, rows.filter((r) => r.group === g).length]));
+    return { rows, counts, requests };
+  }
+  /** The pill's words: "1 needs you · 2 failed · 3 working", counts above 0 only, else "all quiet". */
+  const teamPillText = (counts) => [counts.needs && `${counts.needs} needs you`, counts.failed && `${counts.failed} failed`, counts.working && `${counts.working} working`].filter(Boolean).join(', ') || 'all quiet';
   /** Which lead's dashboard Ctrl+Shift+S opens: the top of the shown Zur's team (`shown`: its zurId), else the
    *  first Zur no one leads. As the Mac's Captains.dashboardLead. */
   function dashboardLead(shown, list) {
@@ -481,6 +508,8 @@
   const cardFocus = (focus, { claim = false, inCards = false } = {}) => (claim || inCards ? focus : null);
   /** Option 1 says Yes, not "always" or auto mode. */
   const plainYes = (labels) => !!labels[0] && /^yes/i.test(labels[0]) && !isAutoMode(labels[0]) && alwaysOption(labels) !== 1;
+  /** The No a list row may answer: the last option that starts with "No", from 1; null when none does. */
+  const noOption = (labels) => { const i = labels.findLastIndex((l) => /^no/i.test(l)); return i < 0 ? null : i + 1; };
   /** A card goes once its prompt is replaced, its pane stops asking, or its menu, once shown, has left the screen. */
   function cardGone(toast, meta) {
     const r = meta?.record;
@@ -492,6 +521,6 @@
     return [...new Uint8Array(digest).slice(0, 6)].map((b) => b.toString(16).padStart(2, '0')).join('');
   }
 
-  root.Model = { optionsHash, answerFor, toastItems, approvalNote, unnamedTabs, paneNote, cardFocus, isAutoMode, pressOption, approvalKey, cardGone, alwaysOption, alwaysWarning, CODEX_RULES_WARNING, chatPages, pagesQuery, pagesEarlier, pagesTake, pagesPrepend, asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurId, zurNews, remoteTab, crewNews, zurLead, zurTree, zurTeam, zurBar, zurBarStatus, paneActions, ended, zurHome, zurWorkspace, zurSplit, zurRow, zurGoTo, zurClosing, zurCloseTab, zurInView, zurOpening, zurRail, zurDashboard, dashboardLead, zurAge, zurHistory, typing, theme, shells, base, staleChats };
+  root.Model = { optionsHash, answerFor, toastItems, approvalNote, unnamedTabs, paneNote, cardFocus, isAutoMode, pressOption, approvalKey, cardGone, alwaysOption, alwaysWarning, CODEX_RULES_WARNING, chatPages, pagesQuery, pagesEarlier, pagesTake, pagesPrepend, asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurId, zurNews, remoteTab, crewNews, zurLead, zurTree, zurTeam, zurBar, zurBarStatus, paneActions, ended, zurHome, zurWorkspace, zurSplit, zurRow, zurGoTo, zurClosing, zurCloseTab, zurInView, zurOpening, zurRail, zurDashboard, zurRequests, teamGroups, zurTeamGroups, teamPillText, plainYes, noOption, dashboardLead, zurAge, zurHistory, typing, theme, shells, base, staleChats };
   if (typeof module !== 'undefined') module.exports = root.Model;
 })(globalThis);

@@ -204,12 +204,17 @@ dialog input:not([type=checkbox]):not([type=range]), dialog select, dialog form 
 .zbarbox .ztools { display: flex; opacity: 0; pointer-events: none; transition: opacity 0.12s; }
 .pane.focus .zbarbox .ztools, .zbarbox .zur:hover .ztools, .zbarbox .ztools:focus-within { opacity: 1; pointer-events: auto; }
 .zbarbox.nostatus .zst { display: none; }
-.zurbar .crewpill { flex: none; display: inline-flex; align-items: center; gap: 5px; border: 0; border-radius: 10px; padding: 2px 8px; background: var(--i6); color: inherit; font: 500 11px var(--ui); cursor: pointer; } .zurbar .crewpill:hover { background: var(--i10); }
-.zurbar .crewpill .dots { display: inline-flex; } .zurbar .crewpill .dots .dot { box-shadow: 0 0 0 1.5px var(--tint); } .zurbar .crewpill .dots .dot + .dot { margin-left: -3px; }
-.crewpop { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px; } .crewpop .chip { display: inline-flex; align-items: center; gap: 6px; max-width: 150px; padding: 3px 9px; border: 0; border-radius: 12px; background: var(--i6); color: var(--ink); font: 12px var(--ui); cursor: pointer; } .crewpop .chip:hover { background: var(--i10); } .crewpop .ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pophead { padding: 8px 10px 4px; margin-top: 4px; border-top: 0.5px solid var(--i10); color: var(--soft); font: 600 11px var(--ui); }
 .poprole { padding: 4px 10px 6px; color: var(--soft); font: 11px var(--ui); border-bottom: 0.5px solid var(--i10); margin-bottom: 4px; }
 .zurbar .needpill { flex: none; border: 0; border-radius: 10px; padding: 2px 8px; background: color-mix(in srgb, orange 14%, transparent); color: inherit; font: 600 11px var(--ui); cursor: pointer; }
+/* The team pill in a Zur pane's bar and its popover: calm, nothing moves (no pulse, no spin). */
+.zurbar .teampill { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px 0 3px; border-radius: 12px; background: var(--i6); color: inherit; font: 12px var(--ui); white-space: nowrap; cursor: pointer; } .zurbar .teampill:hover { background: var(--i10); }
+.teampill .tstack { display: inline-flex; } .teampill .tstack > .face { box-shadow: 0 0 0 1.5px var(--tint); } .teampill .tstack > .face + .face { margin-left: -5px; } .teampill .initial { background: var(--tint); box-shadow: inset 0 0 0 1px var(--i10), 0 0 0 1.5px var(--tint); }
+:is(.teampill, .teampop) .tneeds { color: #ff9f0a; font-weight: 600; } :is(.teampill, .teampop) .tfailed { color: #ff6961; } :is(.teampill, .teampop) .dot { animation: none; }
+:root[data-scheme=light] :is(.teampill, .teampop) .tneeds { color: #b35900; } :root[data-scheme=light] :is(.teampill, .teampop) .tfailed { color: #c4262e; }
+.teampop .ttitle { font: 600 14px var(--ui); padding: 4px 6px 2px; } .teampop .tsec { font: 600 10px var(--ui); letter-spacing: 0.04em; text-transform: uppercase; color: var(--soft); padding: 12px 6px 4px; }
+.teampop .trow { display: flex; align-items: center; gap: 9px; padding: 6px; border-radius: 8px; cursor: pointer; } .teampop .trow:hover { background: var(--i6); } .teampop .trow .zcol { gap: 1px; } .teampop .trow .row > b { flex-shrink: 0; max-width: 70%; }
+.teampop .initial { display: grid; place-content: center; border-radius: 50%; background: var(--i10); color: var(--soft); font-weight: 600; } .teampop .need { margin: 0 0 6px; }
 :is(#captains, .zurbar) .crewline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-bottom: 10px; } :is(#captains, .zurbar) .crewline .lbl { font-size: 11px; color: var(--soft); border-bottom: 1px dotted var(--soft); cursor: help; margin-right: 2px; }
 :is(#captains, .zurbar) .chip { display: inline-flex; align-items: center; gap: 6px; max-width: 150px; padding: 3px 9px; border: 0; border-radius: 12px; background: var(--i6); color: var(--ink); font: 12px var(--ui); cursor: pointer; } :is(#captains, .zurbar) .chip:hover { background: var(--i10); } :is(#captains, .zurbar) .chip[hidden] { display: none; }
 :is(#captains, #dashboard, .zurbar) .ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -441,6 +441,28 @@ test('an AppImage copies its binaries out once per version, and falls back to th
   }
 });
 
+test('the team pill groups the lead\'s team: tree order, lead left out, an asker needs you', () => {
+  const z = (name, lead, status, more = {}) => ({ name, lead, host: null, status, crew: [], ...more });
+  const giratina = z('giratina', null, 'done', { crew: [{ pane: 't1', status: 'blocked' }],
+    needs: [{ id: 1, kind: 'approval', zur: 'ampharos' }, { id: 2, kind: 'decision' }, { id: 3, zur: 'stranger' }] });
+  const reshiram = z('reshiram', 'giratina', 'working', { crew: [{ pane: 't2', status: 'error' }, { pane: 't3', status: 'starting' }] });
+  const ampharos = z('ampharos', 'reshiram', 'idle'), victini = z('victini', 'giratina', 'closed'), latias = z('latias', 'giratina', 'error');
+  const stranger = z('stranger', null, 'working'), far = { ...z('far', 'giratina', 'idle'), host: { id: 'pc', name: 'pc' } };
+  const list = [stranger, latias, victini, ampharos, reshiram, giratina, far];
+  const t = M.zurTeamGroups(giratina, list);
+  assert.deepEqual(t.rows.map((r) => [r.m ? `${r.c.name}/${r.m.pane}` : r.c.name, r.group]), [['giratina/t1', 'needs'], ['latias', 'failed'], ['victini', 'done'],
+    ['reshiram', 'working'], ['reshiram/t2', 'failed'], ['reshiram/t3', 'working'], ['ampharos', 'needs']], 'the lead\'s crew, then each Zur and its crew; idle but asking needs you');
+  assert.deepEqual(t.counts, { needs: 2, failed: 2, working: 2, waiting: 0, done: 1 });
+  assert.deepEqual(t.requests.map((r) => [r.holder.name, r.n.id, r.asker.name]), [['giratina', 1, 'ampharos'], ['giratina', 2, 'giratina']], 'the stranger\'s request is not this team\'s');
+  assert.equal(M.zurTeamGroups(ampharos, list).rows.length, 0);
+  assert.deepEqual(M.zurTeamGroups(reshiram, list).rows.map((r) => r.group), ['failed', 'working', 'needs']);
+  assert.equal(M.teamPillText(t.counts), '2 needs you, 2 failed, 2 working');
+  assert.equal(M.teamPillText({ needs: 0, failed: 0, working: 0, waiting: 3, done: 1 }), 'all quiet');
+  const mirror = { ...z('boss', null, 'idle'), needs: [{ id: 9, zur: 'far@pc', remote_id: 4 }, { id: 8, zur: 'far@pc' }] };
+  assert.deepEqual(M.zurRequests([mirror, far]).map((r) => [r.n.id, r.asker.name]), [[8, 'far']], 'a mirrored copy of a read member\'s request is left out');
+  assert.deepEqual([M.noOption(['Yes', 'No, and tell Claude']), M.noOption(['Yes', 'Always']), M.plainYes(['Yes', 'No'])], [2, null, true]);
+});
+
 test('the Zur bar over a Zur\'s pane: status and lead, requests and crew, the lead\'s too', () => {
   const z = (name, lead, more = {}) => ({ name, lead, host: null, status: 'idle', crew: [], ...more });
   const giratina = z('giratina', null, { status: 'done' });

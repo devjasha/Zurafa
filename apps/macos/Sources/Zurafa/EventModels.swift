@@ -295,6 +295,51 @@ struct TeamSummary: Equatable {
     }
 }
 
+/// Where a team member stands in the lead chat's team pill and its sheet, in the order the sheet lists them.
+enum TeamGroup: Int, CaseIterable {
+    case needsYou, failed, working, waiting, done
+
+    init(status: String, asks: Int) {
+        switch status {
+        case _ where status == "blocked" || asks > 0: self = .needsYou
+        case "error": self = .failed
+        case "working", "starting": self = .working
+        case "idle": self = .waiting
+        default: self = .done
+        }
+    }
+
+    var title: String { ["Needs you", "Failed", "Working", "Waiting", "Done"][rawValue] }
+
+    /// The pill's words: "1 needs you", "1 failed", "2 working", those that aren't 0; none at all says "all quiet".
+    static func pill(_ groups: [TeamGroup]) -> [(group: TeamGroup, text: String)] {
+        [(TeamGroup.needsYou, "needs you"), (.failed, "failed"), (.working, "working")].compactMap { g, word in
+            let n = groups.filter { $0 == g }.count
+            return n > 0 ? (g, "\(n) \(word)") : nil
+        }
+    }
+}
+
+/// One row of a lead's team in its pill's sheet: a Zur under it, or a crew member (`crew`) of `zur`.
+struct TeamRow: Identifiable {
+    let zur: Captain
+    let crew: CaptainCrew?
+    let group: TeamGroup
+    var id: String { crew.map { "\(zur.id)/\($0.pane)" } ?? zur.id }
+    var name: String { crew.map { $0.label.isEmpty ? $0.pane : $0.label } ?? zur.name }
+    var status: String { crew?.status ?? zur.status }
+    var message: String { crew?.message ?? zur.message }
+    /// The pane that shows its chat, on the machine it runs on.
+    var pane: String? { crew?.pane ?? zur.pane }
+
+    /// `lead`'s own crew, then each Zur of `team` (everyone under it, in tree order) followed by its crew. `asks`: the
+    /// requests a Zur asked, which put it under "Needs you". The lead itself is no row: its chat is the one open.
+    static func rows(lead: Captain, team: [Captain], asks: (Captain) -> Int) -> [TeamRow] {
+        let crew = { (z: Captain) in z.crew.map { TeamRow(zur: z, crew: $0, group: TeamGroup(status: $0.status, asks: 0)) } }
+        return crew(lead) + team.flatMap { [TeamRow(zur: $0, crew: nil, group: TeamGroup(status: $0.status, asks: asks($0)))] + crew($0) }
+    }
+}
+
 /// What the lead's machine last saw of a member on another device.
 struct RemoteMemberSeen: Decodable, Hashable {
     let status: String?
