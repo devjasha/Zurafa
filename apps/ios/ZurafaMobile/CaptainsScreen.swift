@@ -802,7 +802,7 @@ private struct TeamFace: View {
 
     /// The colour a group's words wear in the pill.
     static func tint(_ g: TeamGroup) -> Color {
-        switch g { case .needsYou: .orange; case .failed: .red; case .working: ZurStatus.color("working"); default: .secondary }
+        g.rawValue <= TeamGroup.working.rawValue ? ZurStatus.textColor(g.status) : .secondary
     }
 }
 
@@ -833,7 +833,8 @@ private struct PhoneTeamSheet: View {
                                     if r.holder.id == c.id { askLine(r) } else { PhoneNeedCard(captain: r.holder, need: r.need).listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12)) }
                                 }
                             }
-                            ForEach(shown) { r in
+                            // One that only asks is its request's line above: no second row for it.
+                            ForEach(g == .needsYou ? shown.filter { $0.status == "blocked" } : shown) { r in
                                 if g == .needsYou && r.status == "blocked", let pane = r.pane { prompt(r, pane: pane) } else { row(r) }
                             }
                         }
@@ -1054,8 +1055,8 @@ private struct PhoneNeedCard: View {
             TextField("Answer", text: $answer, axis: .vertical).textFieldStyle(.roundedBorder).lineLimit(1...5)
             HStack {
                 if need.kind == "approval" {
-                    Button("Approve") { reply("Approved.") }.buttonStyle(.borderedProminent)
                     Button("Deny") { reply("Denied.") }.buttonStyle(.bordered).tint(.red)
+                    Button("Approve") { reply("Approved.") }.buttonStyle(.borderedProminent)
                 }
                 Button("Send") { reply(answer) }.buttonStyle(.bordered).disabled(answer.trimmingCharacters(in: .whitespaces).isEmpty)
                 Spacer()

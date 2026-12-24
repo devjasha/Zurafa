@@ -253,6 +253,20 @@ final class ZurTests: XCTestCase {
         XCTAssertEqual(Set(rows.map(\.id)).count, 4)
     }
 
+    func testThePillsWordsReadInLightMode() throws {
+        func luminance(_ c: NSColor) -> Double {
+            let c = c.usingColorSpace(.sRGB)!
+            func lin(_ v: CGFloat) -> Double { let v = Double(v); return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+            return 0.2126 * lin(c.redComponent) + 0.7152 * lin(c.greenComponent) + 0.0722 * lin(c.blueComponent)
+        }
+        let fill = luminance(NSColor(srgbRed: 0xE9 / 255, green: 0xE9 / 255, blue: 0xEB / 255, alpha: 1)) // the iPhone pill's grey, the darkest
+        for status in ["working", "blocked", "error"] {
+            var light = 0.0
+            NSAppearance(named: .aqua)!.performAsCurrentDrawingAppearance { light = luminance(NSColor(ZurStatus.textColor(status))) }
+            XCTAssertGreaterThanOrEqual((fill + 0.05) / (light + 0.05), 4.5, status)
+        }
+    }
+
     func testEachRequestIsResolvedOnceToWhoAsked() throws {
         func zur(_ name: String, lead: String? = nil, needs: [[String: Any]] = [], host: ZurHost? = nil) throws -> Captain {
             var fields: [String: Any] = ["name": name, "agent": "claude", "cwd": "/", "dir": "/", "status": "idle", "message": "", "digest": "", "crew": [] as [Any],

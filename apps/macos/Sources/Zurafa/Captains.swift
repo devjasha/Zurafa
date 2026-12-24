@@ -977,7 +977,7 @@ struct TeamRowFace: View {
     }
 
     static func tint(_ g: TeamGroup) -> Color {
-        switch g { case .needsYou: .orange; case .failed: .red; case .working: ZurStatus.color("working"); default: .secondary }
+        g.rawValue <= TeamGroup.working.rawValue ? ZurStatus.textColor(g.status) : .secondary
     }
 }
 
@@ -1011,7 +1011,8 @@ struct TeamPopover: View {
                                     if r.holder.id == c.id { askLine(r) } else { NeedCard(captain: r.holder, need: r.need).padding(.horizontal, 10).padding(.bottom, 4) }
                                 }
                             }
-                            ForEach(shown) { row($0) }
+                            // One that only asks is its request's line above: no second row for it.
+                            ForEach(g == .needsYou ? shown.filter { $0.status == "blocked" } : shown) { row($0) }
                         }
                     }
                 }
@@ -1144,8 +1145,8 @@ struct NeedCard: View {
             HStack(spacing: 6) {
                 TextField("Answer", text: $answer, axis: .vertical).textFieldStyle(.roundedBorder).onSubmit(reply)
                 if need.kind == "approval" {
-                    Button("Approve") { answer = "Approved."; reply() }.buttonStyle(.borderedProminent)
                     Button("Deny") { answer = "Denied."; reply() }
+                    Button("Approve") { answer = "Approved."; reply() }.buttonStyle(.borderedProminent)
                 }
                 Button("Send", action: reply).disabled(answer.trimmingCharacters(in: .whitespaces).isEmpty)
                 Button { dismiss() } label: { Image(systemName: "xmark") }.buttonStyle(.borderless).help("Dismiss without answering")

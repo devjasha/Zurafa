@@ -516,7 +516,9 @@ function teamPop(c) {
   return add(el('div', 'zurbar teampop'), el('div', 'ttitle', `Team of ${c.name}`), ...Model.teamGroups.flatMap((g) => {
     // A request this lead holds already has its card above the chat: here only a line that leads to it.
     const rows = t.rows.filter((r) => r.group === g), cards = g === 'needs' ? t.requests.map(({ holder, n, asker }) => (holder === c ? askLine(c, n, asker) : needCard(holder, n))) : [];
-    return rows.length || cards.length ? [el('div', 'tsec', titles[g]), ...cards, ...rows.map((r) => teamRow(r, g === 'needs'))] : [];
+    // One that only asks is its request's line above: no second row for it.
+    const listed = g === 'needs' ? rows.filter((r) => (r.m || r.c).status === 'blocked') : rows;
+    return listed.length || cards.length ? [el('div', 'tsec', titles[g]), ...cards, ...listed.map((r) => teamRow(r, g === 'needs'))] : [];
   }));
 }
 /** A team popover row: face and dot, name ("crew of X", or a remote Zur's host), its latest word on one line; under
@@ -601,9 +603,9 @@ function needCard(c, n) {
   const reply = (text) => { if (!text) return; if (send.closest('.pop')) closePop(); captain(['answer', c.name, String(n.id), '--', text], c.host); };
   send.onclick = () => reply(answer.value.trim());
   const approve = n.kind === 'approval' && el('button', 'btn', 'Approve'), deny = approve && el('button', 'btn', 'Deny');
-  if (approve) { approve.onclick = () => reply('Approved.'); deny.onclick = () => reply('Denied.'); }
+  if (approve) { approve.onclick = () => reply('Approved.'); deny.onclick = () => reply('Denied.'); } // Deny left, Approve right, as everywhere
   return add(el('div', 'need'), add(el('div', 'row'), el('b', '', n.kind), el('span', 'grow'), el('span', 'soft small', `from ${n.label || n.pane || c.name}${n.zur && n.zur !== c.name && !(n.label || '').includes(n.zur) ? ` · ${n.zur}` : ''}`)),
-    el('p', '', n.text), answer, add(el('div', 'row'), el('span', 'grow'), approve, deny, send, drop));
+    el('p', '', n.text), answer, add(el('div', 'row'), el('span', 'grow'), deny, approve, send, drop));
 }
 
 /** "Show Zur Workspaces", kept on this PC; off (hidden), they fold into the sidebar's Zur rows and come last in the pickers. */

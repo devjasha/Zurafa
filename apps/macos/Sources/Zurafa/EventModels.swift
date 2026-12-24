@@ -310,6 +310,8 @@ enum TeamGroup: Int, CaseIterable {
     }
 
     var title: String { ["Needs you", "Failed", "Working", "Waiting", "Done"][rawValue] }
+    /// The status whose colour its words wear.
+    var status: String { ["blocked", "error", "working", "idle", "done"][rawValue] }
 
     /// The pill's words: "1 needs you", "1 failed", "2 working", those that aren't 0; none at all says "all quiet".
     static func pill(_ groups: [TeamGroup]) -> [(group: TeamGroup, text: String)] {

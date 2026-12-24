@@ -511,11 +511,11 @@
   /** The No a list row may answer: the last option that starts with "No", from 1; null when none does. */
   const noOption = (labels) => { const i = labels.findLastIndex((l) => /^no/i.test(l)); return i < 0 ? null : i + 1; };
   /** A team row's buttons under Needs you, as on the Mac and iPhone: only a blocked one gets any. While its permission
-   *  menu is confirmed on this PC (`local`): Allow for a plain Yes, else Review (its chat), and Deny; else Open. */
+   *  menu is confirmed on this PC (`local`): Deny, then Allow for a plain Yes, else Review (its chat); else Open. */
   function teamAnswer(status, record, local) {
     if (status !== 'blocked') return [];
     const labels = (local && record?.state === 'blocked' && record?.kind === 'permission' && record?.prompt && record?.options) || [];
-    return noOption(labels) ? [plainYes(labels) ? 'allow' : 'review', 'deny'] : ['open'];
+    return noOption(labels) ? ['deny', plainYes(labels) ? 'allow' : 'review'] : ['open'];
   }
   /** A card goes once its prompt is replaced, its pane stops asking, or its menu, once shown, has left the screen. */
   function cardGone(toast, meta) {
