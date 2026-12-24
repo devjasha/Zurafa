@@ -160,6 +160,10 @@ struct PhoneChat: View {
     @State private var sends = 0
     /// The composer's middle, from the top of the area below the chat: the backdrop starts there.
     @State private var composerMiddle: CGFloat = 0
+    /// The answer the next message replies to: its quote shows above the composer and goes ahead of the message.
+    @State private var replyTo: ChatItem?
+    /// Whether the reader follows the chat (at its bottom, the app in front), for answers being uncovered.
+    @StateObject private var following = ChatFollowing()
     @Environment(\.scenePhase) private var phase
 
     init(pane: String, block: BlockSnapshot?, remote: RemoteHost?, composerHeight: Binding<CGFloat>, besideBar: Bool = true) {
@@ -216,13 +220,22 @@ struct PhoneChat: View {
                 .padding(.horizontal, 16).padding(.vertical, 12)
             }
             .scrollDismissesKeyboard(.interactively)
-            .modifier(StaysAtBottom(proxy: proxy, count: feed.log.items.count, result: feed.log.items.last?.result, sends: sends))
+            .environment(\.chatJump) { snippet in
+                // The quoted answer, found by its first line.
+                if let t = turns.last(where: { $0.answer.map { ReplyQuote.snippet($0.text) == snippet } ?? false }) {
+                    withAnimation { proxy.scrollTo(t.id, anchor: .top) }
+                }
+            }
+            .modifier(StaysAtBottom(proxy: proxy, count: feed.log.items.count, result: feed.log.items.last?.result, sends: sends, following: following))
             // Another pane in the same place starts fresh: pinned, at its last message.
             .id(pane)
             // The composer grew (a line, the keyboard, a question card): the last message stays above it.
             .onChange(of: composerHeight) { proxy.scrollTo("end", anchor: .bottom) }
         }
         .environment(\.zurPhoto, zur.flatMap { zurs.photos[$0.id] })
+        .environment(\.chatFollowing, following)
+        .environment(\.chatReply) { replyTo = $0; composing = true }
+        .onChange(of: phase) { if phase != .active { following.on = false } }
         .safeAreaInset(edge: .bottom) {
             VStack(alignment: .leading, spacing: 6) {
                 if live, let asked = feed.log.items.last(where: { !$0.questions.isEmpty && $0.result == nil }), !answered.contains(asked.id) {
@@ -297,10 +310,14 @@ struct PhoneChat: View {
                       pane: pane,
                       fullAccess: settings.mode == "bypassPermissions",
                       caption: AgentMenuItems.caption(agent: agent, settings: settings),
+                      quote: replyTo.map { a in PhoneQuoteChip(title: "\(name) \(ReplyQuote.time(a.at))", snippet: ReplyQuote.snippet(a.text), color: threadColor) { replyTo = nil } },
                       send: { send(draft) }) {
             AgentMenuItems(agent: agent, program: program, settings: settings, change: agent == "claude" ? apply : nil)
         }
     }
+
+    /// The thread's color, as the turns draw it.
+    private var threadColor: Color { threadTint(pixel: zur?.pixel, program: program) }
 
     /// The Zurs this chat may tag ("@NAME"): those on its machine. A Zur's own chat leads, so it tags none.
     private var taggable: [ChatZur] { zur == nil ? zurs.list.filter { $0.host?.id == remote?.id }.map(\.chatZur) : [] }
@@ -316,6 +333,8 @@ struct PhoneChat: View {
             if message == draft { draft = "" }
             guard !text.isEmpty else { return }
         }
+        // A reply goes with the answer's quote ahead of it; a quick action replies to nothing.
+        if message == draft, let a = replyTo { text = ReplyQuote.message(text, replyingTo: a.text, at: a.at); replyTo = nil }
         // A paste, bracketed as `zurafa send` does, so a multi-line message arrives whole; then Enter.
         MacClient.shared.send(Msg(type: "input", terminal: pane, data: Data("\u{1b}[200~\(text.replacingOccurrences(of: "\u{1b}", with: ""))\u{1b}[201~".utf8)))
         Task {
@@ -404,6 +423,8 @@ struct StaysAtBottom: ViewModifier {
     let result: String?
     /// Counts the user's sends: each goes to the end and pins the chat there.
     let sends: Int
+    /// Told whether the reader is at the bottom, for answers being uncovered.
+    var following: ChatFollowing? = nil
     @State private var pinned = true
     /// A send waits for its message to come in through the feed, then goes to the end once more.
     @State private var sent = false
@@ -418,6 +439,7 @@ struct StaysAtBottom: ViewModifier {
                     if phase == .interacting || phase == .decelerating { pinned = bottom } else if phase == .idle, bottom { pinned = true }
                 }
                 .onChange(of: sends) { pinned = true; sent = true; proxy.scrollTo("end", anchor: .bottom) }
+                .onChange(of: pinned) { following?.on = pinned }
                 .onChange(of: count) { if sent { sent = false; proxy.scrollTo("end", anchor: .bottom) } }
         } else {
             content.defaultScrollAnchor(.bottom)
@@ -450,6 +472,8 @@ struct PhoneComposer<Menus: View>: View {
     var fullAccess = false
     /// "Model · Effort · Access" under the capsule while the keyboard is down; a tap opens the same menu as +.
     var caption: String? = nil
+    /// The answer the message replies to, above the capsule.
+    var quote: PhoneQuoteChip? = nil
     let send: () -> Void
     /// The caller's picks, which it sends itself (Hermes, as images); nil folds them into the draft as @-mentions.
     var images: Binding<[Attached]>? = nil
@@ -495,6 +519,7 @@ struct PhoneComposer<Menus: View>: View {
         // The text field stays, hidden, while it dictates: removing it would take the keyboard down.
         let mode: DictationMode? = dictation.listening ? .of(keyboardShown: focus.wrappedValue) : nil
         VStack(alignment: .leading, spacing: 6) {
+            if let quote { quote.transition(.opacity) }
             if !attached.isEmpty { AttachedStrip(attached: images ?? $own) }
             HStack(alignment: .bottom, spacing: 8) {
                 Menu { items } label: { round("plus", fill: 0.08) { warning }.foregroundStyle(Color.primary) }
@@ -978,6 +1003,10 @@ struct PhoneTurn: View {
     @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.pixelAvatar) private var avatar
     @Environment(\.zurPhoto) private var photo
+    @Environment(\.chatJump) private var jump
+    @Environment(\.chatReply) private var reply
+    @ObservedObject private var reactions = ChatReactions.shared
+    @State private var selecting: String?
 
     var body: some View {
         let _ = tick
@@ -997,7 +1026,18 @@ struct PhoneTurn: View {
                                 SentShots(paths: note.images, width: 220, load: { await PhoneShots.thumb($0, pane: pane) }) { viewing = PhoneShot(path: $0) }
                                     .padding(.horizontal, -8).padding(.top, -4)
                             }
-                            if !note.text.isEmpty { Text(note.text).textSelection(.enabled) }
+                            let quote = ReplyQuote.parse(note.text)
+                            if let quote {
+                                Button { jump?(quote.snippet) } label: {
+                                    Text(quote.snippet).font(.footnote).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.leading)
+                                        .padding(.leading, 8)
+                                        .overlay(alignment: .leading) { Capsule().fill(Color.primary.opacity(0.35)).frame(width: 2) }
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityHint("Shows the answer")
+                            }
+                            let text = quote?.rest ?? note.text
+                            if !text.isEmpty { Text(text).textSelection(.enabled) }
                         }
                         .padding(.horizontal, 12).padding(.vertical, 8)
                         .background(Color.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -1060,25 +1100,38 @@ struct PhoneTurn: View {
                     }
                 }
             }
+            let color = threadTint(pixel: avatar.map { ($0.avatar, $0.color) }, program: program)
             if let answer = turn.answer {
-                // The answer is plain text, full width: the phone has none to spare for a box.
-                // Its blocks come in one after another (`reveal`).
-                PhoneMarkdown(text: answer.text, since: answer.arrived).equatable()
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .transition(.identity)
-                HStack(spacing: 10) {
-                    Button { UIPasteboard.general.string = answer.text } label: { Image(systemName: "doc.on.doc") }
-                        .buttonStyle(.plain).accessibilityLabel("Copy the answer")
-                    if let at = answer.at { Text(at, format: .dateTime.hour().minute()) }
+                // No box: the answer hangs off the fold line's thread, which ends in a dot at its actions (B3); a new one
+                // is uncovered block by block as the line grows with it (A1). A long press reacts, replies, copies.
+                AnswerThread(id: answer.id, since: shownSince(answer.arrived, answered), color: color, indent: 18, lineHeight: 22, top: shown || !(live || !steps.isEmpty || ((avatar != nil || photo != nil) && turn.answer != nil)) ? 0 : 4) {
+                    PhoneMarkdown(text: answer.text, thread: true).equatable()
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } bar: {
+                    PhoneAnswerBar(answer: answer, tokens: turn.tokens, color: color, reaction: reactions[answer.id]) { reply?(answer) }
                 }
-                .font(.caption).foregroundStyle(.tertiary)
+                .contentShape(Rectangle())
+                .contextMenu {
+                    ControlGroup {
+                        ForEach(ChatReactions.kinds, id: \.self) { kind in
+                            Button(kind) { reactions.toggle(kind, on: answer.id) }
+                        }
+                    }
+                    .controlGroupStyle(.compactMenu)
+                    if let reply { Button { reply(answer) } label: { Label("Reply", systemImage: "arrowshape.turn.up.left") } }
+                    Button { UIPasteboard.general.string = answer.text } label: { Label("Copy", systemImage: "doc.on.doc") }
+                    Button { selecting = answer.text } label: { Label("Select Text", systemImage: "character.cursor.ibeam") }
+                    if let tokens = turn.tokens {
+                        Section(tokens.detail(took: turn.took)) {}
+                    }
+                }
+                .transition(.identity)
             }
-            else if live && record?.state != "blocked" {
-                // Where the answer will be, so the chat doesn't jump when it comes. Never while the agent waits on
-                // the user: the card stays the last thing.
-                HopDots().frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+            else if live {
+                // Where the answer will be, so the chat doesn't jump when it comes: the dot breathes while the agent works,
+                // and turns to a hollow yellow ring while it waits on the user.
+                ThreadPending(color: color, waiting: record?.state == "blocked", top: shown || !(live || !steps.isEmpty || ((avatar != nil || photo != nil) && turn.answer != nil)) ? 0 : 4)
                     .transition(.opacity.animation(ChatMotion.ease(ChatMotion.step)))
-                    .accessibilityLabel("\(name) is working")
             }
             let changed = turn.changedFiles
             if !changed.isEmpty { PhoneChangedFiles(files: changed, edits: turn.work.filter(\.ok).flatMap(\.edits), dir: dir) }
@@ -1088,6 +1141,7 @@ struct PhoneTurn: View {
         .task(id: answered) { await FoldAfter.run(answered, still: still) { tick += 1 } }
         .onChange(of: live) { was, now in if was && !now { finished += 1 } }
         .sheet(item: $viewing) { PhoneShotSheet(path: $0.path, pane: pane) }
+        .sheet(item: Binding(get: { selecting.map(SelectText.init) }, set: { selecting = $0?.text })) { SelectTextSheet(text: $0.text) }
     }
 
     private func liveTitle(_ now: Date) -> String {
@@ -1467,8 +1521,9 @@ private struct PhoneEditDiff: View {
 struct PhoneMarkdown: View, Equatable {
     let text: String
     var ink = Color.primary
-    /// When an answer came in: its blocks appear one after another (`reveal`).
-    var since: Date?
+    /// An answer in an `AnswerThread`: its blocks report where they lie, to be uncovered one after another; its text is
+    /// selected from the long-press menu, which inline selection would take over.
+    var thread = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -1515,13 +1570,111 @@ struct PhoneMarkdown: View, Equatable {
                         Divider()
                     }
                 }
-                .reveal(since, block: i)
+                .revealBlock(thread ? i : nil)
             }
         }
         .font(.body)
         .foregroundStyle(ink)
-        .textSelection(.enabled)
+        .modifier(Selectable(on: !thread))
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct Selectable: ViewModifier {
+    let on: Bool
+    func body(content: Content) -> some View {
+        if on { content.textSelection(.enabled) } else { content }
+    }
+}
+
+/// The thread's color: a Zur's or Hermes' pixel color, else the agent's badge color, else the ink.
+func threadTint(pixel: (avatar: String, color: String)?, program: Program) -> Color {
+    if let pixel { return Color(hex: UInt32(PixelAvatar.rgb(pixel.color))) }
+    return program.badge.color.map { Color(hex: $0) } ?? .primary
+}
+
+/// Under an answer on the phone: icons only (copy, thumbs up, reply), a reaction from the long-press menu, and the tokens.
+struct PhoneAnswerBar: View {
+    let answer: ChatItem
+    let tokens: TurnTokens?
+    let color: Color
+    let reaction: String?
+    let reply: () -> Void
+    @Environment(\.chatReply) private var canReply
+    @State private var copied = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Button {
+                UIPasteboard.general.string = answer.text
+                copied = true
+            } label: { Image(systemName: copied ? "checkmark" : "doc.on.doc").frame(width: 30, height: 30) }
+                .accessibilityLabel(copied ? "Copied" : "Copy the answer")
+                .task(id: copied) { if copied { try? await Task.sleep(for: .seconds(1.2)); copied = false } }
+            Button { ChatReactions.shared.toggle("👍", on: answer.id) } label: {
+                Image(systemName: reaction == "👍" ? "hand.thumbsup.fill" : "hand.thumbsup").foregroundStyle(reaction == "👍" ? color : .secondary)
+                    .frame(width: 30, height: 30)
+            }
+                .accessibilityLabel("Thumbs up")
+                .accessibilityAddTraits(reaction == "👍" ? .isSelected : [])
+            if canReply != nil {
+                Button(action: reply) { Image(systemName: "arrowshape.turn.up.left").frame(width: 30, height: 30) }
+                    .accessibilityLabel("Reply")
+            }
+            if let reaction, reaction != "👍" {
+                Text(reaction).font(.callout).padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(Color.primary.opacity(0.08), in: Capsule())
+                    .accessibilityLabel("Your reaction \(reaction)")
+            }
+            Spacer(minLength: 8)
+            if let tokens { Text(tokens.label).font(.caption.monospaced()) }
+        }
+        .buttonStyle(.plain)
+        .font(.system(size: 17))
+        .foregroundStyle(.secondary)
+        .frame(height: 34)
+    }
+}
+
+/// The answer a message replies to, above the composer: a bar in the agent's color, who wrote it when, its first line, ✕.
+struct PhoneQuoteChip: View {
+    let title: String
+    let snippet: String
+    let color: Color
+    let remove: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Capsule().fill(color).frame(width: 2)
+            Text(title).fontWeight(.semibold)
+            Text(snippet).foregroundStyle(.secondary).lineLimit(1)
+            Spacer(minLength: 0)
+            Button(action: remove) { Image(systemName: "xmark").font(.caption.weight(.semibold)).frame(width: 28, height: 28) }
+                .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Don't reply")
+        }
+        .font(.footnote)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.leading, 10).padding(.vertical, 4)
+        .glass(in: RoundedRectangle(cornerRadius: 14, style: .continuous), interactive: false)
+    }
+}
+
+private struct SelectText: Identifiable {
+    let text: String
+    var id: String { text }
+}
+
+/// An answer's text to select from, as the long-press menu's Select Text opens it.
+private struct SelectTextSheet: View {
+    let text: String
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            ScrollView { Text(text).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding() }
+                .navigationTitle("Select Text").navigationBarTitleDisplayMode(.inline)
+                .toolbar { Button("Done") { dismiss() } }
+        }
+        .presentationDetents([.medium, .large])
     }
 }
 
@@ -1637,7 +1790,8 @@ struct PhoneNewChat: View {
 /// on, for stills). `-sampleComposer language`
 /// shows +'s dictation items as a list (a menu can't open by itself), `-sampleOffDevice YES` as if German were missing.
 /// `-sampleComposer stream`: a message is sent after 2 s and a tall answer comes in 2 s later. `-sampleComposer under`:
-/// scrolled to the top, so the chat runs on under the composer.
+/// scrolled to the top, so the chat runs on under the composer. `-sampleComposer layout`: answers on their thread with
+/// tokens, a thumbs up, a reply quote and a reply started; `layout-live` with the last turn still working.
 struct SampleComposer: View {
     private let state = UserDefaults.standard.string(forKey: "sampleComposer") ?? "empty"
     @State private var language = DictationLanguage.pick(saved: UserDefaults.standard.string(forKey: DictationLanguage.key), languages: [])
@@ -1645,11 +1799,28 @@ struct SampleComposer: View {
     @FocusState private var composing: Bool
     @State private var log: ChatLog = {
         var log = ChatLog()
-        log.add(SampleNotes.lines.map { Data($0.utf8) })
+        let state = UserDefaults.standard.string(forKey: "sampleComposer") ?? ""
+        log.add((state.hasPrefix("layout") ? SampleComposer.layout : SampleNotes.lines).map { Data($0.utf8) })
         return log
     }()
     @State private var sends = 0
     @State private var middle: CGFloat = 0
+    @State private var replyTo: ChatItem?
+    @StateObject private var following = ChatFollowing()
+
+    static let layout = [
+        #"{"kind":"user","id":"u1","text":"Is the fade fix in yet?","at":"2026-12-24T14:50:00Z"}"#,
+        #"{"kind":"tokens","output":86,"input":2100,"cache":41000,"model":"claude-opus-5-5"}"#,
+        #"{"kind":"assistant","id":"a1","text":"Yes, it's merged. Build 63 is running on your Mac.","at":"2026-12-24T14:50:04Z"}"#,
+        #"{"kind":"user","id":"u2","text":"Where is the width limited today?","at":"2026-12-24T15:03:00Z"}"#,
+        #"{"kind":"tool","id":"t1","tool":"Grep","input":"ChatView.width","at":"2026-12-24T15:03:02Z"}"#,
+        #"{"kind":"result","for":"t1","text":"3 matches","ok":true,"at":"2026-12-24T15:03:04Z"}"#,
+        #"{"kind":"tokens","output":1412,"input":12400,"cache":186000,"model":"claude-opus-5-5"}"#,
+        #"{"kind":"assistant","id":"a2","text":"Three places use `ChatView.width` and with it the same 880 px column:\n\n- `ChatView.swift:59` – header and notes\n- `ChatList.swift:176` – the history\n- `ChatView.swift:95` – composer\n\nProposal: two values instead of one.","at":"2026-12-24T15:04:00Z"}"#,
+        #"{"kind":"user","id":"u3","text":"> [Reply 15:04] Three places use ChatView.width and with it the same 880 px column:\n\nCheck Reshiram's branch with the new widths, please.","at":"2026-12-24T15:06:00Z"}"#,
+        #"{"kind":"tool","id":"t2","tool":"Bash","input":"git log --oneline -3","at":"2026-12-24T15:06:04Z"}"#,
+        #"{"kind":"result","for":"t2","text":"ok","ok":true,"at":"2026-12-24T15:06:06Z"}"#,
+    ]
 
     var body: some View {
         let settings = AgentSettings(model: "Opus 5.5", effort: "high", mode: state == "access" ? "bypassPermissions" : "auto")
@@ -1658,12 +1829,17 @@ struct SampleComposer: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         Color.clear.frame(height: 1).id("top")
-                        ForEach(log.turns(live: false)) { PhoneTurn(turn: $0, name: "giratina", program: .claude, live: false, record: nil, dir: nil) }
+                        let live = state == "layout-live", turns = log.turns(live: live)
+                        ForEach(Array(turns.enumerated()), id: \.element.id) { i, turn in
+                            PhoneTurn(turn: turn, name: "giratina", program: .claude, live: live && i == turns.count - 1, record: nil, dir: nil)
+                        }
                         Color.clear.frame(height: 1).id("end")
                     }
                     .padding()
                 }
-                .modifier(StaysAtBottom(proxy: proxy, count: log.items.count, result: log.items.last?.result, sends: sends))
+                .environment(\.chatFollowing, following)
+                .environment(\.chatReply) { replyTo = $0 }
+                .modifier(StaysAtBottom(proxy: proxy, count: log.items.count, result: log.items.last?.result, sends: sends, following: following))
                 .task {
                     guard state == "under" else { return }
                     try? await Task.sleep(for: .seconds(1))
@@ -1672,13 +1848,24 @@ struct SampleComposer: View {
             }
             .safeAreaInset(edge: .bottom) {
                 PhoneComposer(draft: $draft, focus: $composing, agent: "claude", keys: { _ in }, fullAccess: settings.mode == "bypassPermissions",
-                              caption: AgentMenuItems.caption(agent: "claude", settings: settings), send: { draft = "" }) {
+                              caption: AgentMenuItems.caption(agent: "claude", settings: settings),
+                              quote: replyTo.map { a in PhoneQuoteChip(title: "giratina \(ReplyQuote.time(a.at))", snippet: ReplyQuote.snippet(a.text), color: threadTint(pixel: nil, program: .claude)) { replyTo = nil } },
+                              send: { draft = "" }) {
                     AgentMenuItems(agent: "claude", program: .claude, settings: settings, change: { _ in })
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(ComposerBackdrop.space)).midY } action: { middle = $0 }
                 .padding(.horizontal, 12).padding(.bottom, 8)
                 .coordinateSpace(.named(ComposerBackdrop.space))
                 .composerBackdrop(from: middle)
+            }
+            .task {
+                guard state == "layout" else { return }
+                // The long answer comes in a moment after the chat opened, so it is uncovered; a reply to the one before.
+                if !ChatReactions.shared.all.keys.contains("a2") { ChatReactions.shared.toggle("👍", on: "a2") }
+                replyTo = log.items.first { $0.id == "a2" }
+                try? await Task.sleep(for: .seconds(UserDefaults.standard.double(forKey: "sampleDelay")))
+                log.add([Data(#"{"kind":"tokens","output":2930,"input":18800,"cache":204000,"model":"claude-opus-5-5"}"#.utf8),
+                         Data(#"{"kind":"assistant","id":"a3","text":"I checked Reshiram's branch. The widths are separate now, and the reading measure only applies to running text.\n\n```swift\nlogWidth = 1120\ncomposerWidth = 760\nmeasure = 660\n```\n\n| Check | Mac | Win |\n|---|---|---|\n| Widths | ✓ | ✓ |\n| Measure | ✓ | – |\n\nShall I give Reshiram the two fixes?","at":"2026-12-24T15:07:40Z"}"#.utf8)])
             }
             .task {
                 guard state == "stream" else { return }
