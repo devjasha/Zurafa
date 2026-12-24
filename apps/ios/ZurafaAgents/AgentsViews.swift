@@ -328,9 +328,10 @@ struct IslandFace: View {
     var body: some View {
         if let lead = state.lead {
             if state.ringed, let crew = lead.blocked ? ["waiting"] : lead.crew {
-                RingedFace(agent: lead, crew: crew, size: 30, face: 22)
+                // 24 pt: iOS clips compact content to about 26 pt of the 36.67 pt Island; a 30 pt ring lost its top and bottom.
+                RingedFace(agent: lead, crew: crew, size: 24, face: 17)
             } else {
-                AgentFace(agent: lead, size: 22, ring: lead.blocked).padding(3)
+                AgentFace(agent: lead, size: 18, ring: lead.blocked).padding(3)
             }
         }
     }
