@@ -274,6 +274,12 @@ enum Request {
     /// Hermes' URL and key for a device that talks to Hermes itself; only for a device over Tailscale.
     #[serde(rename = "ui.hermes.export")]
     UiHermesExport { id: u64 },
+    /// Hermes' scheduled tasks, its latest runs and its version; read only.
+    #[serde(rename = "ui.hermes.jobs")]
+    UiHermesJobs { id: u64 },
+    /// One run of a Hermes task (a cron session) as chat lines, to read.
+    #[serde(rename = "ui.hermes.run")]
+    UiHermesRun { id: u64, session: String },
     /// Hermes' MCP access to Zurafa (mcp.rs): turns it on or off, makes a new token; answers its settings.
     #[serde(rename = "ui.hermes.control")]
     UiHermesControl {
@@ -837,6 +843,24 @@ async fn request(
                 Err(e) => error(id, e),
             }
         }
+        Request::UiHermesJobs { id } => match tokio::task::spawn_blocking(crate::hermes::jobs).await {
+            Ok(Ok(mut v)) => {
+                v["id"] = json!(id);
+                v["type"] = json!("ui.hermes.jobs");
+                v
+            }
+            Ok(Err(e)) => error(id, e),
+            Err(e) => error(id, e),
+        },
+        Request::UiHermesRun { id, session } => match tokio::task::spawn_blocking(move || crate::hermes::run(session)).await {
+            Ok(Ok(mut v)) => {
+                v["id"] = json!(id);
+                v["type"] = json!("ui.hermes.run");
+                v
+            }
+            Ok(Err(e)) => error(id, e),
+            Err(e) => error(id, e),
+        },
         Request::UiHermesControl { id, enabled, new_token } => match tokio::task::spawn_blocking(move || crate::mcp::control(enabled, new_token)).await {
             Ok(Ok(mut v)) => {
                 v["id"] = json!(id);

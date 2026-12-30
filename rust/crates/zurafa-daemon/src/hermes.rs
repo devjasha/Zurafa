@@ -689,6 +689,48 @@ fn close_in(s: &Shared, chat: &str) -> Result<(), String> {
     st.save()
 }
 
+/// `ui.hermes.jobs`: Hermes' scheduled tasks (paused ones too), its latest runs (cron sessions) and
+/// its version, as Hermes gives them. Read only: Zurafa never changes a task in this round.
+pub fn jobs() -> Result<Value, String> {
+    jobs_in(state())
+}
+
+fn jobs_in(s: &Shared) -> Result<Value, String> {
+    let cfg = connected(s)?;
+    let jobs = call(&cfg, "GET", "/api/jobs?include_disabled=true", None)?;
+    // A Hermes without either still shows its tasks.
+    let runs = call(&cfg, "GET", "/api/sessions?source=cron&limit=50", None).unwrap_or(Value::Null);
+    let health = call(&cfg, "GET", "/health", None).unwrap_or(Value::Null);
+    let runs: Vec<&Value> = runs["data"].as_array().into_iter().flatten().filter(|r| r["source"] == "cron").collect();
+    Ok(json!({"jobs": jobs["jobs"].as_array().cloned().unwrap_or_default(), "runs": runs, "version": health["version"].as_str()}))
+}
+
+/// `ui.hermes.run`: one run of a task (a cron session) as chat lines, to read; it takes no message.
+pub fn run(session: String) -> Result<Value, String> {
+    run_in(state(), &session)
+}
+
+fn run_in(s: &Shared, session: &str) -> Result<Value, String> {
+    // Only an id, never a path into another endpoint.
+    if session.is_empty() || session.len() > 200 || !session.chars().all(|c| c.is_ascii_alphanumeric() || "-_.:".contains(c)) || session.contains("..") {
+        return Err("invalid session id".into());
+    }
+    let cfg = connected(s)?;
+    let history = call(&cfg, "GET", &format!("/api/sessions/{session}/messages"), None)?;
+    let mut st = s.lock().unwrap();
+    let lines: Vec<String> = std::iter::once(MODE.to_owned()).chain(history_lines(&mut st, &history)).collect();
+    Ok(json!({"lines": lines}))
+}
+
+/// The settings to call Hermes with, or why there are none.
+fn connected(s: &Shared) -> Result<Config, String> {
+    let st = s.lock().unwrap();
+    if st.cfg.key.is_empty() {
+        return Err(st.keychain.clone().unwrap_or_else(|| NOT_CONNECTED.into()));
+    }
+    Ok(st.cfg.clone())
+}
+
 /// `ui.hermes.export`: Hermes' address, key, name and look, for a device that will talk to Hermes
 /// itself. The iPhone asks only when its user taps "Use on This iPhone"; the daemon cannot see that
 /// tap, so server.rs answers any device that came over Tailscale, and never a local client.
@@ -1055,6 +1097,13 @@ class H(http.server.BaseHTTPRequestHandler):
         if not self.auth(): return
         if self.path == "/v1/models": self.reply({"data": [{"id": "hermes"}]})
         elif self.path == "/_calls": self.reply(H.calls)
+        elif self.path == "/health": self.reply({"status": "ok", "platform": "hermes-agent", "version": "0.23.1"})
+        elif self.path == "/api/jobs?include_disabled=true": self.reply({"jobs": [
+            {"id": "j1", "name": "Mails today", "state": "scheduled", "enabled": True, "schedule_display": "daily 07:00", "deliver": "telegram"},
+            {"id": "j2", "name": "Weekly report", "state": "paused", "enabled": False, "schedule_display": "Mon 09:00"}]})
+        elif self.path == "/api/sessions/cr1/messages": self.reply({"data": [
+            {"role": "user", "content": "Mails today"},
+            {"role": "assistant", "content": "3 important.\n```zurafa-widget\n{\"v\":1,\"id\":\"mails\",\"type\":\"stat\",\"title\":\"Mails\",\"value\":\"3\"}\n```"}]})
         elif LIST and self.path.startswith("/api/sessions?"):
             q = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(self.path).query))
             made = [{"id": "s%d" % n, "source": "api_server", "title": "Greetings" if n == 1 else None, "last_active": 100 + n} for n in range(getattr(H, "n", 0), 0, -1)]
@@ -1357,6 +1406,29 @@ s.serve_forever()
         let lists: Vec<&String> = calls.iter().filter(|c| c.starts_with("GET /api/sessions?")).collect();
         assert!(lists.iter().all(|c| c.contains("source=api_server")), "{lists:?}");
         assert!(lists.iter().any(|c| c.contains("offset=2")) && lists.iter().any(|c| c.contains("offset=4")), "pages through has_more: {lists:?}");
+        let _ = fs::remove_dir_all(s.lock().unwrap().path.parent().unwrap());
+    }
+
+    #[test]
+    fn tasks_and_their_runs_are_only_read() {
+        let f = fake_in("list");
+        let s = temp("jobs");
+        assert!(jobs_in(&s).is_err(), "nothing without a key");
+        config_in(&s, Some(f.1.clone()), Some("s3\"cr\\et".into()), None, Look::default()).unwrap();
+        let v = jobs_in(&s).unwrap();
+        let ids = |k: &str| v[k].as_array().unwrap().iter().map(|j| j["id"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
+        assert_eq!(ids("jobs"), ["j1", "j2"], "paused tasks too");
+        assert_eq!(ids("runs"), ["cr1"], "runs are cron sessions only");
+        assert_eq!(v["version"], "0.23.1");
+        let run = run_in(&s, "cr1").unwrap();
+        assert_eq!(kinds(&strings(&run["lines"])), ["mode", "user", "assistant"]);
+        for bad in ["../jobs", "a/b", "", "x?y=1"] {
+            assert!(run_in(&s, bad).is_err(), "{bad:?} is not a session id");
+        }
+        let cfg = s.lock().unwrap().cfg.clone();
+        let calls: Vec<String> = serde_json::from_value(call(&cfg, "GET", "/_calls", None).unwrap()).unwrap();
+        assert!(calls.iter().all(|c| c.starts_with("GET ")), "only GET: {calls:?}");
+        assert!(calls.iter().any(|c| c == "GET /api/sessions?source=cron&limit=50"), "{calls:?}");
         let _ = fs::remove_dir_all(s.lock().unwrap().path.parent().unwrap());
     }
 

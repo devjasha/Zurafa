@@ -53,6 +53,9 @@ struct Msg: Codable {
     var error: String?
     var keychain: String? // ui.hermes.config, ui.hermes.state: why the Keychain failed and what to do, e.g. allow Zurafa in it
     var hidden: [String]? // ui.hermes.state and the `hermes` event: Hermes sessions closed on the Mac, which the iPhone hides too
+    var jobs: [JSONValue]? // ui.hermes.jobs: Hermes' scheduled tasks as Hermes gives them (HermesTasks.jobs reads them)
+    var runs: [JSONValue]? // ui.hermes.jobs: its latest runs, cron sessions (HermesTasks.runs)
+    var version: String? // ui.hermes.jobs: Hermes' version from its /health
     var key: String? // ui.hermes.export only, which only a device over Tailscale gets: straight into its Keychain
     // ui.hermes.control: Hermes' MCP access to Zurafa, its token; `url` is its endpoint
     var enabled: Bool?

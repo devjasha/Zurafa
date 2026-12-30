@@ -1,0 +1,137 @@
+import Foundation
+
+/// Hermes' scheduled tasks (its cron jobs, `GET /api/jobs`) and their runs (cron sessions), read only: what the task pill,
+/// the task list and a task's detail show. Zurafa never pauses, runs or deletes a task. Shared by the iPhone and the Mac
+/// (linked into apps/macos Sources and Tests); Windows has the same rules in model.js.
+struct HermesJob: Codable, Equatable, Identifiable {
+    var id: String
+    var name: String
+    var prompt = ""
+    /// `schedule_display`, else the schedule's own display or expression.
+    var schedule = ""
+    var timezone: String?
+    var paused = false
+    var next: Date?
+    var last: Date?
+    /// `latest_execution.started_at`: when the latest run started.
+    var started: Date?
+    var status: String?
+    var error: String?
+    var streak = 0
+    var deliver: String?
+
+    enum Health: String { case ok, error, paused, waiting }
+    var health: Health {
+        if paused { return .paused }
+        if streak > 0 || ["error", "failed", "failure", "timeout"].contains(status?.lowercased() ?? "") { return .error }
+        return last == nil && status == nil ? .waiting : .ok
+    }
+
+    /// Where a run's answer goes, "Telegram" for `telegram:1234`; nil when Hermes keeps it.
+    var target: String? {
+        guard let d = deliver?.trimmingCharacters(in: .whitespaces), !d.isEmpty, !["local", "none", "origin"].contains(d.lowercased()) else { return nil }
+        let head = d.split(separator: ":").first.map(String.init) ?? d
+        return head.prefix(1).uppercased() + head.dropFirst()
+    }
+}
+
+/// One run of a task: a session of `source=cron`. Hermes names no task on it.
+struct HermesRun: Codable, Equatable, Identifiable {
+    var id: String
+    var title: String
+    var started: Date?
+}
+
+enum HermesTasks {
+    /// How near a run's start must be to a task's last run to count as probably its run.
+    static let near: TimeInterval = 5 * 60
+
+    /// `{jobs:[…]}` or the jobs alone, as Hermes or the daemon gives them; anything unreadable is left out.
+    static func jobs(_ raw: Any?) -> [HermesJob] {
+        let list = raw as? [[String: Any]] ?? (raw as? [String: Any])?["jobs"] as? [[String: Any]] ?? []
+        return list.compactMap { j in
+            guard let id = string(j["id"]), !id.isEmpty else { return nil }
+            let schedule = j["schedule"] as? [String: Any]
+            let latest = j["latest_execution"] as? [String: Any]
+            let state = (j["state"] as? String)?.lowercased()
+            return HermesJob(
+                id: id, name: string(j["name"]).flatMap { $0.isEmpty ? nil : $0 } ?? id, prompt: j["prompt"] as? String ?? "",
+                schedule: [j["schedule_display"], schedule?["display"], schedule?["expr"], j["schedule"]].lazy.compactMap { $0 as? String }.first { !$0.isEmpty } ?? "",
+                timezone: j["timezone"] as? String, paused: state == "paused" || j["enabled"] as? Bool == false,
+                next: date(j["next_run_at"]), last: date(j["last_run_at"]), started: date(latest?["started_at"]),
+                status: (j["last_status"] as? String) ?? (latest?["status"] as? String), error: (j["last_error"] as? String) ?? (latest?["error"] as? String),
+                streak: (j["failure_streak"] as? Int) ?? 0,
+                deliver: (j["deliver"] as? String) ?? (j["deliver"] as? [Any])?.first as? String ?? (j["deliver"] as? [String: Any]).flatMap { string($0["platform"]) ?? string($0["target"]) })
+        }
+    }
+
+    /// The cron sessions of `GET /api/sessions?source=cron` (or the daemon's `runs`), newest first.
+    static func runs(_ raw: Any?) -> [HermesRun] {
+        let list = raw as? [[String: Any]] ?? (raw as? [String: Any])?["data"] as? [[String: Any]] ?? []
+        let runs = list.compactMap { s -> HermesRun? in
+            guard (s["source"] as? String).map({ $0 == "cron" }) ?? true, let id = string(s["id"]) else { return nil }
+            let title = [s["title"], s["preview"]].compactMap { ($0 as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty }
+            return HermesRun(id: id, title: title ?? "Run", started: date(s["started_at"]) ?? date(s["created_at"]) ?? date(s["last_active"]))
+        }
+        return runs.sorted { ($0.started ?? .distantPast) > ($1.started ?? .distantPast) }
+    }
+
+    /// "⏰ 3 tasks · next 07:00", nil without tasks.
+    static func pill(_ jobs: [HermesJob], now: Date = Date(), calendar: Calendar = .current) -> String? {
+        guard !jobs.isEmpty else { return nil }
+        let count = "⏰ \(jobs.count) \(jobs.count == 1 ? "task" : "tasks")"
+        let next = jobs.filter { !$0.paused }.compactMap(\.next).filter { $0 >= now.addingTimeInterval(-60) }.min()
+        return next.map { "\(count) · next \(clock($0, now: now, calendar: calendar))" } ?? count
+    }
+
+    /// Active tasks, then paused ones, each soonest first.
+    static func groups(_ jobs: [HermesJob]) -> (active: [HermesJob], paused: [HermesJob]) {
+        let sorted = jobs.sorted { ($0.next ?? .distantFuture, $0.name) < ($1.next ?? .distantFuture, $1.name) }
+        return (sorted.filter { !$0.paused }, sorted.filter(\.paused))
+    }
+
+    /// The task a run probably came from: its title holds the task's exact name, and it started within a few minutes of
+    /// that task's last run. Only one task may fit, else it stays unassigned. A guess to show, never to act on.
+    static func origin(of run: HermesRun, in jobs: [HermesJob]) -> HermesJob? {
+        guard let started = run.started else { return nil }
+        let fits = jobs.filter { j in
+            !j.name.isEmpty && run.title.contains(j.name)
+                && [j.last, j.started].contains { $0.map { abs($0.timeIntervalSince(started)) <= near } ?? false }
+        }
+        return fits.count == 1 ? fits[0] : nil
+    }
+
+    /// "07:00" today, "Tue 07:00" within a week, else "5 Jan 07:00".
+    static func clock(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
+        let f = DateFormatter()
+        f.calendar = calendar
+        f.timeZone = calendar.timeZone
+        f.locale = Locale(identifier: "en_GB")
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: date)).day ?? 0
+        f.dateFormat = days == 0 ? "HH:mm" : abs(days) < 7 ? "EEE HH:mm" : "d MMM HH:mm"
+        return f.string(from: date)
+    }
+
+    /// A time as Hermes gives it: epoch seconds (or milliseconds), or ISO 8601 with or without a zone.
+    static func date(_ v: Any?) -> Date? {
+        if let n = v as? Double ?? (v as? Int).map(Double.init), n > 0 { return Date(timeIntervalSince1970: n > 1e12 ? n / 1000 : n) }
+        guard let s = (v as? String)?.trimmingCharacters(in: .whitespaces), !s.isEmpty else { return nil }
+        if let n = Double(s) { return date(n) }
+        let iso = ISO8601DateFormatter()
+        for options: ISO8601DateFormatter.Options in [[.withInternetDateTime, .withFractionalSeconds], [.withInternetDateTime]] {
+            iso.formatOptions = options
+            if let d = iso.date(from: s) { return d }
+        }
+        // No zone: Hermes' own clock, taken as UTC.
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "UTC")
+        for format in ["yyyy-MM-dd'T'HH:mm:ss.SSSSSS", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd HH:mm:ss"] {
+            f.dateFormat = format
+            if let d = f.date(from: s) { return d }
+        }
+        return nil
+    }
+
+    private static func string(_ v: Any?) -> String? { (v as? String) ?? (v as? Int).map(String.init) }
+}
