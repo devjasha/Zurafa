@@ -20,6 +20,10 @@ tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "io-st
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 webpki-roots = "1"
 
+# Hermes' API key lives in the login Keychain (hermes.rs).
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3"
+
 [target.'cfg(windows)'.dependencies]
 uds_windows = "1"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Cryptography", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading", "Win32_System_Kernel", "Win32_System_Diagnostics_Debug", "Wdk_System_Threading"] }

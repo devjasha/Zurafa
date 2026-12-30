@@ -9,6 +9,7 @@ struct SettingsView: View {
     @AppStorage(TerminalScreen.chatKey) private var chats = true
     @AppStorage(TerminalScreen.barLeftKey) private var barLeft = false
     @AppStorage("showZurWorkspaces") private var showZurWorkspaces = false
+    @ObservedObject private var hermes = HermesDirect.shared
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
 
@@ -28,6 +29,11 @@ struct SettingsView: View {
                     Text("Mac")
                 } footer: {
                     Text("Off: the Zurs' own workspaces leave the list; open a Zur from Zurs.")
+                }
+                Section {
+                    NavigationLink { HermesSettings() } label: { LabeledContent("Hermes", value: hermes.configured ? "Direct" : "Through Mac") }
+                } footer: {
+                    Text("Direct: this iPhone reaches Hermes itself, also while your Mac is off.")
                 }
                 if let look = mac.appearance, look.themes != nil {
                     Section {

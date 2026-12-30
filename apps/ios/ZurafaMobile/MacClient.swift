@@ -360,6 +360,8 @@ extension MacClient {
     /// In the background the Mac's push says it instead.
     private func hermesChanged(_ m: Msg) {
         hermes = m
+        // Chats closed on the Mac stay closed when this iPhone talks to Hermes itself.
+        if let hidden = m.hidden, !hidden.isEmpty { HermesDirect.shared.learnHidden(hidden) }
         // Kept for the Hermes buttons, as HermesFeed does.
         for (key, value) in [(HermesButton.nameKey, m.name), (HermesButton.avatarKey, m.avatar), (HermesButton.colorKey, m.color)] {
             if let value, value != UserDefaults.standard.string(forKey: key) { UserDefaults.standard.set(value, forKey: key) }

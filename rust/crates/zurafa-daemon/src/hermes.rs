@@ -1,7 +1,9 @@
 //! Experimental: a chat with the user's Hermes Agent (Nous Research) through its API server. The
 //! daemon alone talks to Hermes, so its key never leaves this machine; clients read the chat as
 //! `ui.chat.read` block "hermes", in the same JSON lines as `zurafa-orch follow` (see chat.rs).
-//! HTTP goes through curl, with the key passed on its stdin, never on its command line.
+//! HTTP goes through curl, with the key passed on its stdin, never on its command line. On macOS the key
+//! lives in the login Keychain, not in hermes.json; a paired iPhone may take it (`ui.hermes.export`) to
+//! talk to Hermes itself. The chat tabs are Hermes' own list of sessions (`GET /api/sessions`).
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 #[cfg(windows)]
@@ -25,14 +27,19 @@ const MODE: &str = r#"{"kind":"mode","mode":"full"}"#;
 #[derive(Clone, Serialize, Deserialize)]
 struct Config {
     url: String,
-    #[serde(default)]
+    /// In hermes.json only where there is no Keychain, or while moving it there failed (see `open`).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     key: String,
     /// The one session of Zurafa before chat tabs: read once, into `chats`.
     #[serde(default, skip_serializing)]
     session: Option<String>,
-    /// The chats this Zurafa started, newest first.
+    /// The chats this Zurafa started, newest first: Zurafa's ids of Hermes' sessions, which clients
+    /// still read by, and new chats without a session yet. The tabs come from Hermes' list.
     #[serde(default)]
     chats: Vec<Chat>,
+    /// Sessions closed here: left out of the tabs, never deleted from Hermes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    hidden: Vec<String>,
     /// What the user calls their agent; empty is "Hermes".
     #[serde(default)]
     name: String,
@@ -45,7 +52,7 @@ struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { url: "http://127.0.0.1:8642".into(), key: String::new(), session: None, chats: vec![], name: String::new(), avatar: String::new(), color: String::new() }
+        Self { url: "http://127.0.0.1:8642".into(), key: String::new(), session: None, chats: vec![], hidden: vec![], name: String::new(), avatar: String::new(), color: String::new() }
     }
 }
 
@@ -71,9 +78,90 @@ struct Live {
     busy: bool,
 }
 
+/// One session of Hermes' list, as a tab shows it.
+#[derive(Clone)]
+struct Listed {
+    session: String,
+    title: String,
+}
+
+/// Where the API key lives, by the host of Hermes' URL. Its errors never hold the key.
+trait Secrets: Send {
+    fn get(&self, account: &str) -> Result<Option<String>, String>;
+    fn set(&self, account: &str, key: &str) -> Result<(), String>;
+    fn delete(&self, account: &str) -> Result<(), String>;
+}
+
+/// The login Keychain's generic password of `service`; other items are never touched.
+#[cfg(target_os = "macos")]
+struct Keychain(String);
+
+#[cfg(target_os = "macos")]
+impl Secrets for Keychain {
+    fn get(&self, account: &str) -> Result<Option<String>, String> {
+        match security_framework::passwords::get_generic_password(&self.0, account) {
+            Ok(b) => String::from_utf8(b).map(Some).map_err(|_| "The Keychain's Hermes key is not text".into()),
+            Err(e) if e.code() == NOT_FOUND => Ok(None),
+            Err(e) => Err(format!("The Keychain refused the Hermes key: {e}")),
+        }
+    }
+    fn set(&self, account: &str, key: &str) -> Result<(), String> {
+        security_framework::passwords::set_generic_password(&self.0, account, key.as_bytes()).map_err(|e| format!("The Keychain did not take the Hermes key: {e}"))
+    }
+    fn delete(&self, account: &str) -> Result<(), String> {
+        match security_framework::passwords::delete_generic_password(&self.0, account) {
+            Err(e) if e.code() != NOT_FOUND => Err(format!("The Keychain did not remove the Hermes key: {e}")),
+            _ => Ok(()),
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+const NOT_FOUND: i32 = -25300; // errSecItemNotFound
+
+/// The real store: the Keychain on macOS. shortcut: Linux and Windows keep the key in hermes.json (0600)
+/// until they get a store of their own (Secret Service, Credential Manager).
+fn secrets() -> Option<Box<dyn Secrets>> {
+    #[cfg(target_os = "macos")]
+    return Some(Box::new(Keychain("Zurafa Hermes".into())));
+    #[cfg(not(target_os = "macos"))]
+    None
+}
+
+/// Stores the key and reads it back: only a key the store really holds may leave hermes.json.
+fn keep(store: &dyn Secrets, account: &str, key: &str) -> Result<(), String> {
+    store.set(account, key)?;
+    if store.get(account)?.as_deref() != Some(key) {
+        return Err("The Keychain did not keep the Hermes key".into());
+    }
+    Ok(())
+}
+
+/// The Keychain account of a URL: its host, without scheme, port or path.
+fn host(url: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    let auth = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let auth = auth.rsplit_once('@').map_or(auth, |(_, h)| h);
+    match auth.strip_prefix('[') {
+        Some(v6) => v6.split(']').next().unwrap_or("").to_owned(),
+        None => auth.split(':').next().unwrap_or("").to_owned(),
+    }
+}
+
 struct State {
     path: PathBuf,
     cfg: Config,
+    /// None where the key stays in hermes.json.
+    store: Option<Box<dyn Secrets>>,
+    /// Whether hermes.json still holds the key: no store, or moving it to the store failed.
+    key_in_file: bool,
+    /// Why the Keychain failed, for Settings; the key then stays where it was.
+    keychain: Option<String>,
+    /// Hermes' list of sessions, without hidden ones; None when it has none (an older Hermes) or
+    /// hasn't answered yet, and the tabs are `chats` as before.
+    listed: Option<Vec<Listed>>,
+    /// When `listed` was last asked for; None asks again on the next read.
+    listed_at: Option<std::time::Instant>,
     /// By chat id; a chat closed, or forgotten with a new URL, is gone from here, so its run stops.
     live: HashMap<String, Live>,
     next_base: usize,
@@ -89,23 +177,54 @@ impl State {
     }
 
     fn save(&self) -> Result<(), String> {
+        let mut cfg = self.cfg.clone();
+        if !self.key_in_file {
+            cfg.key.clear();
+        }
         let parent = self.path.parent().ok_or("invalid Hermes settings path")?;
         fs::DirBuilder::new().recursive(true).mode(0o700).create(parent).map_err(|e| e.to_string())?;
         let tmp = self.path.with_extension("json.tmp");
         let mut file = OpenOptions::new().create(true).truncate(true).write(true).mode(0o600).open(&tmp).map_err(|e| e.to_string())?;
-        file.write_all(&serde_json::to_vec_pretty(&self.cfg).unwrap()).map_err(|e| e.to_string())?;
+        file.write_all(&serde_json::to_vec_pretty(&cfg).unwrap()).map_err(|e| e.to_string())?;
         fs::rename(tmp, &self.path).map_err(|e| e.to_string())
     }
 
     /// `chat` if Zurafa still has it, else the newest chat; an empty one when there is none.
     fn pick(&mut self, chat: Option<&str>) -> String {
-        if let Some(c) = chat.filter(|c| self.cfg.chats.iter().any(|x| x.id == *c)) {
-            return c.to_owned();
+        if let Some(c) = chat.and_then(|c| self.resolve(c)) {
+            return c;
         }
-        match self.cfg.chats.first() {
-            Some(c) => c.id.clone(),
+        match self.tabs().into_iter().next() {
+            Some((id, _)) => self.resolve(&id).unwrap_or(id),
             None => self.new_chat(),
         }
+    }
+
+    /// A chat Zurafa has, or a session of Hermes' list, which then becomes a chat named by its session.
+    fn resolve(&mut self, chat: &str) -> Option<String> {
+        if self.cfg.chats.iter().any(|c| c.id == chat) {
+            return Some(chat.to_owned());
+        }
+        let l = self.listed.as_ref()?.iter().find(|l| l.session == chat)?.clone();
+        self.cfg.chats.push(Chat { id: l.session.clone(), session: Some(l.session), title: l.title });
+        Some(chat.to_owned())
+    }
+
+    /// The tabs, newest first, as (chat id, title): new chats, then Hermes' list, where a session
+    /// this Zurafa started keeps its Zurafa id. Without a list, the chats this Zurafa started.
+    fn tabs(&self) -> Vec<(String, String)> {
+        let Some(listed) = &self.listed else { return self.cfg.chats.iter().map(|c| (c.id.clone(), c.title.clone())).collect() };
+        let ours = |s: &str| self.cfg.chats.iter().find(|c| c.session.as_deref() == Some(s));
+        let busy = |c: &&Chat| self.live.get(&c.id).is_some_and(|l| l.busy);
+        // A session just started isn't in the list until it is asked again.
+        let fresh = self.cfg.chats.iter().filter(|c| c.session.as_ref().is_none_or(|s| busy(c) && !listed.iter().any(|l| &l.session == s)));
+        fresh
+            .map(|c| (c.id.clone(), c.title.clone()))
+            .chain(listed.iter().map(|l| match ours(&l.session) {
+                Some(c) => (c.id.clone(), if l.title.is_empty() { c.title.clone() } else { l.title.clone() }),
+                None => (l.session.clone(), l.title.clone()),
+            }))
+            .collect()
     }
 
     /// An empty chat, newest first; one already empty is reused, so tabs don't pile up unused.
@@ -147,17 +266,23 @@ impl State {
     }
 
     /// `ui.hermes.state` and every `hermes` event: the busy chats (`working`), whether Hermes is set up, its name and avatar.
+    /// `hidden` are the sessions closed here, which a phone talking to Hermes itself leaves out too;
+    /// `keychain` why the Keychain failed, when it did.
     fn status(&self) -> Value {
         let mut v = identity_of(&self.cfg);
         v["working"] = self.cfg.chats.iter().filter(|c| self.live.get(&c.id).is_some_and(|l| l.busy)).map(|c| c.id.clone()).collect();
         v["hasKey"] = (!self.cfg.key.is_empty()).into();
+        v["hidden"] = json!(self.cfg.hidden);
+        if let Some(e) = &self.keychain {
+            v["keychain"] = e.clone().into();
+        }
         v
     }
 
     /// Every chat for the tabs, newest first.
     fn chats(&self) -> Value {
         let busy = |id: &str| self.live.get(id).is_some_and(|l| l.busy);
-        Value::Array(self.cfg.chats.iter().map(|c| json!({"id":c.id,"title":if c.title.is_empty() { "New Chat" } else { &c.title },"busy":busy(&c.id)})).collect())
+        Value::Array(self.tabs().into_iter().map(|(id, title)| json!({"id":id,"title":if title.is_empty() { "New Chat" } else { &title },"busy":busy(&id)})).collect())
     }
 }
 
@@ -166,19 +291,49 @@ type Shared = Arc<Mutex<State>>;
 fn state() -> &'static Shared {
     static STATE: OnceLock<Shared> = OnceLock::new();
     STATE.get_or_init(|| {
+        // Tests never touch the user's hermes.json or Keychain.
+        if cfg!(test) {
+            return open(std::env::temp_dir().join(format!("zurafa-hermes-state-{}/hermes.json", std::process::id())), None);
+        }
         let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
         let path = if cfg!(target_os = "macos") { home.join("Library/Application Support/Zurafa/hermes.json") } else { home.join(".zurafa/hermes.json") };
-        open(path)
+        open(path, secrets())
     })
 }
 
-fn open(path: PathBuf) -> Shared {
+/// Reads hermes.json and takes the key from the store. A key still in the file moves to the store:
+/// written, read back and compared, and only then is the file written again without it. If the
+/// store fails, the file stays as it is and Settings says why.
+fn open(path: PathBuf, store: Option<Box<dyn Secrets>>) -> Shared {
     // A missing or broken file only means Hermes isn't set up.
     let mut cfg: Config = fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     if let Some(session) = cfg.session.take() {
         cfg.chats.insert(0, Chat { id: format!("c-{session}"), session: Some(session), title: String::new() });
     }
-    Arc::new(Mutex::new(State { path, cfg, live: HashMap::new(), next_base: 0, next_id: 0, events: None }))
+    let (mut key_in_file, mut keychain, mut moved) = (store.is_none(), None, false);
+    if let Some(store) = &store {
+        let account = host(&cfg.url);
+        if cfg.key.is_empty() {
+            match store.get(&account) {
+                Ok(key) => cfg.key = key.unwrap_or_default(),
+                Err(e) => keychain = Some(e),
+            }
+        } else {
+            match keep(store.as_ref(), &account, &cfg.key) {
+                Ok(()) => moved = true,
+                Err(e) => (key_in_file, keychain) = (true, Some(e)),
+            }
+        }
+    }
+    let st = State { path, cfg, store, key_in_file, keychain, listed: None, listed_at: None, live: HashMap::new(), next_base: 0, next_id: 0, events: None };
+    let shared = Arc::new(Mutex::new(st));
+    if moved {
+        let mut st = shared.lock().unwrap();
+        if let Err(e) = st.save() {
+            st.keychain = Some(format!("The key is in the Keychain, but hermes.json still holds it: {e}"));
+        }
+    }
+    shared
 }
 
 /// Hands Hermes the daemon's event stream, once at start.
@@ -236,31 +391,54 @@ fn config_in(s: &Shared, url: Option<String>, key: Option<String>, name: Option<
             st.save()?;
         }
         if url.is_some() || key.is_some() {
-            if let Some(url) = url {
-                let url = url.trim().trim_end_matches('/').to_owned();
-                if !(url.starts_with("http://") || url.starts_with("https://")) || url.chars().any(|c| c.is_whitespace() || c.is_control()) {
-                    return Err("The Hermes URL must start with http:// or https://".into());
+            let url = match url {
+                Some(url) => {
+                    let url = url.trim().trim_end_matches('/').to_owned();
+                    if !(url.starts_with("http://") || url.starts_with("https://")) || url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+                        return Err("The Hermes URL must start with http:// or https://".into());
+                    }
+                    url
                 }
-                if url != st.cfg.url {
-                    // Another server doesn't know this one's sessions.
-                    st.cfg.chats.clear();
-                    st.live.clear();
+                None => st.cfg.url.clone(),
+            };
+            let key = match key {
+                Some(key) if key.chars().any(char::is_control) => return Err("The API key has an invalid character".into()),
+                Some(key) => key.trim().to_owned(),
+                None => st.cfg.key.clone(),
+            };
+            // The store first: if it fails, nothing changes.
+            let (old, new) = (host(&st.cfg.url), host(&url));
+            if let Some(store) = &st.store {
+                if key.is_empty() {
+                    store.delete(&old)?;
+                    store.delete(&new)?;
+                } else if key != st.cfg.key || old != new || st.key_in_file {
+                    keep(store.as_ref(), &new, &key)?;
+                    if old != new {
+                        let _ = store.delete(&old);
+                    }
                 }
-                st.cfg.url = url;
+                (st.key_in_file, st.keychain) = (false, None);
             }
-            if let Some(key) = key {
-                if key.chars().any(char::is_control) {
-                    return Err("The API key has an invalid character".into());
-                }
-                st.cfg.key = key.trim().to_owned();
+            if url != st.cfg.url {
+                // Another server doesn't know this one's sessions.
+                st.cfg.chats.clear();
+                st.cfg.hidden.clear();
+                st.live.clear();
+                (st.listed, st.listed_at) = (None, None);
             }
+            (st.cfg.url, st.cfg.key) = (url, key);
             st.save()?;
         }
         st.emit(None);
-        st.cfg.clone()
+        (st.cfg.clone(), st.keychain.clone())
     };
+    let (cfg, keychain) = cfg;
     let check = if cfg.key.is_empty() { Err(None) } else { call(&cfg, "GET", "/v1/models", None).map_err(Some) };
     let mut v = identity_of(&cfg);
+    if let Some(e) = keychain {
+        v["keychain"] = e.into();
+    }
     v["url"] = cfg.url.clone().into();
     v["hasKey"] = (!cfg.key.is_empty()).into();
     v["connected"] = check.is_ok().into();
@@ -278,6 +456,7 @@ pub fn read(chat: Option<String>, from: usize) -> Result<Value, String> {
 }
 
 fn read_in(s: &Shared, chat: Option<&str>, from: usize) -> Result<Value, String> {
+    refresh(s);
     let chat = s.lock().unwrap().pick(chat);
     load(s, &chat)?;
     let mut st = s.lock().unwrap();
@@ -290,6 +469,61 @@ fn read_in(s: &Shared, chat: Option<&str>, from: usize) -> Result<Value, String>
         v[k] = x;
     }
     Ok(v)
+}
+
+/// Asks Hermes for its list of sessions, at most every 10 s, without holding the lock over the
+/// requests. A failure keeps the list there was: Hermes unreachable, or one without the list.
+fn refresh(s: &Shared) {
+    let cfg = {
+        let mut st = s.lock().unwrap();
+        if st.cfg.key.is_empty() || st.listed_at.is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(10)) {
+            return;
+        }
+        st.listed_at = Some(std::time::Instant::now());
+        st.cfg.clone()
+    };
+    let Ok(Some(sessions)) = list(&cfg) else { return };
+    let mut st = s.lock().unwrap();
+    if st.cfg.url != cfg.url {
+        return;
+    }
+    let hidden = &st.cfg.hidden;
+    let listed = visible(&sessions).into_iter().filter(|l| !hidden.contains(&l.session)).collect();
+    st.listed = Some(listed);
+}
+
+/// Every session of Zurafa's kind (`source=api_server`; the rest are cron runs and other channels),
+/// page by page while Hermes says there is more. None from a Hermes without the list.
+fn list(cfg: &Config) -> Result<Option<Vec<Value>>, String> {
+    let mut all: Vec<Value> = vec![];
+    // shortcut: at most 20 pages of 50, more than a tab strip shows; page on demand if someone has more.
+    for _ in 0..20 {
+        let v = call(cfg, "GET", &format!("/api/sessions?source=api_server&limit=50&offset={}", all.len()), None)?;
+        let Some(page) = v["data"].as_array() else { return Ok(None) };
+        all.extend(page.iter().cloned());
+        if page.is_empty() || v["has_more"] != true {
+            break;
+        }
+    }
+    Ok(Some(all))
+}
+
+/// The sessions a tab strip shows, newest first: Zurafa's kind, not hidden or archived in Hermes,
+/// not a run Hermes started inside another. Titled by Hermes, else by their first words.
+fn visible(sessions: &[Value]) -> Vec<Listed> {
+    let mut out: Vec<(&Value, Listed)> = sessions
+        .iter()
+        .filter(|v| v["source"].as_str().is_none_or(|s| s == "api_server"))
+        .filter(|v| v["hidden"] != true && v["archived"] != true && v["is_internal_child"] != true && v["parent_session_id"].is_null())
+        .filter_map(|v| {
+            let session = v["id"].as_str().map(str::to_owned).or_else(|| v["id"].as_u64().map(|n| n.to_string()))?;
+            let title = [&v["title"], &v["preview"]].into_iter().filter_map(Value::as_str).map(str::trim).find(|t| !t.is_empty()).map(short).unwrap_or_default();
+            Some((&v["last_active"], Listed { session, title }))
+        })
+        .collect();
+    // Hermes sorts so already; numbers or ISO dates both sort right.
+    out.sort_by(|a, b| b.0.as_f64().partial_cmp(&a.0.as_f64()).unwrap_or(std::cmp::Ordering::Equal).then_with(|| b.0.as_str().cmp(&a.0.as_str())));
+    out.into_iter().map(|(_, l)| l).collect()
 }
 
 /// Loads the chat's session history once, without holding the lock over the request.
@@ -351,10 +585,10 @@ pub fn send(chat: Option<String>, text: String, images: Vec<String>) -> Result<S
 fn send_in(s: &Shared, chat: Option<&str>, text: String, images: &[String]) -> Result<String, String> {
     let chat = {
         let mut st = s.lock().unwrap();
-        if chat.is_some_and(|c| st.chat(c).is_none()) {
-            return Err("This chat was closed".into());
+        match chat {
+            Some(c) => st.resolve(c).ok_or("This chat was closed")?,
+            None => st.pick(None),
         }
-        st.pick(chat)
     };
     load(s, &chat)?;
     let parts = image_parts(images)?;
@@ -384,6 +618,7 @@ fn send_in(s: &Shared, chat: Option<&str>, text: String, images: &[String]) -> R
         let result = stream(&s, &id, &input);
         let mut st = s.lock().unwrap();
         let line = result.err().map(|e| json!({"kind":"assistant","id":st.id(),"text":format!("Hermes failed: {e}"),"at":now()}).to_string());
+        st.listed_at = None; // its title may have changed
         let Some(live) = st.live.get_mut(&id) else { return };
         live.lines.extend(line);
         live.busy = false;
@@ -410,19 +645,59 @@ fn new_chat_in(s: &Shared) -> Result<String, String> {
     Ok(id)
 }
 
-/// `ui.hermes.close`: forgets a chat, stopping its run. Its session stays in Hermes.
+/// `ui.hermes.close`: hides a chat, by Zurafa's id or its session's (a phone talking to Hermes
+/// itself), stopping its run. Its session stays in Hermes: nothing is ever deleted there.
 pub fn close(chat: String) -> Result<(), String> {
     close_in(state(), &chat)
 }
 
 fn close_in(s: &Shared, chat: &str) -> Result<(), String> {
-    let mut st = s.lock().unwrap();
-    st.cfg.chats.retain(|c| c.id != chat);
-    let busy = st.live.remove(chat).is_some_and(|l| l.busy);
-    if busy {
-        st.emit(None);
+    if chat.is_empty() || chat.len() > 200 || chat.chars().any(char::is_control) {
+        return Err("invalid chat id".into());
     }
+    let mut st = s.lock().unwrap();
+    let (gone, kept): (Vec<Chat>, Vec<Chat>) = std::mem::take(&mut st.cfg.chats).into_iter().partition(|c| c.id == chat || c.session.as_deref() == Some(chat));
+    st.cfg.chats = kept;
+    let mut sessions: Vec<String> = gone.iter().filter_map(|c| c.session.clone()).collect();
+    if gone.is_empty() {
+        sessions.push(chat.to_owned());
+    }
+    for session in sessions {
+        if !st.cfg.hidden.contains(&session) {
+            st.cfg.hidden.push(session);
+        }
+    }
+    // shortcut: the oldest 500 hidden sessions are forgotten; Hermes' own hidden/archived flags stay.
+    let over = st.cfg.hidden.len().saturating_sub(500);
+    st.cfg.hidden.drain(..over);
+    let hidden = st.cfg.hidden.clone();
+    if let Some(listed) = &mut st.listed {
+        listed.retain(|l| !hidden.contains(&l.session));
+    }
+    for c in &gone {
+        st.live.remove(&c.id);
+    }
+    // Every client hears the hidden list, and a busy chat's end.
+    st.emit(None);
     st.save()
+}
+
+/// `ui.hermes.export`: Hermes' address, key, name and look, for a paired iPhone that will talk to
+/// Hermes itself. The iPhone asks only when its user taps "Use on This iPhone"; the daemon cannot see
+/// that tap, so server.rs answers only clients that came over Tailscale, never a local one.
+pub fn export() -> Result<Value, String> {
+    export_in(state())
+}
+
+fn export_in(s: &Shared) -> Result<Value, String> {
+    let st = s.lock().unwrap();
+    if st.cfg.key.is_empty() {
+        return Err(NOT_CONNECTED.into());
+    }
+    let mut v = identity_of(&st.cfg);
+    v["url"] = st.cfg.url.clone().into();
+    v["key"] = st.cfg.key.clone().into();
+    Ok(v)
 }
 
 /// Runs one turn: creates the chat's session if it has none, then turns Hermes' SSE events into lines.
@@ -443,6 +718,7 @@ fn stream(s: &Shared, chat: &str, input: &Value) -> Result<(), String> {
             let mut st = s.lock().unwrap();
             let Some(c) = st.chat(chat) else { return Ok(()) };
             c.session = Some(id.clone());
+            st.listed_at = None;
             st.save()?;
             id
         }
@@ -704,6 +980,8 @@ fn failure(cfg: &Config, out: &Output) -> String {
     let said = [&body["error"]["message"], &body["error"], &body["detail"], &body["message"]].into_iter().find_map(Value::as_str);
     let stderr = String::from_utf8_lossy(&out.stderr);
     let e = said.map(str::to_owned).unwrap_or_else(|| stderr.trim().trim_start_matches("curl: ").to_owned());
+    // A server may echo the request back: the key never goes on in an error.
+    let e = if cfg.key.is_empty() { e } else { e.replace(&cfg.key, "•••") };
     if e.contains("401") || e.contains("403") { format!("Hermes refused the API key ({e})") } else { e }
 }
 
@@ -740,19 +1018,42 @@ mod tests {
 
     /// A fake Hermes: python's http.server answering the endpoints Zurafa uses, checking the key.
     const FAKE: &str = r#"
-import http.server, json, sys
+import http.server, json, sys, urllib.parse
+LIST = len(sys.argv) > 1 and sys.argv[1] == "list"
+# Hermes' list in list mode, newest first, with what Zurafa must leave out.
+SEED = [
+    {"id": "a1", "source": "api_server", "title": "Plan the trip", "last_active": 90, "parent_session_id": None},
+    {"id": "cr1", "source": "cron", "title": "Nightly", "last_active": 89},
+    {"id": "h1", "source": "api_server", "title": "Hidden", "hidden": True, "last_active": 88},
+    {"id": "ar1", "source": "api_server", "title": "Archived", "archived": True, "last_active": 87},
+    {"id": "k1", "source": "api_server", "title": "Child", "is_internal_child": True, "parent_session_id": "a1", "last_active": 86},
+    {"id": "p1", "source": "api_server", "title": None, "preview": "What is the weather like tomorrow in Hamburg and in Berlin?", "last_active": 85},
+    {"id": "a2", "source": "api_server", "title": "Old one", "last_active": 10},
+]
 class H(http.server.BaseHTTPRequestHandler):
+    calls = []
     def auth(self):
+        H.calls.append(self.command + " " + self.path)
         if self.headers.get("Authorization") != 'Bearer s3"cr\\et':
+            # Echoes what it was sent, as a careless server might.
             self.send_response(401); self.send_header("Content-Type", "application/json"); self.end_headers()
-            self.wfile.write(b'{"error":{"message":"bad key"}}'); return False
+            self.wfile.write(json.dumps({"error": {"message": "bad key: %s" % self.headers.get("Authorization")}}).encode()); return False
         return True
+    def do_DELETE(self):
+        H.calls.append("DELETE " + self.path); self.send_error(405)
     def reply(self, v):
         b = json.dumps(v).encode()
         self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
     def do_GET(self):
         if not self.auth(): return
         if self.path == "/v1/models": self.reply({"data": [{"id": "hermes"}]})
+        elif self.path == "/_calls": self.reply(H.calls)
+        elif LIST and self.path.startswith("/api/sessions?"):
+            q = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(self.path).query))
+            made = [{"id": "s%d" % n, "source": "api_server", "title": "Greetings" if n == 1 else None, "last_active": 100 + n} for n in range(getattr(H, "n", 0), 0, -1)]
+            rows = [r for r in made + SEED if "source" not in q or r["source"] == q["source"]]
+            off, lim = int(q.get("offset", 0)), min(int(q.get("limit", 50)), 2)  # pages of 2, so Zurafa must page
+            self.reply({"object": "list", "data": rows[off:off + lim], "limit": lim, "offset": off, "has_more": off + lim < len(rows)})
         elif self.path == "/api/sessions/s1": self.reply({"session": {"id": "s1", "title": "Greetings"}})
         elif self.path.startswith("/api/sessions/") and self.path.count("/") == 3: self.reply({"session": {"title": None}})
         elif self.path == "/api/sessions/old/messages": self.reply({"messages": [
@@ -760,6 +1061,7 @@ class H(http.server.BaseHTTPRequestHandler):
             {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "function": {"name": "ls", "arguments": "{}"}}]},
             {"role": "tool", "tool_call_id": "c1", "content": "a.txt"},
             {"role": "assistant", "content": [{"type": "text", "text": "One file."}]}]})
+        elif LIST and self.path.endswith("/messages"): self.reply({"messages": []})
         else: self.send_error(404)
     def do_POST(self):
         if not self.auth(): return
@@ -791,16 +1093,46 @@ s.serve_forever()
         }
     }
     fn fake() -> Fake {
-        let mut c = Command::new("python3").args(["-c", FAKE]).stdout(Stdio::piped()).spawn().expect("python3");
+        fake_in("")
+    }
+    fn fake_in(mode: &str) -> Fake {
+        let mut c = Command::new("python3").args(["-c", FAKE, mode]).stdout(Stdio::piped()).spawn().expect("python3");
         let mut port = String::new();
         BufReader::new(c.stdout.take().unwrap()).read_line(&mut port).unwrap();
         Fake(c, format!("http://127.0.0.1:{}", port.trim()))
     }
 
+    /// A Keychain in memory; `refuse` fails every write, `lose` reads back another key.
+    #[derive(Clone, Default)]
+    struct Mock {
+        keys: Arc<Mutex<HashMap<String, String>>>,
+        refuse: bool,
+        lose: bool,
+    }
+    impl Secrets for Mock {
+        fn get(&self, account: &str) -> Result<Option<String>, String> {
+            Ok(if self.lose { Some("another".into()) } else { self.keys.lock().unwrap().get(account).cloned() })
+        }
+        fn set(&self, account: &str, key: &str) -> Result<(), String> {
+            if self.refuse {
+                return Err("The Keychain is locked".into());
+            }
+            self.keys.lock().unwrap().insert(account.into(), key.into());
+            Ok(())
+        }
+        fn delete(&self, account: &str) -> Result<(), String> {
+            self.keys.lock().unwrap().remove(account);
+            Ok(())
+        }
+    }
+
     fn temp(name: &str) -> Shared {
+        temp_with(name, Mock::default())
+    }
+    fn temp_with(name: &str, mock: Mock) -> Shared {
         let dir = std::env::temp_dir().join(format!("zurafa-hermes-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        open(dir.join("hermes.json"))
+        open(dir.join("hermes.json"), Some(Box::new(mock)))
     }
 
     fn strings(v: &Value) -> Vec<String> {
@@ -862,7 +1194,8 @@ s.serve_forever()
     #[test]
     fn connects_streams_a_turn_and_reloads_history() {
         let f = fake();
-        let s = temp("chat");
+        let mock = Mock::default();
+        let s = temp_with("chat", mock.clone());
         assert_eq!(read_in(&s, None, 0).unwrap_err(), NOT_CONNECTED);
         let bad = config_in(&s, Some(f.1.clone()), Some("wrong".into()), None, Look::default()).unwrap();
         assert_eq!((bad["connected"].as_bool(), bad["hasKey"].as_bool()), (Some(false), Some(true)));
@@ -871,7 +1204,8 @@ s.serve_forever()
         assert_eq!(good["connected"], true, "{good}");
         assert!(good.get("key").is_none());
         let saved = fs::read_to_string(&s.lock().unwrap().path).unwrap();
-        assert!(saved.contains("s3\\\"cr"));
+        assert!(!saved.contains("cr\\") && !saved.contains("\"key\""), "the key is in the Keychain, not the file: {saved}");
+        assert_eq!(mock.keys.lock().unwrap().get("127.0.0.1").map(String::as_str), Some("s3\"cr\\et"));
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(fs::metadata(&s.lock().unwrap().path).unwrap().permissions().mode() & 0o777, 0o600);
 
@@ -894,7 +1228,7 @@ s.serve_forever()
         cfg["chats"] = json!([]);
         cfg["session"] = json!("old");
         fs::write(&path, cfg.to_string()).unwrap();
-        let s = open(path.clone());
+        let s = open(path.clone(), Some(Box::new(mock)));
         let v = read_in(&s, None, 0).unwrap();
         assert_eq!(v["busy"], false);
         assert_eq!(kinds(&strings(&v["lines"])), ["mode", "user", "tool", "result", "assistant"], "{v}");
@@ -960,8 +1294,163 @@ s.serve_forever()
         let look = Look { avatar: Some("fox".into()), color: Some("teal".into()) };
         let v = config_in(&s, None, None, None, look).unwrap();
         assert_eq!((v["avatar"].as_str(), v["color"].as_str()), (Some("fox"), Some("teal")));
-        assert_eq!(identity_of(&open(s.lock().unwrap().path.clone()).lock().unwrap().cfg)["avatar"], "fox", "kept in hermes.json");
+        assert_eq!(identity_of(&open(s.lock().unwrap().path.clone(), None).lock().unwrap().cfg)["avatar"], "fox", "kept in hermes.json");
         assert!(config_in(&s, None, None, None, Look { avatar: Some("../x".into()), color: None }).is_err());
         let _ = fs::remove_dir_all(s.lock().unwrap().path.parent().unwrap());
+    }
+
+    const KEY: &str = "s3\"cr\\et";
+
+    fn tab_list(v: &Value) -> Vec<(String, String)> {
+        v["chats"].as_array().unwrap().iter().map(|t| (t["id"].as_str().unwrap().to_owned(), t["title"].as_str().unwrap().to_owned())).collect()
+    }
+    fn tab(id: &str, title: &str) -> (String, String) {
+        (id.to_owned(), title.to_owned())
+    }
+
+    #[test]
+    fn tabs_are_hermes_sessions_without_cron_hidden_archived_or_children() {
+        let f = fake_in("list");
+        let s = temp("list");
+        config_in(&s, Some(f.1.clone()), Some(KEY.into()), None, Look::default()).unwrap();
+        let v = read_in(&s, None, 0).unwrap();
+        let weather = "What is the weather like tomorrow in…";
+        assert_eq!(tab_list(&v), [tab("a1", "Plan the trip"), tab("p1", weather), tab("a2", "Old one")], "{v}");
+        assert_eq!(v["chat"], "a1", "the newest session opens");
+        assert_eq!(kinds(&strings(&v["lines"])), ["mode"]);
+
+        // A chat this Zurafa starts keeps its own id once Hermes lists its session.
+        let mine = new_chat_in(&s).unwrap();
+        assert_eq!(tab_list(&read_in(&s, Some(&mine), 0).unwrap())[0], tab(&mine, "New Chat"));
+        send_in(&s, Some(&mine), "hello".into(), &[]).unwrap();
+        settle(&s, Some(&mine));
+        let v = read_in(&s, Some(&mine), 0).unwrap();
+        assert_eq!(v["chat"], mine.as_str(), "an old client's Zurafa id still reads its chat");
+        assert_eq!(tab_list(&v), [tab(&mine, "Greetings"), tab("a1", "Plan the trip"), tab("p1", weather), tab("a2", "Old one")]);
+
+        // Closing hides, by Zurafa's id or by a session's (as the iPhone does); Hermes keeps both.
+        close_in(&s, &mine).unwrap();
+        close_in(&s, "a2").unwrap();
+        assert!(send_in(&s, Some("a2"), "hi".into(), &[]).is_err(), "a hidden chat takes no message");
+        s.lock().unwrap().listed_at = None;
+        let v = read_in(&s, None, 0).unwrap();
+        assert_eq!(tab_list(&v), [tab("a1", "Plan the trip"), tab("p1", weather)]);
+        assert_eq!(s.lock().unwrap().status()["hidden"], json!(["s1", "a2"]), "every client hears it");
+        let saved: Value = serde_json::from_slice(&fs::read(&s.lock().unwrap().path).unwrap()).unwrap();
+        assert_eq!(saved["hidden"], json!(["s1", "a2"]));
+
+        let cfg = s.lock().unwrap().cfg.clone();
+        let calls: Vec<String> = serde_json::from_value(call(&cfg, "GET", "/_calls", None).unwrap()).unwrap();
+        assert!(!calls.iter().any(|c| c.starts_with("DELETE")), "nothing is deleted in Hermes: {calls:?}");
+        let lists: Vec<&String> = calls.iter().filter(|c| c.starts_with("GET /api/sessions?")).collect();
+        assert!(lists.iter().all(|c| c.contains("source=api_server")), "{lists:?}");
+        assert!(lists.iter().any(|c| c.contains("offset=2")) && lists.iter().any(|c| c.contains("offset=4")), "pages through has_more: {lists:?}");
+        let _ = fs::remove_dir_all(s.lock().unwrap().path.parent().unwrap());
+    }
+
+    #[test]
+    fn moves_the_key_from_hermes_json_into_the_keychain_and_deletes_nothing_on_failure() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("zurafa-hermes-migrate-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("hermes.json");
+        let legacy = json!({"url":"https://hermes.example.ts.net:8642","key":"test-key-1","name":"Jarvis","chats":[{"id":"c1","session":"s1","title":"T"}]}).to_string();
+
+        fs::write(&path, &legacy).unwrap();
+        let mock = Mock::default();
+        let s = open(path.clone(), Some(Box::new(mock.clone())));
+        assert_eq!(mock.keys.lock().unwrap().get("hermes.example.ts.net").map(String::as_str), Some("test-key-1"));
+        let saved: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert!(saved.get("key").is_none(), "{saved}");
+        assert_eq!((saved["url"].as_str(), saved["name"].as_str(), saved["chats"][0]["session"].as_str()), (Some("https://hermes.example.ts.net:8642"), Some("Jarvis"), Some("s1")));
+        assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        let st = s.lock().unwrap().status();
+        assert_eq!((st["hasKey"].as_bool(), st.get("keychain")), (Some(true), None));
+        // The next start reads it from the Keychain.
+        assert_eq!(open(path.clone(), Some(Box::new(mock))).lock().unwrap().cfg.key, "test-key-1");
+
+        // A Keychain that refuses, or keeps something else: hermes.json stays byte for byte, Settings says why.
+        for broken in [Mock { refuse: true, ..Mock::default() }, Mock { lose: true, ..Mock::default() }] {
+            fs::write(&path, &legacy).unwrap();
+            let s = open(path.clone(), Some(Box::new(broken)));
+            assert_eq!(fs::read_to_string(&path).unwrap(), legacy);
+            let st = s.lock().unwrap().status();
+            assert!(st["keychain"].as_str().is_some_and(|e| e.contains("Keychain")), "{st}");
+            assert_eq!(st["hasKey"], true, "Hermes still works with the key from the file");
+            new_chat_in(&s).unwrap();
+            assert!(fs::read_to_string(&path).unwrap().contains("test-key-1"), "a later save keeps the key in the file");
+            assert!(config_in(&s, None, Some("test-key-2".into()), None, Look::default()).is_err(), "a new key the Keychain won't take is refused");
+            assert!(fs::read_to_string(&path).unwrap().contains("test-key-1"));
+        }
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    /// The real Keychain, under a service of the test's own, removed afterwards; never Zurafa's.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_keychain_keeps_the_key_under_a_test_service() {
+        let service = format!("Zurafa Hermes Test {}", std::process::id());
+        let account = "hermes-test.invalid";
+        struct Cleanup(String, &'static str);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = security_framework::passwords::delete_generic_password(&self.0, self.1);
+            }
+        }
+        let _cleanup = Cleanup(service.clone(), account);
+        let dir = std::env::temp_dir().join(format!("zurafa-hermes-keychain-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("hermes.json");
+        let fake_key = format!("not-a-real-key-{}", std::process::id());
+        fs::write(&path, json!({"url":format!("https://{account}:8642"),"key":fake_key}).to_string()).unwrap();
+        let s = open(path.clone(), Some(Box::new(Keychain(service.clone()))));
+        assert_eq!(s.lock().unwrap().keychain, None);
+        assert!(!fs::read_to_string(&path).unwrap().contains(&fake_key));
+        assert_eq!(Keychain(service.clone()).get(account).unwrap().as_deref(), Some(fake_key.as_str()));
+        config_in(&s, None, Some(String::new()), None, Look::default()).unwrap();
+        assert_eq!(Keychain(service).get(account).unwrap(), None, "clearing the key removes it");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn exports_the_key_only_once_there_is_one() {
+        let s = temp("export");
+        assert!(export_in(&s).is_err());
+        config_in(&s, Some("http://127.0.0.1:9".into()), Some(KEY.into()), Some("Jarvis".into()), Look::default()).unwrap();
+        let v = export_in(&s).unwrap();
+        assert_eq!((v["url"].as_str(), v["key"].as_str(), v["name"].as_str()), (Some("http://127.0.0.1:9"), Some(KEY), Some("Jarvis")));
+        let _ = fs::remove_dir_all(s.lock().unwrap().path.parent().unwrap());
+    }
+
+    #[test]
+    fn the_key_never_shows_in_errors_replies_or_the_file() {
+        const WRONG: &str = "wrong-Secret-4711";
+        let f = fake();
+        let s = temp("leak");
+        // The fake echoes the Authorization header it got in its 401.
+        let bad = config_in(&s, Some(f.1.clone()), Some(WRONG.into()), None, Look::default()).unwrap();
+        assert!(bad["error"].as_str().unwrap().contains("bad key: Bearer •••"), "{bad}");
+        let chat = send_in(&s, None, "hello".into(), &[]).unwrap();
+        let (lines, _) = settle(&s, Some(&chat));
+        assert!(lines.last().unwrap().contains("Hermes failed"), "{lines:?}");
+        let down = config_in(&s, Some("http://127.0.0.1:9".into()), None, None, Look::default()).unwrap();
+        let st = s.lock().unwrap().status();
+        let file = fs::read_to_string(&s.lock().unwrap().path).unwrap();
+        for said in [bad.to_string(), lines.join("\n"), down.to_string(), st.to_string(), file] {
+            assert!(!said.contains(WRONG), "{said}");
+        }
+        // Nothing in this module prints, so no log line can hold the key.
+        let src = include_str!("hermes.rs");
+        assert!(!src.contains(concat!("print", "ln!(")) && !src.contains(concat!("db", "g!(")));
+        let _ = fs::remove_dir_all(s.lock().unwrap().path.parent().unwrap());
+    }
+
+    #[test]
+    fn keychain_accounts_are_hosts() {
+        assert_eq!(host("https://stuart-1.tail1.ts.net:8642/v1"), "stuart-1.tail1.ts.net");
+        assert_eq!(host("http://[fd7a:115c:a1e0::1]:8642"), "fd7a:115c:a1e0::1");
+        assert_eq!(host("http://127.0.0.1"), "127.0.0.1");
     }
 }

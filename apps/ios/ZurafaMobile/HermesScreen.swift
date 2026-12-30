@@ -1,7 +1,8 @@
 import AgentChat
 import SwiftUI
 
-/// The Hermes chat (experimental): the daemon talks to the user's Hermes Agent and serves its chat as block `hermes`.
+/// The Hermes chat (experimental): the daemon talks to the user's Hermes Agent and serves its chat as block `hermes`;
+/// with a key on this iPhone, HermesDirect talks to Hermes itself and serves the same lines.
 @MainActor final class HermesFeed: ObservableObject {
     @Published var log = ChatLog()
     @Published var busy = false
@@ -14,6 +15,9 @@ import SwiftUI
     private var next = 0
     private var task: Task<Void, Never>?
 
+    /// A key on this iPhone: Hermes without the Mac.
+    var direct: Bool { HermesDirect.shared.configured }
+
     func start() {
         guard task == nil else { return }
         task = Task { [weak self] in
@@ -23,7 +27,7 @@ import SwiftUI
                     var request: [String: JSONValue] = ["type": .string("ui.chat.read"), "block": .string("hermes"), "from": .number(Double(next))]
                     let asked = chat
                     if let asked { request["chat"] = .string(asked) }
-                    let reply = try await MacClient.shared.request(request)
+                    let reply = try await direct ? HermesDirect.shared.read(chat: asked, from: next) : MacClient.shared.request(request)
                     // Another chat was picked meanwhile: this read is of the old one.
                     guard asked == chat else { continue }
                     // A chat asked for that was closed reads as the newest, from its start.
@@ -55,7 +59,14 @@ import SwiftUI
         task = nil
     }
 
-    func send(_ text: String, images: [String]) async throws {
+    func send(_ text: String, images: [String], data: [Data]) async throws {
+        if direct {
+            let id = try await HermesDirect.shared.send(chat: chat, text: text, images: data)
+            // A new chat's first message makes it a session: the same lines, under the session's id.
+            if id != chat { chat = id }
+            busy = true
+            return
+        }
         var request: [String: JSONValue] = ["type": .string("ui.hermes.send"), "text": .string(text)]
         if let chat { request["chat"] = .string(chat) }
         if !images.isEmpty { request["images"] = .array(images.map { .string($0) }) }
@@ -64,6 +75,7 @@ import SwiftUI
     }
 
     func newChat() async throws {
+        if direct { return show(HermesDirect.shared.newChat()) }
         let reply = try await MacClient.shared.request(["type": .string("ui.hermes.new")])
         show(reply.chat)
     }
@@ -79,7 +91,7 @@ import SwiftUI
     /// Forgets the chat shown and shows its neighbour.
     func close() async throws {
         guard let chat else { return }
-        _ = try await MacClient.shared.request(["type": .string("ui.hermes.close"), "chat": .string(chat)])
+        if direct { HermesDirect.shared.close(chat) } else { _ = try await MacClient.shared.request(["type": .string("ui.hermes.close"), "chat": .string(chat)]) }
         let i = chats.firstIndex { $0.id == chat }
         chats.removeAll { $0.id == chat }
         show(i.flatMap { chats.indices.contains($0) ? chats[$0] : chats.last }?.id)
@@ -90,6 +102,7 @@ import SwiftUI
 struct HermesScreen: View {
     @StateObject private var feed = HermesFeed()
     @ObservedObject private var mac = MacClient.shared
+    @ObservedObject private var direct = HermesDirect.shared
     @AppStorage(HermesButton.nameKey) private var name = "Hermes"
     @AppStorage(HermesButton.avatarKey) private var avatar = ""
     @AppStorage(HermesButton.colorKey) private var color = ""
@@ -109,7 +122,7 @@ struct HermesScreen: View {
                         ContentUnavailableView {
                             Label { Text(name) } icon: { PixelAvatarView(avatar: avatar, color: color).frame(width: 48, height: 48) }
                         } description: {
-                            Text(error + "\n" + "Set up Hermes in Zurafa's Settings on your Mac.")
+                            Text(error + "\n" + (direct.configured ? "Check Settings → Hermes on this iPhone." : "Set up Hermes in Zurafa's Settings on your Mac."))
                         }
                     }
                     ForEach(Array(turns.enumerated()), id: \.element.id) { i, turn in
@@ -121,10 +134,18 @@ struct HermesScreen: View {
             }
             .defaultScrollAnchor(.bottom)
             .scrollDismissesKeyboard(.interactively)
+            // Direct and Hermes out of reach: the last history stays, the draft stays in the composer, nothing is queued.
+            .safeAreaInset(edge: .top) {
+                if direct.configured, let banner = direct.unreachable, !turns.isEmpty {
+                    Label(banner, systemImage: "wifi.exclamationmark")
+                        .font(.footnote).frame(maxWidth: .infinity).padding(.vertical, 8)
+                        .background(.yellow.opacity(0.18))
+                }
+            }
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment: .leading, spacing: 6) {
                     if let problem { Text(problem).font(.footnote).foregroundStyle(.red).padding(.horizontal, 10) }
-                    PhoneComposer(draft: $draft, focus: $composing, placeholder: "Ask Hermes anything", send: send, images: $images) { EmptyView() }
+                    PhoneComposer(draft: $draft, focus: $composing, placeholder: "Ask Hermes anything", pane: direct.configured ? HermesDirect.pane : nil, send: send, images: $images) { EmptyView() }
                         .disabled(feed.busy)
                 }
                 .padding(.horizontal, 12).padding(.bottom, 8)
@@ -150,6 +171,11 @@ struct HermesScreen: View {
                     HStack(spacing: 6) {
                         PixelAvatarView(avatar: avatar, color: color).frame(width: 20, height: 20)
                         Text(name).font(.headline)
+                        if direct.configured {
+                            Text("Direct").font(.caption2.weight(.semibold)).foregroundStyle(.tint)
+                                .padding(.horizontal, 6).padding(.vertical, 2).background(.tint.opacity(0.15), in: Capsule())
+                                .accessibilityLabel("Talking to Hermes directly, without the Mac")
+                        }
                     }
                 }
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
@@ -180,7 +206,12 @@ struct HermesScreen: View {
         images = []
         Task {
             // Kept on failure, so the user can send again.
-            do { try await feed.send(text, images: picks.map(\.path)); problem = nil } catch { problem = error.localizedDescription; draft = text; images = picks }
+            do {
+                // Direct, the photos go to Hermes from this iPhone: images only.
+                let data = direct.configured ? try picks.map { try $0.image.flatMap(Upload.data) ?? { throw HermesFailure("Hermes takes images only.") }() } : []
+                try await feed.send(text, images: picks.map(\.path), data: data)
+                problem = nil
+            } catch { problem = error.localizedDescription; draft = text; images = picks }
         }
     }
 }
@@ -202,15 +233,16 @@ struct HermesButton: View {
 }
 
 /// The toolbar's light for Hermes: its avatar, bobbing while it answers; opens the chat it answers in.
-/// Hidden until the Mac says Hermes is set up.
+/// Hidden until the Mac says Hermes is set up, or this iPhone has its own key.
 struct HermesIndicator: View {
     @ObservedObject private var mac = MacClient.shared
+    @ObservedObject private var direct = HermesDirect.shared
     @AppStorage(HermesButton.nameKey) private var name = "Hermes"
     @AppStorage(HermesButton.avatarKey) private var avatar = ""
     @AppStorage(HermesButton.colorKey) private var color = ""
     var body: some View {
-        if mac.hermes?.hasKey == true {
-            let busy = mac.hermes?.working?.first
+        if mac.hermes?.hasKey == true || direct.configured {
+            let busy = direct.configured ? direct.working.first : mac.hermes?.working?.first
             Button { mac.openHermes(chat: busy) } label: {
                 WorkingAvatar(avatar: avatar, color: color, working: busy != nil).frame(width: 22, height: 22)
             }

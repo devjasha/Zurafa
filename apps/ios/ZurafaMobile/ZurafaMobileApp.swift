@@ -11,12 +11,15 @@ struct ZurafaMobileApp: App {
     init() {
         // Through the Mac's daemon, which runs zurafa-orch there.
         CompletionCatalog.run = { args in (try? await MacOrch.run(args)).map { Data($0.utf8) } }
+        #if DEBUG
+        if let mode = UserDefaults.standard.string(forKey: "sampleHermes") { HermesDirect.shared.preview(mode) }
+        #endif
     }
 
     var body: some Scene {
         WindowGroup {
             #if DEBUG
-            if UserDefaults.standard.string(forKey: "sampleComposer") != nil { SampleComposer() } else if UserDefaults.standard.bool(forKey: "sampleNotes") { SampleNotes() } else if UserDefaults.standard.bool(forKey: "sampleZurs") { SampleZurs() } else if UserDefaults.standard.bool(forKey: "sampleSettings") {
+            if let mode = UserDefaults.standard.string(forKey: "sampleHermes") { SampleHermes(mode: mode) } else if UserDefaults.standard.string(forKey: "sampleComposer") != nil { SampleComposer() } else if UserDefaults.standard.bool(forKey: "sampleNotes") { SampleNotes() } else if UserDefaults.standard.bool(forKey: "sampleZurs") { SampleZurs() } else if UserDefaults.standard.bool(forKey: "sampleSettings") {
                 // `-sampleIcon ZurafaChristmas` switches the icon as a tap in the picker would; once launched, or iOS cancels it.
                 SettingsView().task { if let name = UserDefaults.standard.string(forKey: "sampleIcon") { try? await Task.sleep(for: .seconds(1)); try? await UIApplication.shared.setAlternateIconName(name) } }
             } else { app }

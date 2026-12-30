@@ -226,7 +226,11 @@ struct HermesPane: View {
                     Label("This address is not encrypted: others on the network could read your API key and messages. Use https, or Hermes' Tailscale address.", systemImage: "exclamationmark.triangle")
                         .font(.callout).foregroundStyle(.secondary)
                 }
-                SecureField("API Key", text: $key, prompt: Text(status?.hasKey == true ? "Saved" : "API_SERVER_KEY"))
+                SecureField("API Key", text: $key, prompt: Text(status?.hasKey == true ? "In the Keychain" : "API_SERVER_KEY"))
+                if let failed = status?.keychain {
+                    Label(failed + " Zurafa keeps using the key from hermes.json until the Keychain takes it.", systemImage: "exclamationmark.triangle")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
                 LabeledContent {
                     Button("Connect") { Task { await config(save: true) } }
                         .disabled(connecting || url.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -241,7 +245,7 @@ struct HermesPane: View {
                     .font(.callout).foregroundStyle(.secondary)
                 }
             } footer: {
-                Text("Enable Hermes' API server (API_SERVER_ENABLED=true and API_SERVER_KEY in ~/.hermes/.env), then run `hermes gateway`. Open the chat with ⇧⌘H. The name and avatar are how Zurafa shows your agent, on this Mac and your iPhone. Experimental.")
+                Text("Enable Hermes' API server (API_SERVER_ENABLED=true and API_SERVER_KEY in ~/.hermes/.env), then run `hermes gateway`. Open the chat with ⇧⌘H. The key stays in this Mac's Keychain; your iPhone can take it in its Settings → Hermes to talk to Hermes without this Mac. The name and avatar are how Zurafa shows your agent, on this Mac and your iPhone. Experimental.")
             }
             Section {
                 Toggle("Let \(agent) see and control Zurafa", isOn: Binding(get: { control?.enabled == true }, set: { on in Task { await setControl(["enabled": .bool(on)]) } }))

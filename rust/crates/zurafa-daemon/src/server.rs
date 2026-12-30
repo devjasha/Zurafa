@@ -268,9 +268,12 @@ enum Request {
     /// Which Hermes chats are busy, and its name and avatar: what `hermes` events say, asked once on connect.
     #[serde(rename = "ui.hermes.state")]
     UiHermesState { id: u64 },
-    /// Forgets a Hermes chat (its session stays in Hermes).
+    /// Hides a Hermes chat, by Zurafa's id or its session's (its session stays in Hermes).
     #[serde(rename = "ui.hermes.close")]
     UiHermesClose { id: u64, chat: String },
+    /// Hermes' URL and key for a paired iPhone that talks to Hermes itself; only over Tailscale.
+    #[serde(rename = "ui.hermes.export")]
+    UiHermesExport { id: u64 },
     /// Hermes' MCP access to Zurafa (mcp.rs): turns it on or off, makes a new token; answers its settings.
     #[serde(rename = "ui.hermes.control")]
     UiHermesControl {
@@ -821,6 +824,19 @@ async fn request(
             Ok(()) => json!({"id":id,"type":"ui.hermes.close"}),
             Err(e) => error(id, e),
         },
+        // Only a device that came over Tailscale (the iPhone, after its user tapped): never a local
+        // client such as an agent in a pane, which the Keychain keeps the key from.
+        Request::UiHermesExport { id } => {
+            let paired = terms.dispatcher.snapshot().clients.get(client).is_some_and(|c| matches!(c.principal["kind"].as_str(), Some("tailnet" | "tailscale-serve")));
+            match if paired { crate::hermes::export() } else { Err("Only a paired iPhone can take Hermes' key, over Tailscale".into()) } {
+                Ok(mut v) => {
+                    v["id"] = json!(id);
+                    v["type"] = json!("ui.hermes.export");
+                    v
+                }
+                Err(e) => error(id, e),
+            }
+        }
         Request::UiHermesControl { id, enabled, new_token } => match tokio::task::spawn_blocking(move || crate::mcp::control(enabled, new_token)).await {
             Ok(Ok(mut v)) => {
                 v["id"] = json!(id);
@@ -1690,6 +1706,19 @@ mod tests {
         assert_eq!(app.next().await, json!({"type":"ui.theme","theme":"TokyoNight"}));
         drop(app);
         assert_eq!(phone.send(pick).await.unwrap()["type"], "error");
+    }
+    #[tokio::test]
+    async fn only_a_device_over_tailscale_may_take_hermes_key() {
+        let terms = Terminals::new();
+        let ask = |principal: Value| {
+            let mut c = Conn::new(&terms);
+            c.id = terms.dispatcher.client_joined(principal);
+            async move { c.send(json!({"id":1,"type":"ui.hermes.export"})).await.unwrap()["message"].as_str().unwrap_or("").to_owned() }
+        };
+        assert!(ask(Value::Null).await.contains("Only a paired iPhone"), "a local client, such as an agent in a pane");
+        // Past the gate: this test daemon's Hermes has no key, so there is nothing to give.
+        assert!(ask(json!({"kind":"tailscale-serve","login":"me@example.com"})).await.contains("not connected"));
+        assert!(ask(json!({"kind":"tailnet","login":"me@example.com"})).await.contains("not connected"));
     }
     /// One client connection's request path: what `handle` gives `request` for it.
     struct Conn {

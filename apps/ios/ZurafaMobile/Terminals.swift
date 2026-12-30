@@ -168,6 +168,8 @@ import UIKit
     /// `pane`: the pane it is for. In a remote workspace the Mac's daemon copies it on to that workspace's host, where its agent runs.
     static func save(_ data: Data, name: String? = nil, pane: String? = nil) async throws -> String {
         guard data.count <= limit else { throw Failure("\(name ?? "That file") is over 11 MB, too large to send to the Mac.") }
+        // Hermes without the Mac: the pick stays on the phone (Attached.image) and goes to Hermes as data.
+        if pane == HermesDirect.pane { return name ?? "image" }
         var request: [String: JSONValue] = ["type": .string("ui.paste_image"), "data": .string(data.base64EncodedString())]
         if let name { request["name"] = .string(name) }
         if let pane, let home = MacClient.shared.sessions.first(where: { $0.blocks[pane] != nil }), home.remote != nil { request["session"] = .string(home.sessionID) }
