@@ -99,7 +99,7 @@ The app waits about 10 seconds before it switches, and never leaves an open chat
 
 Hermes runs tasks on a schedule itself (its cron jobs). Zurafa shows them read only: the pill under Hermes' name says how many there are and when the next one runs. The list shows active and paused tasks, whether the last run worked, the schedule, and where the answer goes ("→ Telegram"). A task's page shows its prompt, its status and its recent runs; a run opens as a chat you can read. To add, change, pause or remove a task, ask Hermes in the chat.
 
-Hermes doesn't say which task a run came from. Zurafa marks a run "probably from" a task only when its title holds the task's exact name and it started with the task's last run; other runs are listed as unassigned.
+Hermes doesn't say which task a run came from. Zurafa marks a run "probably from" a task only when its title holds the task's exact name and it started with the task's last run; a run whose title holds the exact name but that started at another time is listed under the task's "Earlier runs"; all other runs are listed as unassigned. In a run's chat, the answer's widget block isn't shown as raw text: the iPhone shows the widget it makes as a preview, the Mac and Windows fold its data under "Widget data".
 
 ## Widgets
 
@@ -113,7 +113,7 @@ A scheduled task can leave a card on the iPhone's start screen: it ends its answ
 
 - Types: `stat` (`value`, `caption`), `list` (up to 5 `items` with `text` and `state`), `note` (`text`, up to 280 characters) and `progress` (`value` from 0 to 1, `caption`). `state` is `ok`, `warn` or `error`; `tint` is one of the avatar colours.
 - Only the last block of a scheduled run's last answer counts, never one in a chat. Text is plain and cut short; HTML, links and images are left out. At most 8 cards show.
-- A new widget asks first: "Add to start screen?". Until you add it, nothing of it shows. Remove a card from its menu.
+- A new widget asks first: "Add to start screen?". Until you add it, nothing of it shows. An added widget is filled only by runs of the task you added it from: another task ending with the same id changes nothing. Remove a card from its menu.
 - Tapping a card puts its `ask` text into the message field; you send it yourself.
 - A card older than `stale_after` (36 hours unless it says) is marked stale.
 

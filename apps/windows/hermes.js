@@ -83,11 +83,19 @@ function showHermesTask(id) {
 function showHermesRun(id) {
   hermes.view?.close();
   hermes.shown = { run: id };
-  const run = hermes.tasks.runs.find((r) => r.id === id), from = run && Model.hermesOrigin(run, hermes.tasks.jobs);
-  let lines = null; // read once: a run is over, and a failure stays shown until it is opened again
+  const run = hermes.tasks.runs.find((r) => r.id === id);
+  const fold = add(el('details', 'hwidget'), el('summary', '', 'Widget data'));
+  fold.hidden = true;
+  // Read once: a run is over, and a failure stays shown until it is opened again. Its widget block folds away.
+  let lines = null;
+  const load = () => request({ type: 'ui.hermes.run', session: id }).then((r) => {
+    const { lines: shown, widget } = Model.hermesRunLines(r.lines || []);
+    if (widget != null) { fold.append(el('pre', '', widget)); fold.hidden = false; }
+    return shown;
+  });
   const view = new ZurafaChat.Chat({
     meta: () => ({ agent: 'hermes', program: 'hermes', agentName: hermesName(), state: 'idle', path: '', permission: false, record: null }),
-    read: async (at) => { const l = await (lines ??= request({ type: 'ui.hermes.run', session: id }).then((r) => r.lines)); return { lines: at ? [] : l, next: l.length }; },
+    read: async (at) => { const l = await (lines ??= load()); return { lines: at ? [] : l, next: l.length }; },
     type: async () => 'A scheduled run is read only.',
     press: async () => {}, answerPermission() {}, change: async () => {},
     showTerminal: () => settings('Hermes'),
@@ -95,8 +103,8 @@ function showHermesRun(id) {
   view.input.form.style.display = 'none';
   hermes.view = view;
   hermes.room.was = null;
-  hermes.room.replaceChildren(add(el('div', 'hrun'), add(el('div', 'hmark'), el('b', '', '⏰ Scheduled run · read only'), el('span', '', from ? `Probably from ${from.name}` : 'Not assigned to a task')),
-    add(el('div', 'hold'), view.box)));
+  hermes.room.replaceChildren(add(el('div', 'hrun'), add(el('div', 'hmark'), el('b', '', '⏰ Scheduled run · read only'), el('span', '', run ? Model.hermesProvenance(run, hermes.tasks.jobs) : 'Not assigned to a task')),
+    fold, add(el('div', 'hold'), view.box)));
   drawHermes();
 }
 
@@ -156,7 +164,7 @@ function drawHermesSide() {
       if (j.paused) r.classList.add('paused');
       return r;
     };
-    const loose = runs.filter((r) => !Model.hermesOrigin(r, jobs)).map((r) => row(`r ${r.id}`, r.title, hermes.shown?.run === r.id, () => showHermesRun(r.id),
+    const loose = runs.filter((r) => !Model.hermesOrigin(r, jobs) && !Model.hermesEarlier(r, jobs)).map((r) => row(`r ${r.id}`, r.title, hermes.shown?.run === r.id, () => showHermesRun(r.id),
       add(el('span', 't two'), el('span', 'ell', r.title), r.started != null && el('small', '', Model.hermesClock(r.started, now)))));
     return [row('new', 'New Chat', false, newHermesChat, icon('plus', 12), el('span', 't', 'New Chat')),
       el('h3', '', 'Chats'), ...chats,
@@ -172,17 +180,19 @@ function hermesTask(j) {
   const field = (label, ...value) => add(el('div', 'hfield'), el('span', 'hlbl', label), add(el('div', 'hval'), ...value));
   const more = long && el('button', 'link', hermes.more ? 'Show less' : 'Show more');
   if (more) more.onclick = () => { hermes.more = !hermes.more; drawHermes(); };
-  const runs = hermes.tasks.runs.filter((r) => Model.hermesOrigin(r, hermes.tasks.jobs)?.id === j.id).map((r) => {
-    const b = add(el('button', 'hrunrow'), el('span', 'ell', r.title), el('small', '', [r.started != null && clock(r.started), `probably from ${j.name}`].filter(Boolean).join(' · ')));
+  const rows = (pick, note) => hermes.tasks.runs.filter((r) => pick(r, hermes.tasks.jobs)?.id === j.id).slice(0, 20).map((r) => {
+    const b = add(el('button', 'hrunrow'), el('span', 'ell', r.title), el('small', '', [r.started != null && clock(r.started), `${note} ${j.name}`].filter(Boolean).join(' · ')));
     b.onclick = () => showHermesRun(r.id);
     return b;
   });
+  const runs = rows(Model.hermesOrigin, 'probably from'), earlier = rows(Model.hermesEarlier, 'earlier run of');
   return [add(el('div', 'htask'), add(el('h2', ''), hermesDot(j), el('span', '', j.name)),
     field('When', [j.schedule, j.timezone, !j.paused && j.next != null && `next ${clock(j.next)}`].filter(Boolean).join(' · ') || 'Not set'),
     field('What', el('p', 'prompt', !j.prompt ? 'No prompt' : long && !hermes.more ? `${j.prompt.slice(0, 240).trimEnd()}…` : j.prompt), more),
     field('Target', Model.hermesTarget(j) || 'Kept in Hermes'),
     field('Status', Model.hermesStatusText(j, now)),
     el('h3', '', 'Recent runs'), ...runs, !runs.length && el('p', 'soft', 'No runs of this task found.'),
+    earlier.length && el('h3', '', 'Earlier runs'), ...earlier,
     el('p', 'soft note', `Read only. To change, pause or delete this task, ask ${hermesName()} in the chat.`))];
 }
 

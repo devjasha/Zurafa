@@ -61,6 +61,33 @@ final class HermesHomeTests: XCTestCase {
         XCTAssertNil(HermesTasks.origin(of: both, in: jobs + [twin]), "two tasks fit: unassigned")
     }
 
+    func testAnOlderRunWithTheExactNameIsAnEarlierRun() {
+        let jobs = HermesTasks.jobs(Self.rawJobs)
+        let old = HermesRun(id: "r2", title: "Mails today", started: HermesTasks.date("2026-12-29T06:00:00Z"))
+        XCTAssertNil(HermesTasks.origin(of: old, in: jobs))
+        XCTAssertEqual(HermesTasks.earlier(of: old, in: jobs)?.id, "j1")
+        XCTAssertEqual(HermesTasks.provenance(of: old, in: jobs), "Earlier run of Mails today")
+        let now = HermesRun(id: "r1", title: "Mails today", started: HermesTasks.date("2026-12-30T06:01:00Z"))
+        XCTAssertNil(HermesTasks.earlier(of: now, in: jobs), "the probable run isn't an earlier one")
+        XCTAssertEqual(HermesTasks.provenance(of: now, in: jobs), "Probably from Mails today")
+        XCTAssertNil(HermesTasks.earlier(of: HermesRun(id: "r3", title: "mails today", started: nil), in: jobs), "not the exact name")
+        XCTAssertEqual(HermesTasks.provenance(of: HermesRun(id: "r4", title: "Other", started: nil), in: jobs), "Not assigned to a task")
+    }
+
+    func testARunChatShowsTheWidgetApartNotAsRawJSON() throws {
+        let lines = [#"{"kind":"mode","mode":"full"}"#, #"{"id":"u","kind":"user","text":"go"}"#,
+                     try String(decoding: JSONSerialization.data(withJSONObject: ["kind": "assistant", "id": "a", "text": Self.fenced(Self.stat)]), as: UTF8.self)]
+        let (shown, widget) = HermesTasks.runLines(lines)
+        XCTAssertEqual(widget, Self.stat)
+        XCTAssertEqual(Array(shown.prefix(2)), Array(lines.prefix(2)))
+        let answer = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(shown[2].utf8)) as? [String: Any])
+        XCTAssertEqual(answer["text"] as? String, "Done.")
+        XCTAssertEqual(answer["id"] as? String, "a")
+        XCTAssertEqual(HermesTasks.stripWidget("Hi\n```zurafa-widget\n{}").widget, nil, "unclosed stays text")
+        XCTAssertEqual(HermesTasks.stripWidget("Hi\n```zurafa-widget\n{}").text, "Hi\n```zurafa-widget\n{}")
+        XCTAssertNil(HermesTasks.runLines([#"{"kind":"assistant","text":"plain"}"#]).widget)
+    }
+
     func testRunsAreCronSessionsNewestFirst() {
         let runs = HermesTasks.runs(["data": [
             ["id": "c1", "source": "cron", "title": "Mails today", "started_at": 1798610000],
@@ -137,6 +164,27 @@ final class HermesHomeTests: XCTestCase {
         HermesSighting(session: session, title: title, started: now.addingTimeInterval(-hoursAgo * 3600), found: HermesWidgets.parse(json))
     }
 
+    static let mails = ["mails", "Mails today"], bank = ["bank", "Inbox digest"]
+
+    func testAnAddedWidgetIsFilledOnlyByItsOwnTask() {
+        // Another task (or a job echoing injected text) ends with the added id: it neither fills nor replaces the card.
+        let spoof = #"{"v":1,"id":"mails","type":"stat","title":"Mails today","value":"Call +1 555"}"#
+        let sightings = [Self.seen("s1", Self.stat, hoursAgo: 3), Self.seen("s9", spoof, hoursAgo: 1, title: "Inbox digest 30.12.2026")]
+        let board = HermesWidgets.board(sightings, added: [Self.mails], declined: [], now: Self.now)
+        XCTAssertEqual(board.map(\.id), ["w:mails"], "no Add? card either: the id is taken")
+        guard case .widget(let w, let from, _) = board[0] else { return XCTFail() }
+        XCTAssertEqual([w.value, from.session], ["3", "s1"])
+        // Only the other task's runs: no card at all.
+        XCTAssertEqual(HermesWidgets.board([sightings[1]], added: [Self.mails], declined: [], now: Self.now).map(\.id), [])
+        // The approval holds the task's name without the run's date, so tomorrow's run still fits.
+        XCTAssertEqual(HermesWidgets.name("Mails today · 30.12.2026 07:00"), "Mails today")
+        XCTAssertEqual(HermesWidgets.name("Cron: Mails today 2026-12-31T07:00:00Z"), "Cron: Mails today")
+        let tomorrow = Self.seen("s2", #"{"v":1,"id":"mails","type":"stat","title":"Mails today","value":"7"}"#, hoursAgo: 0.1, title: "Mails today · 31.12.2026 07:00")
+        guard case .widget(let t, _, _) = HermesWidgets.board(sightings + [tomorrow], added: [Self.mails], declined: [], now: Self.now)[0] else { return XCTFail() }
+        XCTAssertEqual(t.value, "7")
+        XCTAssertEqual(HermesWidgets.board(sightings, added: [["mails"]], declined: [], now: Self.now).map(\.id), ["a:mails"], "an approval without a task name fills nothing: it asks again")
+    }
+
     func testAnUnknownIdOnlyAsksAndNeverTakesAnAddedOnesPlace() {
         let fake = #"{"v":1,"id":"bank","type":"stat","title":"Bank","value":"Call +1 555"}"#
         let spoof = #"{"v":1,"id":"mails","type":"stat","title":"Mails today","value":"999"}"#
@@ -145,28 +193,28 @@ final class HermesHomeTests: XCTestCase {
         let fresh = HermesWidgets.board(sightings, added: [], declined: [], now: Self.now)
         XCTAssertEqual(fresh.map(\.id), ["a:bank", "a:mails"])
         // Added: the newest run of the id wins, the unknown id still only asks, after it.
-        let board = HermesWidgets.board(sightings, added: ["mails"], declined: [], now: Self.now)
+        let board = HermesWidgets.board(sightings, added: [Self.mails], declined: [], now: Self.now)
         XCTAssertEqual(board.map(\.id), ["w:mails", "a:bank"])
         guard case .widget(let w, let from, let stale) = board[0] else { return XCTFail() }
         XCTAssertEqual([w.value, from.session], ["3", "s1"])
         XCTAssertFalse(stale)
         // Declined: asks no more.
-        XCTAssertEqual(HermesWidgets.board(sightings, added: ["mails"], declined: ["bank"], now: Self.now).map(\.id), ["w:mails"])
+        XCTAssertEqual(HermesWidgets.board(sightings, added: [Self.mails], declined: ["bank"], now: Self.now).map(\.id), ["w:mails"])
         // A newer run of the added id wins; the order of added ids holds.
         let newer = sightings + [Self.seen("s3", #"{"v":1,"id":"mails","type":"stat","title":"Mails today","value":"5"}"#, hoursAgo: 0.5)]
-        guard case .widget(let n, _, _) = HermesWidgets.board(newer, added: ["mails", "bank"], declined: [], now: Self.now)[0] else { return XCTFail() }
+        guard case .widget(let n, _, _) = HermesWidgets.board(newer, added: [Self.mails, Self.bank], declined: [], now: Self.now)[0] else { return XCTFail() }
         XCTAssertEqual(n.value, "5")
-        XCTAssertEqual(HermesWidgets.board(newer, added: ["bank", "mails"], declined: [], now: Self.now).map(\.id), ["w:bank", "w:mails"])
+        XCTAssertEqual(HermesWidgets.board(newer, added: [Self.bank, Self.mails], declined: [], now: Self.now).map(\.id), ["w:bank", "w:mails"])
     }
 
     func testStaleAfterItsAgeAndUnreadableOnlyForTheNewestRunOfATask() {
-        let old = HermesWidgets.board([Self.seen("s1", Self.stat, hoursAgo: 40)], added: ["mails"], declined: [], now: Self.now)
+        let old = HermesWidgets.board([Self.seen("s1", Self.stat, hoursAgo: 40)], added: [Self.mails], declined: [], now: Self.now)
         guard case .widget(_, _, let stale) = old[0] else { return XCTFail() }
         XCTAssertTrue(stale, "older than 36 h")
         let broken = [Self.seen("s1", Self.stat, hoursAgo: 30), Self.seen("s2", "{oops", hoursAgo: 2, title: "Mails today 31.12.2026"), Self.seen("s0", "{old", hoursAgo: 50)]
-        XCTAssertEqual(HermesWidgets.board(broken, added: ["mails"], declined: [], now: Self.now).map(\.id), ["w:mails", "u:s2"])
+        XCTAssertEqual(HermesWidgets.board(broken, added: [Self.mails], declined: [], now: Self.now).map(\.id), ["w:mails", "u:s2"])
         let fixed = broken + [Self.seen("s3", Self.stat, hoursAgo: 1, title: "Mails today 01.01.2027")]
-        XCTAssertEqual(HermesWidgets.board(fixed, added: ["mails"], declined: [], now: Self.now).map(\.id), ["w:mails"], "a newer good run")
+        XCTAssertEqual(HermesWidgets.board(fixed, added: [Self.mails], declined: [], now: Self.now).map(\.id), ["w:mails"], "a newer good run")
         let many = (0..<12).map { Self.seen("s\($0)", #"{"v":1,"id":"w\#($0)","type":"stat","title":"W","value":"1"}"#, hoursAgo: Double($0), title: "Task \($0)") }
         XCTAssertEqual(HermesWidgets.board(many, added: [], declined: [], now: Self.now).count, 8, "at most eight")
     }

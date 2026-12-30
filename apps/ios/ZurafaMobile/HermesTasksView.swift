@@ -58,7 +58,8 @@ import SwiftUI
     }
 
     func runs(of job: HermesJob) -> [HermesRun] { runs.filter { HermesTasks.origin(of: $0, in: jobs)?.id == job.id } }
-    var unassigned: [HermesRun] { runs.filter { HermesTasks.origin(of: $0, in: jobs) == nil } }
+    func earlierRuns(of job: HermesJob) -> [HermesRun] { runs.filter { HermesTasks.earlier(of: $0, in: jobs)?.id == job.id } }
+    var unassigned: [HermesRun] { runs.filter { HermesTasks.origin(of: $0, in: jobs) == nil && HermesTasks.earlier(of: $0, in: jobs) == nil } }
 
     private static func plain(_ v: [JSONValue]?) -> Any? { v.flatMap { try? JSONSerialization.jsonObject(with: JSONEncoder().encode($0)) } }
 
@@ -181,6 +182,12 @@ struct HermesJobDetail: View {
                 if runs.isEmpty { Text("None Zurafa can match to this task.").foregroundStyle(.secondary) }
                 ForEach(runs) { run in NavigationLink { HermesRunScreen(run: run) } label: { HermesRunRow(run: run) } }
             } header: { Text("Recent Runs") } footer: { Text("A run counts as probably from this task when its title holds the task's name and it started with the task's last run.") }
+            let earlier = feed.earlierRuns(of: job)
+            if !earlier.isEmpty {
+                Section {
+                    ForEach(earlier.prefix(20)) { run in NavigationLink { HermesRunScreen(run: run) } label: { HermesRunRow(run: run) } }
+                } header: { Text("Earlier Runs") } footer: { Text("Older runs whose title holds the task's name.") }
+            }
         }
         .navigationTitle(job.name)
         .navigationBarTitleDisplayMode(.inline)
@@ -205,6 +212,7 @@ struct HermesRunScreen: View {
     @AppStorage(HermesButton.avatarKey) private var avatar = ""
     @AppStorage(HermesButton.colorKey) private var color = ""
     @State private var log = ChatLog()
+    @State private var widget: String?
     @State private var problem: String?
 
     var body: some View {
@@ -213,13 +221,23 @@ struct HermesRunScreen: View {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 4) {
                     Label("Scheduled run · read only", systemImage: "alarm").font(.footnote.weight(.semibold))
-                    Text(HermesTasks.origin(of: run, in: feed.jobs).map { "Probably from \($0.name)" } ?? "Not assigned to a task")
-                        .font(.footnote).foregroundStyle(.secondary)
+                    Text(HermesTasks.provenance(of: run, in: feed.jobs)).font(.footnote).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading).padding(10)
                 .background(Color(uiColor: .secondarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 if let problem { Text(problem).font(.footnote).foregroundStyle(.red) }
                 ForEach(turns, id: \.id) { turn in PhoneTurn(turn: turn, name: name, program: .tool("Hermes"), live: false, record: nil, dir: nil) }
+                // The answer's widget block as the card it makes, not raw JSON; a preview, nothing to tap.
+                if let widget {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Widget preview").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        switch HermesWidgets.parse(widget) {
+                        case .widget(let w): HermesCardView(card: .widget(w, HermesSighting(session: run.id, title: run.title, started: run.started, found: .widget(w)), stale: false), ask: { _ in }, preview: true)
+                        case .unreadable: HermesCardView(card: .unreadable(HermesSighting(session: run.id, title: run.title, started: run.started, found: .unreadable)), ask: { _ in }, preview: true)
+                        case .none: Text("Not a widget Zurafa shows").font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                }
             }
             .padding(.horizontal, 16).padding(.vertical, 12)
             .environment(\.pixelAvatar, (avatar, color))
@@ -229,8 +247,9 @@ struct HermesRunScreen: View {
         .task {
             do {
                 var log = ChatLog()
-                log.add(try await feed.lines(of: run.id).map { Data($0.utf8) })
-                self.log = log
+                let (lines, widget) = HermesTasks.runLines(try await feed.lines(of: run.id))
+                log.add(lines.map { Data($0.utf8) })
+                (self.log, self.widget) = (log, widget)
             } catch { problem = error.localizedDescription }
         }
     }

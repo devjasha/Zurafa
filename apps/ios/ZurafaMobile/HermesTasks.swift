@@ -109,6 +109,54 @@ enum HermesTasks {
         return fits.count == 1 ? fits[0] : nil
     }
 
+    /// An earlier run of a task: its title holds the task's exact name (one task only), but it didn't start with the task's
+    /// last run. Shown as such, so older runs aren't "unassigned"; never acted on.
+    static func earlier(of run: HermesRun, in jobs: [HermesJob]) -> HermesJob? {
+        guard origin(of: run, in: jobs) == nil else { return nil }
+        let fits = jobs.filter { !$0.name.isEmpty && run.title.contains($0.name) }
+        return fits.count == 1 ? fits[0] : nil
+    }
+
+    /// What a run chat says it is: "Probably from X", "Earlier run of X", or "Not assigned to a task".
+    static func provenance(of run: HermesRun, in jobs: [HermesJob]) -> String {
+        if let j = origin(of: run, in: jobs) { return "Probably from \(j.name)" }
+        if let j = earlier(of: run, in: jobs) { return "Earlier run of \(j.name)" }
+        return "Not assigned to a task"
+    }
+
+    /// `text` without its fenced `zurafa-widget` blocks, and the last block's body; an unclosed block stays text.
+    static func stripWidget(_ text: String) -> (text: String, widget: String?) {
+        var kept: [Substring] = [], open: [Substring]?, widget: String?
+        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            let t = line.trimmingCharacters(in: .whitespaces)
+            if var body = open {
+                if t.hasPrefix("```") { (widget, open) = (body.joined(separator: "\n"), nil) } else { body.append(line); open = body }
+            } else if t.hasPrefix("```"), t.dropFirst(3).trimmingCharacters(in: .whitespaces).lowercased() == "zurafa-widget" {
+                open = []
+            } else {
+                kept.append(line)
+            }
+        }
+        if let open { kept += ["```zurafa-widget"] + open }
+        return (kept.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines), widget)
+    }
+
+    /// A run's chat lines with the widget blocks taken out of the answers, and the block of its last answer: the run chat
+    /// shows that apart (a preview, or folded "Widget data") instead of raw JSON.
+    static func runLines(_ lines: [String]) -> (lines: [String], widget: String?) {
+        var widget: String?
+        let out = lines.map { line -> String in
+            guard var o = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any], o["kind"] as? String == "assistant",
+                  let text = o["text"] as? String else { return line }
+            let (rest, block) = stripWidget(text)
+            widget = block
+            guard block != nil else { return line }
+            o["text"] = rest
+            return (try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys, .withoutEscapingSlashes])).map { String(decoding: $0, as: UTF8.self) } ?? line
+        }
+        return (out, widget)
+    }
+
     /// "07:00" today, "Tue 07:00" within a week, else "5 Jan 07:00".
     static func clock(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
         let f = DateFormatter()

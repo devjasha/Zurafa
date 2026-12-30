@@ -23,7 +23,7 @@ import SwiftUI
     private var pathChanged = true
 
     var mode: HermesHomeMode { change.shown }
-    var cards: [HermesCard] { HermesWidgets.board(Array(sightings.values), added: added.compactMap(\.first), declined: Set(declined)) }
+    var cards: [HermesCard] { HermesWidgets.board(Array(sightings.values), added: added, declined: Set(declined)) }
 
     private static var cacheURL: URL { FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("hermes-widgets.json") }
 
@@ -259,6 +259,8 @@ struct HermesWidgetGrid: View {
 struct HermesCardView: View {
     let card: HermesCard
     let ask: (String) -> Void
+    /// In a run chat: shown, not tapped, not removed.
+    var preview = false
     @ObservedObject private var home = HermesHome.shared
 
     var body: some View {
@@ -282,9 +284,12 @@ struct HermesCardView: View {
                 .opacity(stale ? 0.7 : 1)
             }
             .buttonStyle(.plain)
+            .disabled(preview)
             .contextMenu {
-                if let a = w.ask { Button("Ask: \(a)", systemImage: "text.bubble") { ask(a) } }
-                Button("Remove from Start Screen", systemImage: "minus.circle", role: .destructive) { home.decline(w.id) }
+                if !preview {
+                    if let a = w.ask { Button("Ask: \(a)", systemImage: "text.bubble") { ask(a) } }
+                    Button("Remove from Start Screen", systemImage: "minus.circle", role: .destructive) { home.decline(w.id) }
+                }
             }
             .accessibilityHint(w.ask.map { "Puts “\($0)” into the message box" } ?? "")
         case .approve(let w, let s):

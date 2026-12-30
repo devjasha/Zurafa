@@ -1,4 +1,8 @@
 import Foundation
+#if SWIFT_PACKAGE
+// The Mac's tests link this file; HermesTasks lives in the Mac app there.
+@testable import Zurafa
+#endif
 
 /// A card on the Hermes start screen, as a task of Hermes' ends its answer:
 ///
@@ -79,18 +83,7 @@ enum HermesWidgets {
     }
 
     /// The body of the last fenced `zurafa-widget` block in `text`.
-    static func block(in text: String) -> String? {
-        var body: String?, open: [Substring]?
-        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
-            let t = line.trimmingCharacters(in: .whitespaces)
-            if open != nil {
-                if t.hasPrefix("```") { body = open!.joined(separator: "\n"); open = nil } else { open!.append(line) }
-            } else if t.hasPrefix("```"), t.dropFirst(3).trimmingCharacters(in: .whitespaces).lowercased() == fence {
-                open = []
-            }
-        }
-        return body
-    }
+    static func block(in text: String) -> String? { HermesTasks.stripWidget(text).widget }
 
     /// One block's JSON as a widget; an unknown type or version is no widget, broken JSON or a missing id unreadable.
     static func parse(_ json: String) -> HermesFound {
@@ -141,18 +134,21 @@ enum HermesWidgets {
         return min(n * scale, 30 * 86400)
     }
 
-    /// The cards, at most eight: each added id from its newest run, in the order added (a newer run never moves it, an
-    /// unknown id never takes its place); then an "Add?" card per new id; then blocks that couldn't be read, the newest per
-    /// task, unless a newer run of it gave a widget. Declined ids ask no more.
-    static func board(_ sightings: [HermesSighting], added: [String], declined: Set<String>, now: Date = Date()) -> [HermesCard] {
+    /// The cards, at most eight: each added widget from the newest run of the task it was added from (id and task name
+    /// both: the same id from another task never fills it), in the order added (a newer run never moves it, an unknown id
+    /// never takes its place); then an "Add?" card per new id; then blocks that couldn't be read, the newest per task,
+    /// unless a newer run of it gave a widget. Declined ids, and added ids from another task, ask no more.
+    /// `added` is [id, task name] as HermesHome stores them.
+    static func board(_ sightings: [HermesSighting], added: [[String]], declined: Set<String>, now: Date = Date()) -> [HermesCard] {
         let newest = sightings.sorted { ($0.started ?? .distantPast) > ($1.started ?? .distantPast) }
         func widget(_ s: HermesSighting) -> HermesWidget? { if case .widget(let w) = s.found { w } else { nil } }
-        var cards: [HermesCard] = added.compactMap { id in
-            newest.first { widget($0)?.id == id }.map { s in
+        let pairs = added.compactMap { $0.count == 2 ? (id: $0[0], task: $0[1]) : nil }
+        var cards: [HermesCard] = pairs.compactMap { a in
+            newest.first { widget($0)?.id == a.id && name($0.title) == a.task }.map { s in
                 .widget(widget(s)!, s, stale: s.started.map { now.timeIntervalSince($0) > widget(s)!.staleAfter } ?? true)
             }
         }
-        var asked = Set(added).union(declined)
+        var asked = Set(pairs.map(\.id)).union(declined)
         for s in newest {
             guard let w = widget(s), !asked.contains(w.id) else { continue }
             asked.insert(w.id)
@@ -171,6 +167,7 @@ enum HermesWidgets {
     static func name(_ title: String) -> String {
         title.replacingOccurrences(of: #"[0-9][0-9:.\-/T Z]*"#, with: " ", options: .regularExpression)
             .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            .trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
     }
 }
 

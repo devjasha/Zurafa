@@ -112,7 +112,7 @@ struct HermesChat: View {
     /// "New Chat", then the chats, the scheduled tasks (active, then paused) and the runs no task claims.
     private var sidebarList: some View {
         let groups = HermesTasks.groups(jobs)
-        let loose = runs.filter { HermesTasks.origin(of: $0, in: jobs) == nil }
+        let loose = runs.filter { HermesTasks.origin(of: $0, in: jobs) == nil && HermesTasks.earlier(of: $0, in: jobs) == nil }
         return VStack(alignment: .leading, spacing: 0) {
             Button(action: newChat) {
                 Label("New Chat", systemImage: "square.and.pencil").frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
@@ -149,7 +149,7 @@ struct HermesChat: View {
     /// A sidebar row that shows its chat, task or run, highlighted while shown (a task also while one of its runs is).
     private func row(_ item: HermesItem, @ViewBuilder _ label: () -> some View) -> some View {
         var current = shown ?? feed.chat.map(HermesItem.chat)
-        if case .run(let id)? = shown, let run = runs.first(where: { $0.id == id }), let job = HermesTasks.origin(of: run, in: jobs) { current = .job(job.id) }
+        if case .run(let id)? = shown, let run = runs.first(where: { $0.id == id }), let job = HermesTasks.origin(of: run, in: jobs) ?? HermesTasks.earlier(of: run, in: jobs) { current = .job(job.id) }
         let on = item == current
         return label()
             .contentShape(Rectangle())
@@ -168,11 +168,12 @@ struct HermesChat: View {
     @ViewBuilder private func main(_ name: String, route: String) -> some View {
         let meta = ChatAgent(PaneMeta(title: name, thread: AgentThread(agent: "hermes", session: ""), customName: name))
         if case .job(let id)? = shown, let job = jobs.first(where: { $0.id == id }) {
-            HermesTaskDetail(job: job, runs: runs.filter { HermesTasks.origin(of: $0, in: jobs) == job }, agent: name,
+            HermesTaskDetail(job: job, runs: runs.filter { HermesTasks.origin(of: $0, in: jobs) == job },
+                             earlier: runs.filter { HermesTasks.earlier(of: $0, in: jobs) == job }, agent: name,
                              open: { shown = .run($0.id) }, back: { shown = nil })
         } else if case .run(let id)? = shown, let run = runs.first(where: { $0.id == id }) {
-            let job = HermesTasks.origin(of: run, in: jobs)
-            HermesRunView(run: run, job: job, agent: meta, read: feed.read, open: { _ = ws.openPreview($0, from: "hermes") },
+            let job = HermesTasks.origin(of: run, in: jobs) ?? HermesTasks.earlier(of: run, in: jobs)
+            HermesRunView(run: run, job: job, provenance: HermesTasks.provenance(of: run, in: jobs), agent: meta, read: feed.read, open: { _ = ws.openPreview($0, from: "hermes") },
                           back: { shown = job.map { .job($0.id) } })
                 .id(run.id)
                 .environment(\.pixelAvatar, (feed.avatar ?? "", feed.color ?? ""))
@@ -379,6 +380,8 @@ private struct HermesRunRow: View {
 /// A scheduled task, read only: when, what, where its answer goes, how it fares, and the runs probably its own.
 struct HermesTaskDetail: View {
     let job: HermesJob, runs: [HermesRun]
+    /// Older runs whose title holds the task's exact name (HermesTasks.earlier).
+    var earlier: [HermesRun] = []
     /// What the user calls their Hermes.
     let agent: String
     let open: (HermesRun) -> Void, back: () -> Void
@@ -413,25 +416,14 @@ struct HermesTaskDetail: View {
                 }
                 Section {
                     if runs.isEmpty { Text("No runs found.").foregroundStyle(.secondary) }
-                    ForEach(runs) { run in
-                        Button { open(run) } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(run.title).lineLimit(1)
-                                    Text("probably from \(job.name)").font(.caption).foregroundStyle(.secondary)
-                                }
-                                Spacer(minLength: 0)
-                                if let started = run.started { Text(HermesTasks.clock(started)).foregroundStyle(.secondary) }
-                                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
+                    ForEach(runs) { runRow($0, note: "probably from \(job.name)") }
                 } header: {
                     Text("Recent runs")
                 } footer: {
                     Text("Read only. To change, pause or remove this task, ask \(agent) in the chat.")
+                }
+                if !earlier.isEmpty {
+                    Section("Earlier runs") { ForEach(earlier.prefix(20)) { runRow($0, note: "earlier run of \(job.name)") } }
                 }
             }
             .formStyle(.grouped)
@@ -440,14 +432,36 @@ struct HermesTaskDetail: View {
     }
 }
 
+extension HermesTaskDetail {
+    fileprivate func runRow(_ run: HermesRun, note: String) -> some View {
+        Button { open(run) } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(run.title).lineLimit(1)
+                    Text(note).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                if let started = run.started { Text(HermesTasks.clock(started)).foregroundStyle(.secondary) }
+                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 /// A run of a task as a chat that can't be answered, marked as such, with the task it probably came from.
 struct HermesRunView: View {
     let run: HermesRun, job: HermesJob?
+    /// "Probably from X", "Earlier run of X" or "Not assigned to a task".
+    let provenance: String
     let agent: ChatAgent
     let read: ([String: JSONValue]) async throws -> Msg
     let open: (String) -> Void, back: () -> Void
     @StateObject private var feed = ChatFeed()
     @State private var pinned = true
+    /// The answer's zurafa-widget block, folded under "Widget data" instead of raw JSON in the chat.
+    @State private var widget: String?
 
     var body: some View {
         let turns = feed.turns(live: false)
@@ -459,7 +473,7 @@ struct HermesRunView: View {
             .padding(.horizontal, 14).frame(height: 36)
             VStack(alignment: .leading, spacing: 2) {
                 Text("⏰ Scheduled run · read only").font(.callout.weight(.semibold))
-                Text([job.map { "Probably from \($0.name)" } ?? "Not assigned to a task", run.started.map { HermesTasks.clock($0) }]
+                Text([provenance, run.started.map { HermesTasks.clock($0) }]
                     .compactMap { $0 }.joined(separator: " · "))
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -471,12 +485,22 @@ struct HermesRunView: View {
                 Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary).font(.callout)
                     .padding(16).frame(maxWidth: .infinity, alignment: .leading)
             }
+            if let widget {
+                DisclosureGroup("Widget data") {
+                    ScrollView { Text(widget).font(.system(.caption, design: .monospaced)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
+                        .frame(maxHeight: 120)
+                }
+                .font(.caption).foregroundStyle(.secondary)
+                .padding(.horizontal, 16).padding(.bottom, 6)
+            }
             ChatList(turns: turns.indices.map { i in TurnView(turn: turns[i], agent: agent, live: false, last: i == turns.count - 1) },
                      earlier: nil, feed: feed, open: open, pinned: $pinned)
         }
         .task {
             do {
-                feed.publish(try await read(["type": .string("ui.hermes.run"), "session": .string(run.id)]).lines ?? [])
+                let (lines, widget) = HermesTasks.runLines(try await read(["type": .string("ui.hermes.run"), "session": .string(run.id)]).lines ?? [])
+                feed.publish(lines)
+                self.widget = widget
             } catch {
                 feed.problem = error.localizedDescription
             }

@@ -67,6 +67,7 @@ import XCTest
             ["id": "r-mails", "source": "cron", "title": "Mails today", "started_at": today(7) + 20],
             ["id": "r-server", "source": "cron", "title": "Server check", "started_at": now.addingTimeInterval(-4 * 3600 + 30).timeIntervalSince1970],
             ["id": "r-other", "source": "cron", "title": "Tidy the downloads folder", "started_at": today(22, plus: -1)],
+            ["id": "r-mails-1", "source": "cron", "title": "Mails today", "started_at": today(7, plus: -1) + 15],
         ]
     }
     static let chatLines = [
@@ -79,7 +80,7 @@ import XCTest
     static let runLines = [
         #"{"kind":"mode","mode":"full"}"#,
         #"{"kind":"user","id":"u1","text":"Read my inbox from the last 24 hours. Summarise what needs an answer today, what has a deadline this week, and what is only news.","at":"2026-12-30T06:00:20Z"}"#,
-        #"{"kind":"assistant","id":"a1","text":"**Needs an answer today**\n- Your landlord asks when the plumber can come in.\n\n**Deadline this week**\n- Invoice from the electrician, due 5 Jan.\n\n**News**\n- The meeting on Thursday moved to Friday.\n\n14 newsletters, nothing urgent.","at":"2026-12-30T06:01:05Z"}"#,
+        #"{"kind":"assistant","id":"a1","text":"**Needs an answer today**\n- Your landlord asks when the plumber can come in.\n\n**Deadline this week**\n- Invoice from the electrician, due 5 Jan.\n\n**News**\n- The meeting on Thursday moved to Friday.\n\n14 newsletters, nothing urgent.\n```zurafa-widget\n{\"v\":1,\"id\":\"mails\",\"type\":\"list\",\"title\":\"Mails today\",\"items\":[{\"text\":\"Invoice due 5 Jan\",\"state\":\"warn\"}],\"tint\":\"orange\"}\n```","at":"2026-12-30T06:01:05Z"}"#,
     ]
 
     static func reply(_ object: [String: Any]) throws -> Data { try JSONSerialization.data(withJSONObject: object) }
@@ -106,8 +107,10 @@ import XCTest
         guard let dir = ProcessInfo.processInfo.environment["ZURAFA_SHOTS"] else { throw XCTSkip("set ZURAFA_SHOTS to render") }
         let ws = Workspace(offline: true)
         let bars = ZurBarShotTests()
+        // ZURAFA_SHOT_SUFFIX=-v2 keeps an earlier round's shots.
+        let suffix = ProcessInfo.processInfo.environment["ZURAFA_SHOT_SUFFIX"] ?? ""
         for dark in [false, true] {
-            let s = dark ? "dark" : "light"
+            let s = (dark ? "dark" : "light") + suffix
             func panel(_ shown: HermesItem?, height: CGFloat = 600) -> some View {
                 HermesChat(feed: Self.feed(), shown: shown)
                     .frame(width: 720, height: height)

@@ -225,6 +225,23 @@ test('a Hermes run is probably from a task only with its exact name and a near s
   assert.equal(M.hermesOrigin(both, [...jobs, { ...jobs[0], id: 'j9' }]), null, 'two tasks fit: unassigned');
 });
 
+test('an older Hermes run with the exact name is an earlier run; a run chat folds its widget block', () => {
+  const jobs = M.hermesJobs(hermesRaw), at = M.hermesDate;
+  const old = { id: 'r2', title: 'Mails today', started: at('2026-12-29T06:00:00Z') };
+  assert.equal(M.hermesEarlier(old, jobs)?.id, 'j1');
+  assert.equal(M.hermesProvenance(old, jobs), 'Earlier run of Mails today');
+  const now = { id: 'r1', title: 'Mails today', started: at('2026-12-30T06:01:00Z') };
+  assert.equal(M.hermesEarlier(now, jobs), null);
+  assert.equal(M.hermesProvenance(now, jobs), 'Probably from Mails today');
+  assert.equal(M.hermesProvenance({ id: 'r4', title: 'Other', started: null }, jobs), 'Not assigned to a task');
+  const block = '{"v":1,"id":"mails","type":"stat","title":"Mails","value":"3"}';
+  const { lines, widget } = M.hermesRunLines(['{"kind":"mode","mode":"full"}', JSON.stringify({ kind: 'assistant', id: 'a', text: 'Done.\n```zurafa-widget\n' + block + '\n```' })]);
+  assert.equal(widget, block);
+  assert.equal(JSON.parse(lines[1]).text, 'Done.');
+  assert.equal(lines[0], '{"kind":"mode","mode":"full"}');
+  assert.deepEqual(M.hermesStripWidget('Hi\n```zurafa-widget\n{}'), { text: 'Hi\n```zurafa-widget\n{}', widget: null }, 'unclosed stays text');
+});
+
 test('Hermes runs are cron sessions, newest first', () => {
   const runs = M.hermesRuns({ data: [
     { id: 'c1', source: 'cron', title: 'Mails today', started_at: 1798610000 },

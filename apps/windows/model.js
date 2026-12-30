@@ -272,6 +272,46 @@
     return fits.length === 1 ? fits[0] : null;
   }
 
+  /** An earlier run of a task: its title holds the task's exact name (one task only), but it didn't start with the
+   *  task's last run. Shown as such, never acted on. */
+  function hermesEarlier(run, jobs) {
+    if (hermesOrigin(run, jobs)) return null;
+    const fits = jobs.filter((j) => j.name && run.title.includes(j.name));
+    return fits.length === 1 ? fits[0] : null;
+  }
+  /** What a run chat says it is: "Probably from X", "Earlier run of X", or "Not assigned to a task". */
+  function hermesProvenance(run, jobs) {
+    const p = hermesOrigin(run, jobs), e = !p && hermesEarlier(run, jobs);
+    return p ? `Probably from ${p.name}` : e ? `Earlier run of ${e.name}` : 'Not assigned to a task';
+  }
+  /** `text` without its fenced zurafa-widget blocks, and the last block's body; an unclosed block stays text. */
+  function hermesStripWidget(text) {
+    const kept = [];
+    let open = null, widget = null;
+    for (const line of text.split('\n')) {
+      const t = line.trim();
+      if (open) { if (t.startsWith('```')) { widget = open.join('\n'); open = null; } else open.push(line); }
+      else if (t.startsWith('```') && t.slice(3).trim().toLowerCase() === 'zurafa-widget') open = [];
+      else kept.push(line);
+    }
+    if (open) kept.push('```zurafa-widget', ...open);
+    return { text: kept.join('\n').trim(), widget };
+  }
+  /** A run's chat lines with the widget blocks taken out of the answers, and the block of its last answer, which the
+   *  run view folds under "Widget data" instead of raw JSON. */
+  function hermesRunLines(lines) {
+    let widget = null;
+    const out = lines.map((line) => {
+      let o;
+      try { o = JSON.parse(line); } catch { return line; }
+      if (o?.kind !== 'assistant' || typeof o.text !== 'string') return line;
+      const s = hermesStripWidget(o.text);
+      widget = s.widget;
+      return s.widget == null ? line : JSON.stringify({ ...o, text: s.text });
+    });
+    return { lines: out, widget };
+  }
+
   /** "07:00" today, "Tue 07:00" within a week, else "5 Jan 07:00"; in `timeZone`, this PC's by default. */
   function hermesClock(t, now = Date.now(), timeZone) {
     const parts = (x) => Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone, year: 'numeric', month: 'short', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
@@ -633,6 +673,6 @@
     return [...new Uint8Array(digest).slice(0, 6)].map((b) => b.toString(16).padStart(2, '0')).join('');
   }
 
-  root.Model = { optionsHash, answerFor, toastItems, approvalNote, unnamedTabs, paneNote, cardFocus, isAutoMode, pressOption, approvalKey, cardGone, alwaysOption, alwaysWarning, CODEX_RULES_WARNING, chatPages, pagesQuery, pagesEarlier, pagesTake, pagesPrepend, asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, hermesHost, hermesWidgetHelp, hermesWidgetExample, hermesDate, hermesJobs, hermesHealth, hermesTarget, hermesStatusText, hermesRuns, hermesPill, hermesGroups, hermesOrigin, hermesClock, zurId, zurNews, remoteTab, crewNews, zurLead, zurTree, zurTeam, zurBar, zurBarStatus, paneActions, ended, zurHome, zurWorkspace, zurSplit, zurRow, zurGoTo, zurClosing, zurCloseTab, zurInView, zurOpening, zurRail, zurDashboard, zurRequests, teamGroups, zurTeamGroups, teamPillText, teamAnswer, plainYes, noOption, dashboardLead, zurAge, zurHistory, typing, theme, shells, base, staleChats };
+  root.Model = { optionsHash, answerFor, toastItems, approvalNote, unnamedTabs, paneNote, cardFocus, isAutoMode, pressOption, approvalKey, cardGone, alwaysOption, alwaysWarning, CODEX_RULES_WARNING, chatPages, pagesQuery, pagesEarlier, pagesTake, pagesPrepend, asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, hermesHost, hermesWidgetHelp, hermesWidgetExample, hermesDate, hermesJobs, hermesHealth, hermesTarget, hermesStatusText, hermesRuns, hermesPill, hermesGroups, hermesOrigin, hermesEarlier, hermesProvenance, hermesStripWidget, hermesRunLines, hermesClock, zurId, zurNews, remoteTab, crewNews, zurLead, zurTree, zurTeam, zurBar, zurBarStatus, paneActions, ended, zurHome, zurWorkspace, zurSplit, zurRow, zurGoTo, zurClosing, zurCloseTab, zurInView, zurOpening, zurRail, zurDashboard, zurRequests, teamGroups, zurTeamGroups, teamPillText, teamAnswer, plainYes, noOption, dashboardLead, zurAge, zurHistory, typing, theme, shells, base, staleChats };
   if (typeof module !== 'undefined') module.exports = root.Model;
 })(globalThis);
