@@ -89,6 +89,34 @@ Chats you close on the Mac are hidden on the iPhone too, and chats you close on 
 
 While going directly, the iPhone notifies you only while the app is open, and Hermes still needs your Mac to see and control Zurafa.
 
+### The Hermes start screen
+
+With a key on the iPhone, the app checks your Mac and Hermes separately. When only Hermes answers, the app opens on Hermes' start screen: your agent's name, whether Hermes and the Mac can be reached, its scheduled tasks and its widgets, and a message field that starts a chat. Zurs, sessions and panes are left out until your Mac is back. When neither answers, the start screen shows what the iPhone kept, greyed out, with "Hermes isn't reachable. Is Tailscale on?".
+
+The app waits about 10 seconds before it switches, and never leaves an open chat, sheet or message you are typing. When your Mac comes back, a banner offers **Open Zurafa**; the next start opens the usual app. Without a key on the iPhone, there is no start screen.
+
+## Scheduled tasks
+
+Hermes runs tasks on a schedule itself (its cron jobs). Zurafa shows them read only: the pill under Hermes' name says how many there are and when the next one runs. The list shows active and paused tasks, whether the last run worked, the schedule, and where the answer goes ("→ Telegram"). A task's page shows its prompt, its status and its recent runs; a run opens as a chat you can read. To add, change, pause or remove a task, ask Hermes in the chat.
+
+Hermes doesn't say which task a run came from. Zurafa marks a run "probably from" a task only when its title holds the task's exact name and it started with the task's last run; other runs are listed as unassigned.
+
+## Widgets
+
+A scheduled task can leave a card on the iPhone's start screen: it ends its answer with a `zurafa-widget` block. Ask Hermes for such a task in the chat; **ⓘ** shows an example to copy:
+
+````
+```zurafa-widget
+{"v":1,"id":"mails","type":"list","title":"Mails today","items":[{"text":"Invoice due 5 Jan","state":"warn"}],"caption":"14 newsletters","tint":"orange","ask":"Show me the invoice","stale_after":"36h"}
+```
+````
+
+- Types: `stat` (`value`, `caption`), `list` (up to 5 `items` with `text` and `state`), `note` (`text`, up to 280 characters) and `progress` (`value` from 0 to 1, `caption`). `state` is `ok`, `warn` or `error`; `tint` is one of the avatar colours.
+- Only the last block of a scheduled run's last answer counts, never one in a chat. Text is plain and cut short; HTML, links and images are left out. At most 8 cards show.
+- A new widget asks first: "Add to start screen?". Until you add it, nothing of it shows. Remove a card from its menu.
+- Tapping a card puts its `ask` text into the message field; you send it yourself.
+- A card older than `stale_after` (36 hours unless it says) is marked stale.
+
 ## Activity and notifications
 
 Once an API key is saved, your agent's avatar sits in the Mac's top bar and in the iPhone's sessions and terminal toolbars. It bobs while Hermes is answering in any chat. Click it to open the chat Hermes is busy in, or the chat panel when it is idle.
