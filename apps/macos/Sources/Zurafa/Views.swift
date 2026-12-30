@@ -354,7 +354,7 @@ struct RootView: View {
                 }
             }
             if ws.hermesOpen {
-                HermesChat().frame(minWidth: 320, idealWidth: 420, maxWidth: 560)
+                HermesChat().frame(minWidth: 360, idealWidth: 640, maxWidth: 860)
             }
             if ws.captainsOpen {
                 CaptainsPanel().frame(minWidth: 320, idealWidth: 400, maxWidth: 560)
