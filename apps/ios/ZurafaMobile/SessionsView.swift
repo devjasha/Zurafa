@@ -28,7 +28,7 @@ struct SessionsView: View {
             .navigationTitle(zursOnly ? "Zurs" : title)
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: String.self) { id in
-                if id.hasPrefix("zur:") { CaptainDetail(id: String(id.dropFirst(4))) } else { TerminalScreen(id: id) }
+                if id.hasPrefix("zur:") { CaptainDetail(id: String(id.dropFirst(4))) } else if id == Self.hermes { HermesScreen() } else { TerminalScreen(id: id) }
             }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -53,8 +53,6 @@ struct SessionsView: View {
                 if #available(iOS 26, *), zursOnly { DefaultToolbarItem(kind: .search, placement: .bottomBar) }
             }
             .sheet(isPresented: $settings) { SettingsView() }
-            // Here, at the root, so the busy light and a tapped notification open it over any screen.
-            .sheet(isPresented: $mac.hermesOpen) { HermesScreen() }
             .sheet(isPresented: $captains.open) { CaptainsScreen() }
             .refreshable { mac.refreshHosts(); mac.resume() }
             .alert("Zurafa", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: { Text(error ?? "") }
@@ -64,6 +62,14 @@ struct SessionsView: View {
         .task(id: mac.openPane) {
             if let pane = mac.openPane { path = [pane]; mac.openPane = nil }
         }
+        // Hermes is pushed over whatever shows, from its button, the busy light or a notification.
+        .task(id: mac.hermesOpen) {
+            guard mac.hermesOpen else { return }
+            mac.hermesOpen = false
+            if !mac.hermesShown { path.append(Self.hermes) }
+        }
+        // Something open over the list: the app never leaves it for the Hermes start screen by itself.
+        .onChange(of: [path.isEmpty, settings, captains.open], initial: true) { HermesHome.shared.held = !path.isEmpty || settings || captains.open }
         // Keep trying while the app is open: the Mac may be asleep or off the tailnet for a while.
         .task(id: mac.state) {
             guard case .failed = mac.state else { return }
@@ -71,6 +77,9 @@ struct SessionsView: View {
             mac.resume()
         }
     }
+
+    /// The Hermes chat's place in the path, beside pane ids and "zur:ID".
+    static let hermes = "hermes:"
 
     private func newSession(remote: RemoteHost?) {
         Task {

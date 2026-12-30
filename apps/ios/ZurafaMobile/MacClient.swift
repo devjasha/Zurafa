@@ -32,9 +32,11 @@ import UserNotifications
     @Published var openPane: String?
     /// Hermes' state from the Mac (`working`, `name`, `avatar`, `color`, `hasKey`); nil until known.
     @Published private(set) var hermes: Msg?
-    /// The Hermes sheet, shown from the sessions screen for every screen, and the chat it shows.
+    /// Asks for the Hermes chat, from any screen: the sessions or start screen pushes it. `hermesChat` is the chat it shows.
     @Published var hermesOpen = false
     @Published var hermesChat: String?
+    /// The Hermes chat is on screen, so a run ending in it raises no banner.
+    @Published var hermesShown = false
     /// Each pane's last `terminal.preview_requested`, which its chat offers as a chip.
     @Published private(set) var previews: [String: PreviewRequest] = [:]
     /// This phone's APNs token, handed to the Mac so its notifications reach the phone.
@@ -350,7 +352,7 @@ extension MacClient {
         Task { _ = try? await request(["type": .string("push.register"), "device": .object(device)]) }
     }
 
-    /// Opens the Hermes sheet, on `chat` when given.
+    /// Opens the Hermes chat, on `chat` when given.
     func openHermes(chat: String?) {
         if let chat { hermesChat = chat }
         hermesOpen = true
@@ -366,7 +368,7 @@ extension MacClient {
         for (key, value) in [(HermesButton.nameKey, m.name), (HermesButton.avatarKey, m.avatar), (HermesButton.colorKey, m.color)] {
             if let value, value != UserDefaults.standard.string(forKey: key) { UserDefaults.standard.set(value, forKey: key) }
         }
-        guard let done = m.done, UIApplication.shared.applicationState == .active, !(hermesOpen && hermesChat == done.chat) else { return }
+        guard let done = m.done, UIApplication.shared.applicationState == .active, !(hermesShown && hermesChat == done.chat) else { return }
         let content = UNMutableNotificationContent()
         content.title = m.name ?? "Hermes"
         content.subtitle = done.failed ? "Failed · \(done.title)" : done.title

@@ -140,6 +140,59 @@ enum HermesKeychain {
         objectWillChange.send()
     }
 
+    /// The chat list on its own, for the start screen's ☰.
+    func chatList() async -> [HermesChatTab] {
+        await refresh()
+        return shown
+    }
+
+    // MARK: Tasks, runs and health: GET only, nothing in Hermes changes
+
+    /// Hermes' version from `/health`, nil when it doesn't answer within 5 s: the start screen's check.
+    func health() async -> String? {
+        #if DEBUG
+        if sample { return unreachable == nil ? "0.23.1" : nil }
+        #endif
+        guard configured else { return nil }
+        do {
+            var r = try request("GET", "/health")
+            r.timeoutInterval = 5
+            let (data, response) = try await session.data(for: r)
+            try await checked(response) { data }
+            reached()
+            return ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["version"] as? String ?? ""
+        } catch {
+            failed(error)
+            return nil
+        }
+    }
+
+    /// What the daemon's `ui.hermes.jobs` answers: the tasks (paused ones too), the latest runs and the version.
+    func tasks() async throws -> (jobs: Any, runs: Any, version: String?) {
+        #if DEBUG
+        if sample { return (HermesSamples.jobs, HermesSamples.runs, "0.23.1") }
+        #endif
+        do {
+            let jobs = try await call("GET", "/api/jobs?include_disabled=true")
+            // A Hermes without either still shows its tasks.
+            let runs = (try? await call("GET", "/api/sessions?source=cron&limit=50")) ?? [:]
+            let health = (try? await call("GET", "/health")) as? [String: Any]
+            reached()
+            return (jobs, runs, health?["version"] as? String)
+        } catch {
+            failed(error)
+            throw HermesFailure(Self.describe(error))
+        }
+    }
+
+    /// One session's stored messages: a run, to read or for its widget.
+    func messages(_ session: String) async throws -> Any {
+        #if DEBUG
+        if sample { return HermesSamples.messages[session] ?? [:] }
+        #endif
+        return try await call("GET", "/api/sessions/\(Self.path(session))/messages")
+    }
+
     // MARK: Settings
 
     /// Saves the address and the key (into the Keychain only), after the same checks as every request.
@@ -327,11 +380,13 @@ enum HermesKeychain {
     }
 
     #if DEBUG
+    var isSample: Bool { sample }
+
     /// Made-up chats for screenshots without Hermes or a Mac: `-sampleHermes chat|offline|settings|setup`.
     func preview(_ mode: String) {
         sample = true
         configured = mode != "setup"
-        unreachable = mode == "offline" ? HermesRules.unreachableText : nil
+        unreachable = mode.hasSuffix("offline") ? HermesRules.unreachableText : nil
         let line = { (o: [String: Any]) in HermesRules.line(o.merging(["id": HermesRules.id()]) { a, _ in a }) }
         tabs = [HermesChatTab(id: "s-rain", title: "A rainy Saturday in Hamburg", busy: false),
                 HermesChatTab(id: "s-mail", title: "Reply to the landlord", busy: false),
@@ -448,15 +503,32 @@ struct HermesSettings: View {
 }
 
 #if DEBUG
-/// `-sampleHermes chat|offline` shows the chat as it goes direct, `settings|setup` Settings → Hermes, without Hermes or a Mac;
-/// the app's init fills HermesDirect before anything reads it.
+/// `-sampleHermes chat|offline` shows the chat as it goes direct, `settings|setup` Settings → Hermes, `home|home-offline|home-macback`
+/// the start screen, `tasks|job|run|chats|info` the rest, without Hermes or a Mac; the app's init fills HermesDirect before anything reads it.
 struct SampleHermes: View {
     let mode: String
+    @ObservedObject private var tasks = HermesTasksFeed.shared
     var body: some View {
         Group {
-            if mode == "settings" || mode == "setup" { NavigationStack { HermesSettings() } } else { HermesScreen() }
+            switch mode {
+            case "settings", "setup": NavigationStack { HermesSettings() }
+            case "home", "home-offline", "home-macback": HermesHomeScreen()
+            case "tasks": NavigationStack { HermesTasksView() }
+            case "job": NavigationStack { if let job = tasks.jobs.first(where: { $0.id == "j1" }) { HermesJobDetail(job: job) } }
+            case "run": NavigationStack { if let run = tasks.runs.first { HermesRunScreen(run: run) } }
+            case "chats": NavigationStack { HermesChatList(chats: [HermesChatTab(id: "s-rain", title: "A rainy Saturday in Hamburg", busy: false),
+                                                                  HermesChatTab(id: "s-mail", title: "Reply to the landlord", busy: true),
+                                                                  HermesChatTab(id: "s-backup", title: "Why did the backup fail?", busy: false)],
+                                                           current: "s-rain", pick: { _ in }, close: { _ in }) }
+            case "info": HermesInfo()
+            default: NavigationStack { HermesScreen() }
+            }
         }
-        .onAppear { UserDefaults.standard.set("Hermes", forKey: HermesButton.nameKey) }
+        .task { await tasks.load() }
+        .onAppear {
+            UserDefaults.standard.set("Hermes", forKey: HermesButton.nameKey)
+            if mode.hasPrefix("home") { HermesHome.shared.preview(mode == "home-offline" ? .offline : .hermes, macBack: mode == "home-macback") }
+        }
     }
 }
 #endif

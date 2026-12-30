@@ -72,11 +72,12 @@ enum HermesTasks {
         }
     }
 
-    /// The cron sessions of `GET /api/sessions?source=cron` (or the daemon's `runs`), newest first.
+    /// The cron sessions of `GET /api/sessions?source=cron` (or the daemon's `runs`), newest first; nothing else.
     static func runs(_ raw: Any?) -> [HermesRun] {
         let list = raw as? [[String: Any]] ?? (raw as? [String: Any])?["data"] as? [[String: Any]] ?? []
         let runs = list.compactMap { s -> HermesRun? in
-            guard (s["source"] as? String).map({ $0 == "cron" }) ?? true, let id = string(s["id"]) else { return nil }
+            // Only what says it is a cron run: widgets are read from these alone.
+            guard s["source"] as? String == "cron", let id = string(s["id"]) else { return nil }
             let title = [s["title"], s["preview"]].compactMap { ($0 as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty }
             return HermesRun(id: id, title: title ?? "Run", started: date(s["started_at"]) ?? date(s["created_at"]) ?? date(s["last_active"]))
         }

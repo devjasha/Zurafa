@@ -220,4 +220,25 @@ final class HermesHomeTests: XCTestCase {
         k.update(mac: false, hermes: false, key: false, held: true, now: t0)
         XCTAssertEqual(k.shown, .normal)
     }
+
+    // MARK: The iPhone's sources
+
+    /// A widget's `ask` only ever fills the draft: the grid's one callback sets the draft, and no line that reads `ask`
+    /// sends anything. Nothing in Hermes is changed either: the iPhone's task and widget code only GETs.
+    func testAskIsNeverSentAndTasksAreOnlyRead() throws {
+        let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../ios/ZurafaMobile").standardized
+        let home = try String(contentsOf: dir.appendingPathComponent("HermesHome.swift"), encoding: .utf8)
+        XCTAssertTrue(home.contains("HermesWidgetGrid(cards: home.cards, ask: { draft = $0; composing = true })"))
+        XCTAssertEqual(home.components(separatedBy: "HermesWidgetGrid(cards:").count - 1, 1)
+        for line in home.split(separator: "\n") where line.range(of: #"(?<![A-Za-z])ask(?![A-Za-z])"#, options: .regularExpression) != nil {
+            XCTAssertFalse(line.contains("send(") || line.contains(".send") || line.contains("HermesDirect"), String(line))
+        }
+        let direct = try String(contentsOf: dir.appendingPathComponent("HermesDirect.swift"), encoding: .utf8)
+        let reads = direct.components(separatedBy: "// MARK: Tasks, runs and health")[1].components(separatedBy: "// MARK: Settings")[0]
+        XCTAssertFalse(["\"POST\"", "\"PUT\"", "\"DELETE\"", "\"PATCH\""].contains { reads.contains($0) }, "tasks, runs and health only GET")
+        let tasks = try String(contentsOf: dir.appendingPathComponent("HermesTasksView.swift"), encoding: .utf8)
+        for call in ["ui.hermes.pause", "ui.hermes.resume", "ui.hermes.trigger", "ui.hermes.delete", "\"POST\"", "\"DELETE\""] {
+            XCTAssertFalse(tasks.contains(call), "the task screens change nothing: \(call)")
+        }
+    }
 }

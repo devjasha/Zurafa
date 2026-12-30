@@ -33,6 +33,8 @@ struct ZurafaMobileApp: App {
         RootView()
             .onAppear { if !address.isEmpty { MacClient.shared.connect(to: address) } }
             .onChange(of: phase) { _, phase in if phase == .active { MacClient.shared.resume() } }
+            // Which screen shows: Hermes' health and the Mac, checked while the app is in front.
+            .task(id: phase) { if phase == .active { await HermesHome.shared.run() } }
             // Open, the Mac holds pushes back: a heartbeat its daemon trusts for 45 s; leaving says so at once.
             .task(id: phase) {
                 if phase == .active {
@@ -52,12 +54,14 @@ struct ZurafaMobileApp: App {
 struct RootView: View {
     @AppStorage("macAddress") private var address = ""
     @ObservedObject private var mac = MacClient.shared
+    @ObservedObject private var home = HermesHome.shared
     @Environment(\.colorScheme) private var scheme
     @State private var pairing: String?
 
     var body: some View {
         Group {
-            if address.isEmpty { ConnectView() } else { SessionsView() }
+            // Only Hermes in reach (or nothing, with Hermes set up here): the Hermes start screen.
+            if home.mode != .normal { HermesHomeScreen() } else if address.isEmpty { ConnectView() } else { SessionsView() }
         }
         .onOpenURL { url in
             guard let pair = Self.pairAddress(url), pair != address else { return }

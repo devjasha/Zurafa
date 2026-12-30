@@ -1,0 +1,437 @@
+import AgentChat
+import Network
+import SwiftUI
+
+/// Which screen the app shows (HermesHomeSwitch) and the start screen's widgets. With a Hermes key on this iPhone and no
+/// Mac in reach, the app becomes a Hermes app: its start screen, its chats, its tasks and the cards its tasks leave.
+@MainActor final class HermesHome: ObservableObject {
+    static let shared = HermesHome()
+    static let lastKey = "hermesHomeLast"
+    static let addedKey = "hermesWidgetsAdded"
+    static let declinedKey = "hermesWidgetsDeclined"
+
+    @Published private(set) var change: HermesHomeSwitch
+    /// Hermes answered its last `/health`.
+    @Published private(set) var hermesUp = false
+    /// The sessions screen has something open over its list (a pane, a Zur, a sheet): no switching away from it.
+    var held = false
+    @Published private(set) var sightings: [String: HermesSighting] = [:]
+    /// Ids the user added, in the order added, with the task's name then (no secrets: UserDefaults).
+    @Published private(set) var added: [[String]] = UserDefaults.standard.array(forKey: addedKey) as? [[String]] ?? []
+    @Published private(set) var declined: [String] = UserDefaults.standard.stringArray(forKey: declinedKey) ?? []
+    private var keyboard = false
+    private var pathChanged = true
+
+    var mode: HermesHomeMode { change.shown }
+    var cards: [HermesCard] { HermesWidgets.board(Array(sightings.values), added: added.compactMap(\.first), declined: Set(declined)) }
+
+    private static var cacheURL: URL { FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("hermes-widgets.json") }
+
+    init() {
+        let last = HermesHomeMode(rawValue: UserDefaults.standard.string(forKey: Self.lastKey) ?? "") ?? .normal
+        change = HermesHomeSwitch(last: last, key: HermesDirect.shared.configured)
+        if let data = try? Data(contentsOf: Self.cacheURL), let s = try? JSONDecoder().decode([String: HermesSighting].self, from: data) { sightings = s }
+        let center = NotificationCenter.default
+        center.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main) { _ in MainActor.assumeIsolated { HermesHome.shared.keyboard = true } }
+        center.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { _ in MainActor.assumeIsolated { HermesHome.shared.keyboard = false } }
+    }
+
+    /// While the app is in front: Hermes' health at once, then every 30 s and on network changes; the switch each second.
+    /// The Mac is tried again too, as the sessions screen does, so its return can raise the banner.
+    func run() async {
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { _ in Task { @MainActor in HermesHome.shared.pathChanged = true } }
+        monitor.start(queue: .main)
+        defer { monitor.cancel() }
+        var checked = Date.distantPast
+        pathChanged = true
+        while !Task.isCancelled {
+            if pathChanged || Date().timeIntervalSince(checked) >= 30 {
+                (pathChanged, checked) = (false, Date())
+                if HermesDirect.shared.configured { hermesUp = await HermesDirect.shared.health() != nil }
+                if mode != .normal, MacClient.shared.state != .connected, MacClient.shared.state != .connecting { MacClient.shared.resume() }
+            }
+            evaluate()
+            try? await Task.sleep(for: .seconds(1))
+        }
+    }
+
+    func evaluate() {
+        var next = change
+        next.update(mac: MacClient.shared.state == .connected, hermes: hermesUp, key: HermesDirect.shared.configured, held: held || keyboard, now: Date())
+        if next != change { change = next }
+        UserDefaults.standard.set(next.saved.rawValue, forKey: Self.lastKey)
+    }
+
+    func openZurafa() {
+        change.openZurafa()
+        UserDefaults.standard.set(change.saved.rawValue, forKey: Self.lastKey)
+    }
+
+    // MARK: Widgets
+
+    /// Reads each run not read yet, once: its widget, if any (only the newest 20, newest first).
+    func refreshWidgets(_ runs: [HermesRun]) async {
+        #if DEBUG
+        if HermesDirect.shared.isSample { return }
+        #endif
+        guard HermesDirect.shared.configured else { return }
+        for run in runs.prefix(20) where sightings[run.id] == nil {
+            guard let messages = try? await HermesDirect.shared.messages(run.id) else { continue }
+            // HermesTasks.runs keeps only sessions that say source=cron.
+            sightings[run.id] = HermesSighting(session: run.id, title: run.title, started: run.started, found: HermesWidgets.found(messages: messages, source: "cron"))
+        }
+        // shortcut: keeps the runs Hermes still lists, or the last 60 offline; enough for eight cards.
+        let listed = Set(runs.map(\.id))
+        if !listed.isEmpty { sightings = sightings.filter { listed.contains($0.key) } }
+        try? JSONEncoder().encode(sightings).write(to: Self.cacheURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    func add(_ w: HermesWidget, from s: HermesSighting) {
+        added.removeAll { $0.first == w.id }
+        added.append([w.id, HermesWidgets.name(s.title)])
+        UserDefaults.standard.set(added, forKey: Self.addedKey)
+    }
+
+    /// Not now, and remove: both take the approval away and ask no more, until ⓘ asks again.
+    func decline(_ id: String) {
+        added.removeAll { $0.first == id }
+        if !declined.contains(id) { declined.append(id) }
+        UserDefaults.standard.set(added, forKey: Self.addedKey)
+        UserDefaults.standard.set(declined, forKey: Self.declinedKey)
+    }
+
+    func askAgain() {
+        declined = []
+        UserDefaults.standard.removeObject(forKey: Self.declinedKey)
+    }
+
+    #if DEBUG
+    func preview(_ mode: HermesHomeMode, macBack: Bool) {
+        var s = HermesHomeSwitch(last: mode, key: true)
+        if macBack { s.update(mac: true, hermes: true, key: true, held: false, now: Date()) }
+        (change, hermesUp, sightings, added, declined) = (s, mode == .hermes, HermesSamples.sightings, HermesSamples.added, [])
+    }
+    #endif
+}
+
+/// The Hermes start screen: the app when only Hermes answers (greyed out from the cache when nothing does). Title, the
+/// two connections, the task pill, Hermes' widgets and a composer; Zurs, panes and the team are left out, not listed as errors.
+struct HermesHomeScreen: View {
+    enum Route: Hashable { case chat(String?, send: Bool), chats, tasks }
+    @ObservedObject private var home = HermesHome.shared
+    @ObservedObject private var tasks = HermesTasksFeed.shared
+    @ObservedObject private var mac = MacClient.shared
+    @AppStorage(HermesButton.nameKey) private var name = "Hermes"
+    @AppStorage(HermesButton.avatarKey) private var avatar = ""
+    @AppStorage(HermesButton.colorKey) private var color = ""
+    @AppStorage("draft.hermes") private var draft = ""
+    @FocusState private var composing: Bool
+    @State private var path: [Route] = []
+    @State private var chats: [HermesChatTab] = []
+    @State private var info = false
+    @State private var settings = false
+    @Environment(\.scenePhase) private var phase
+
+    private var offline: Bool { home.mode == .offline }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack(spacing: 12) {
+                        PixelAvatarView(avatar: avatar, color: color).frame(width: 44, height: 44)
+                        Text(name).font(.largeTitle.bold()).lineLimit(1)
+                        Spacer(minLength: 0)
+                        Button("Chats", systemImage: "line.3.horizontal") { path.append(.chats) }
+                            .labelStyle(.iconOnly).font(.title2).buttonStyle(.plain)
+                    }
+                    HStack(spacing: 8) {
+                        chip(name, on: !offline && home.hermesUp)
+                        chip("Mac", on: mac.state == .connected)
+                        Spacer(minLength: 0)
+                    }
+                    HermesTaskPill { path.append(.tasks) }
+                    HermesWidgetGrid(cards: home.cards, ask: { draft = $0; composing = true })
+                    if home.cards.isEmpty {
+                        Text("Cards from Hermes' scheduled tasks show here. Tap ⓘ to see how to ask Hermes for one.")
+                            .font(.footnote).foregroundStyle(.secondary).padding(.top, 8)
+                    }
+                }
+                .padding(.horizontal, 16).padding(.vertical, 8)
+                .saturation(offline ? 0 : 1).opacity(offline ? 0.55 : 1)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .refreshable { await reload() }
+            .safeAreaInset(edge: .top) { banner }
+            .safeAreaInset(edge: .bottom) {
+                PhoneComposer(draft: $draft, focus: $composing, placeholder: "Message \(name)…", pane: HermesDirect.pane, caption: tasks.route,
+                              send: { path.append(.chat(nil, send: true)) }) { EmptyView() }
+                    .disabled(offline)
+                    .padding(.horizontal, 12).padding(.bottom, 8)
+            }
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { Button("Settings", systemImage: "gearshape") { settings = true } }
+                ToolbarItem(placement: .topBarTrailing) { Button("About Hermes", systemImage: "info.circle") { info = true } }
+            }
+            .navigationDestination(for: Route.self) { route in
+                switch route {
+                case .chat(let chat, let send): HermesScreen(chat: chat, sendDraft: send)
+                case .chats: HermesChatList(chats: chats, current: nil, pick: { path.append(.chat($0, send: false)) }, close: nil)
+                    .task { chats = await HermesDirect.shared.chatList() }
+                case .tasks: HermesTasksView()
+                }
+            }
+            .sheet(isPresented: $info) { HermesInfo() }
+            .sheet(isPresented: $settings) { SettingsView() }
+        }
+        .task(id: phase) { if phase == .active { await reload() } }
+        // A notification or the busy light opens a chat here too.
+        .task(id: mac.hermesOpen) {
+            guard mac.hermesOpen else { return }
+            mac.hermesOpen = false
+            path = [.chat(mac.hermesChat, send: false)]
+        }
+    }
+
+    private func reload() async {
+        await tasks.load()
+        await home.refreshWidgets(tasks.runs)
+    }
+
+    @ViewBuilder private var banner: some View {
+        if home.change.macBack {
+            HStack {
+                Label("Your Mac is back", systemImage: "laptopcomputer")
+                Spacer()
+                Button("Open Zurafa") { home.openZurafa() }.buttonStyle(.borderedProminent).controlSize(.small)
+            }
+            .font(.footnote).padding(.horizontal, 16).padding(.vertical, 8).background(.tint.opacity(0.12))
+        } else if offline {
+            VStack(spacing: 2) {
+                Label(HermesRules.unreachableText, systemImage: "wifi.exclamationmark")
+                if let at = tasks.at { Text("As of \(HermesTasks.clock(at))").foregroundStyle(.secondary) }
+            }
+            .font(.footnote).frame(maxWidth: .infinity).padding(.vertical, 8).background(.yellow.opacity(0.18))
+        }
+    }
+
+    private func chip(_ title: String, on: Bool) -> some View {
+        HStack(spacing: 5) {
+            Circle().fill(on ? Color.green : Color.clear).overlay(Circle().strokeBorder(on ? Color.green : Color.secondary, lineWidth: 1.5)).frame(width: 8, height: 8)
+            Text(title).font(.subheadline)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 4)
+        .background(Color(uiColor: .secondarySystemFill), in: Capsule())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(title) \(on ? "reachable" : "not reachable")")
+    }
+}
+
+/// The cards: numbers and progress two to a row, lists, notes and questions across.
+struct HermesWidgetGrid: View {
+    let cards: [HermesCard]
+    let ask: (String) -> Void
+    var body: some View {
+        VStack(spacing: 10) {
+            ForEach(Self.rows(cards), id: \.first!.id) { row in
+                HStack(alignment: .top, spacing: 10) { ForEach(row) { HermesCardView(card: $0, ask: ask) } }
+            }
+        }
+    }
+
+    static func rows(_ cards: [HermesCard]) -> [[HermesCard]] {
+        var rows: [[HermesCard]] = []
+        for c in cards {
+            if Self.small(c), let last = rows.last, last.count == 1, Self.small(last[0]) { rows[rows.count - 1].append(c) } else { rows.append([c]) }
+        }
+        return rows
+    }
+
+    private static func small(_ c: HermesCard) -> Bool {
+        if case .widget(let w, _, _) = c { return w.kind == .stat || w.kind == .progress }
+        return false
+    }
+}
+
+/// One card. A widget's text is plain (`verbatim`): nothing in it is a link or Markdown. A tap puts its `ask` into the
+/// composer, shown whole; it is never sent by itself.
+struct HermesCardView: View {
+    let card: HermesCard
+    let ask: (String) -> Void
+    @ObservedObject private var home = HermesHome.shared
+
+    var body: some View {
+        switch card {
+        case .widget(let w, let s, let stale):
+            let tint = w.tint.map { Color(hex: UInt32(PixelAvatar.rgb($0))) } ?? .accentColor
+            Button { if let a = w.ask { ask(a) } } label: {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        Text(verbatim: w.title).font(.caption.weight(.semibold)).foregroundStyle(tint).lineLimit(1)
+                        Spacer(minLength: 0)
+                        if stale { Text("stale").font(.caption2).foregroundStyle(.secondary).padding(.horizontal, 5).background(Color(uiColor: .tertiarySystemFill), in: Capsule()) }
+                        else if let at = s.started { Text(HermesTasks.clock(at)).font(.caption2).foregroundStyle(.secondary) }
+                    }
+                    content(w, tint: tint)
+                    if let c = w.caption { Text(verbatim: c).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(alignment: .leading) { Capsule().fill(tint).frame(width: 3).padding(.vertical, 10) }
+                .opacity(stale ? 0.7 : 1)
+            }
+            .buttonStyle(.plain)
+            .contextMenu {
+                if let a = w.ask { Button("Ask: \(a)", systemImage: "text.bubble") { ask(a) } }
+                Button("Remove from Start Screen", systemImage: "minus.circle", role: .destructive) { home.decline(w.id) }
+            }
+            .accessibilityHint(w.ask.map { "Puts “\($0)” into the message box" } ?? "")
+        case .approve(let w, let s):
+            VStack(alignment: .leading, spacing: 8) {
+                Text("New widget “\(w.title)” from \(s.title)").font(.subheadline)
+                Text("Add to start screen?").font(.footnote).foregroundStyle(.secondary)
+                HStack {
+                    Button("Add") { home.add(w, from: s) }.buttonStyle(.borderedProminent)
+                    Button("Not Now") { home.decline(w.id) }.buttonStyle(.bordered)
+                }
+                .controlSize(.small)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.secondary.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
+        case .unreadable(let s):
+            Label { VStack(alignment: .leading) { Text("Widget couldn't be read"); Text(verbatim: s.title).font(.caption).foregroundStyle(.secondary) } } icon: { Image(systemName: "exclamationmark.triangle") }
+                .font(.footnote).frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+    }
+
+    @ViewBuilder private func content(_ w: HermesWidget, tint: Color) -> some View {
+        switch w.kind {
+        case .stat: Text(verbatim: w.value ?? "").font(.title.bold()).foregroundStyle(Self.color(w.state) ?? .primary).lineLimit(1).minimumScaleFactor(0.6)
+        case .progress:
+            ProgressView(value: w.progress ?? 0).tint(tint)
+            Text("\(Int(((w.progress ?? 0) * 100).rounded())) %").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+        case .note: Text(verbatim: w.text ?? "").font(.callout)
+        case .list:
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(Array(w.items.enumerated()), id: \.offset) { _, item in
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Circle().fill(Self.color(item.state) ?? .secondary.opacity(0.5)).frame(width: 6, height: 6)
+                        Text(verbatim: item.text).font(.callout).lineLimit(2)
+                    }
+                }
+            }
+        }
+    }
+
+    static func color(_ state: String?) -> Color? { ["ok": Color.green, "warn": .orange, "error": .red][state ?? ""] }
+}
+
+/// ⓘ: how Hermes is reached, and how to ask it for a card on the start screen.
+struct HermesInfo: View {
+    @ObservedObject private var tasks = HermesTasksFeed.shared
+    @ObservedObject private var home = HermesHome.shared
+    @ObservedObject private var direct = HermesDirect.shared
+    @AppStorage(HermesButton.nameKey) private var name = "Hermes"
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    LabeledContent("Route", value: tasks.route)
+                    if direct.configured { LabeledContent("Status", value: direct.unreachable == nil && home.hermesUp ? "Reachable" : "Not reachable") }
+                    NavigationLink("Hermes Settings") { HermesSettings() }
+                } footer: {
+                    Text("\(name)'s memory and tasks live in Hermes. Zurafa reads its tasks and runs; to change a task, ask \(name) in the chat.")
+                }
+                Section {
+                    Text(HermesTasks.widgetHelp)
+                    Text(verbatim: HermesTasks.widgetExample).font(.caption.monospaced()).textSelection(.enabled)
+                    Button("Copy Example", systemImage: "doc.on.doc") { UIPasteboard.general.string = HermesTasks.widgetExample }
+                } header: { Text("Widgets") } footer: {
+                    Text("Types: stat, list, note, progress. A new widget asks before it shows; tapping one puts its question into the message box, and you send it yourself.")
+                }
+                if !home.declined.isEmpty {
+                    Section { Button("Ask Again About Declined Widgets") { home.askAgain() } }
+                }
+            }
+            .navigationTitle(name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+    }
+}
+
+/// Hermes' chats on their own screen, newest first; New Chat on top.
+struct HermesChatList: View {
+    let chats: [HermesChatTab]
+    let current: String?
+    /// nil: a new chat.
+    let pick: (String?) -> Void
+    /// Hides a chat (its session stays in Hermes); nil offers no closing.
+    let close: ((String) -> Void)?
+    var body: some View {
+        List {
+            Button("New Chat", systemImage: "square.and.pencil") { pick(nil) }
+            Section("Chats") {
+                ForEach(chats) { chat in
+                    Button { pick(chat.id) } label: {
+                        HStack {
+                            Label(chat.title, systemImage: chat.busy ? "ellipsis.bubble" : "bubble.left").foregroundStyle(Color.primary)
+                            Spacer()
+                            if chat.id == current { Image(systemName: "checkmark").foregroundStyle(.tint) }
+                        }
+                    }
+                    .swipeActions { if let close { Button("Close", role: .destructive) { close(chat.id) } } }
+                }
+            }
+        }
+        .navigationTitle("Chats")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+#if DEBUG
+/// Made-up tasks, runs and cards for the samples and shots: no Hermes, no Mac.
+enum HermesSamples {
+    static let now = Date()
+    static func iso(_ hoursFromNow: Double) -> String { ISO8601DateFormatter().string(from: now.addingTimeInterval(hoursFromNow * 3600)) }
+    static var jobs: Any {
+        ["jobs": [
+            ["id": "j1", "name": "Mails today", "prompt": "Sum up today's mail: what is important, what can wait. End with a zurafa-widget list block.", "schedule_display": "daily 07:00",
+             "timezone": "Europe/Berlin", "enabled": true, "state": "scheduled", "next_run_at": iso(20), "last_run_at": iso(-4), "last_status": "ok", "deliver": "telegram:1",
+             "latest_execution": ["status": "ok", "started_at": iso(-4)]],
+            ["id": "j2", "name": "Server check", "prompt": "Check the backup and the disks.", "schedule_display": "every 6 h", "enabled": true, "state": "scheduled",
+             "next_run_at": iso(2), "last_run_at": iso(-4.1), "last_status": "error", "last_error": "Backup failed: disk full", "failure_streak": 2],
+            ["id": "j3", "name": "Running plan", "schedule_display": "Mon 09:00", "enabled": true, "state": "scheduled", "next_run_at": iso(100), "last_run_at": iso(-70), "last_status": "ok"],
+            ["id": "j4", "name": "Weekly report", "schedule_display": "Fri 17:00", "enabled": false, "state": "paused"],
+        ]]
+    }
+    static var runs: Any {
+        ["data": [
+            ["id": "r1", "source": "cron", "title": "Mails today", "started_at": iso(-4)],
+            ["id": "r2", "source": "cron", "title": "Server check", "started_at": iso(-4.1)],
+            ["id": "r3", "source": "cron", "title": "Inbox digest", "started_at": iso(-6)],
+            ["id": "r4", "source": "cron", "title": "Mails today", "started_at": iso(-28)],
+        ]]
+    }
+    static let messages: [String: Any] = ["r1": ["data": [
+        ["role": "user", "content": "Sum up today's mail."],
+        ["role": "assistant", "content": "3 important mails: an invoice due 5 Jan, a meeting moved to Friday, a parcel tomorrow. The rest are 14 newsletters.\n```zurafa-widget\n{\"v\":1,\"id\":\"mails\",\"type\":\"list\",\"title\":\"Mails today\",\"items\":[{\"text\":\"Invoice due 5 Jan\",\"state\":\"warn\"},{\"text\":\"Meeting moved to Friday\",\"state\":\"ok\"},{\"text\":\"Parcel arrives tomorrow\"}],\"caption\":\"14 newsletters, nothing urgent\",\"tint\":\"orange\",\"ask\":\"Show me the invoice\"}\n```"],
+    ]]]
+    static var sightings: [String: HermesSighting] {
+        let w = { (session: String, title: String, hours: Double, json: String) in
+            (session, HermesSighting(session: session, title: title, started: now.addingTimeInterval(-hours * 3600), found: HermesWidgets.parse(json)))
+        }
+        return Dictionary(uniqueKeysWithValues: [
+            w("r1", "Mails today", 4, #"{"v":1,"id":"mails","type":"list","title":"Mails today","items":[{"text":"Invoice due 5 Jan","state":"warn"},{"text":"Meeting moved to Friday","state":"ok"},{"text":"Parcel arrives tomorrow"}],"caption":"14 newsletters, nothing urgent","tint":"orange","ask":"Show me the invoice"}"#),
+            w("r2", "Server check", 4.1, #"{"v":1,"id":"server","type":"stat","title":"Server","value":"1 error","state":"error","caption":"Backup failed","tint":"red","ask":"Why did the backup fail?"}"#),
+            w("r5", "Running plan", 70, #"{"v":1,"id":"runs","type":"progress","title":"Running · week","value":0.6,"caption":"3 of 5 runs","tint":"green"}"#),
+            w("r6", "Note", 50, #"{"v":1,"id":"note","type":"note","title":"Reminder","text":"Renew the passport before March.","tint":"blue"}"#),
+            w("r3", "Inbox digest", 6, #"{"v":1,"id":"digest","type":"stat","title":"Inbox digest","value":"12"}"#),
+        ])
+    }
+    static let added = [["mails", "Mails today"], ["server", "Server check"], ["runs", "Running plan"], ["note", "Note"]]
+}
+#endif

@@ -98,11 +98,17 @@ import SwiftUI
     }
 }
 
-/// A plain chat with Hermes, presented as a sheet from the sessions list and from a pane.
+/// A chat with Hermes, pushed like a Zur's: avatar, name and status on top with ⓘ, the task pill under it, the chats on a
+/// screen of their own, and the way to Hermes under the composer.
 struct HermesScreen: View {
+    /// The chat to open; nil opens the one a notification named, else the newest.
+    var chat: String? = nil
+    /// The start screen's composer: sends the draft in a new chat at once.
+    var sendDraft = false
     @StateObject private var feed = HermesFeed()
     @ObservedObject private var mac = MacClient.shared
     @ObservedObject private var direct = HermesDirect.shared
+    @ObservedObject private var tasks = HermesTasksFeed.shared
     @AppStorage(HermesButton.nameKey) private var name = "Hermes"
     @AppStorage(HermesButton.avatarKey) private var avatar = ""
     @AppStorage(HermesButton.colorKey) private var color = ""
@@ -111,88 +117,114 @@ struct HermesScreen: View {
     @State private var problem: String?
     /// Photos and image files already on the Mac, sent as `images` with the next message.
     @State private var images: [Attached] = []
-    @Environment(\.dismiss) private var dismiss
+    @State private var started = false
+    @State private var listOpen = false
+    @State private var tasksOpen = false
+    @State private var info = false
+
+    /// ready, answering or unreachable, as a Zur's header says its state.
+    private var status: String {
+        feed.busy ? "answering" : (direct.configured ? direct.unreachable : feed.error) != nil ? "unreachable" : "ready"
+    }
 
     var body: some View {
         let turns = feed.log.turns(live: feed.busy)
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    if let error = feed.error, turns.isEmpty {
-                        ContentUnavailableView {
-                            Label { Text(name) } icon: { PixelAvatarView(avatar: avatar, color: color).frame(width: 48, height: 48) }
-                        } description: {
-                            Text(error + "\n" + (direct.configured ? "Check Settings → Hermes on this iPhone." : "Set up Hermes in Zurafa's Settings on your Mac."))
-                        }
-                    }
-                    ForEach(Array(turns.enumerated()), id: \.element.id) { i, turn in
-                        PhoneTurn(turn: turn, name: name, program: .shell, live: feed.busy && i == turns.count - 1, record: nil, dir: nil)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                if let error = feed.error, turns.isEmpty {
+                    ContentUnavailableView {
+                        Label { Text(name) } icon: { PixelAvatarView(avatar: avatar, color: color).frame(width: 48, height: 48) }
+                    } description: {
+                        Text(error + "\n" + (direct.configured ? "Check Settings → Hermes on this iPhone."
+                                                               : "Hermes goes through your Mac here. Settings → Hermes can connect this iPhone to Hermes directly."))
                     }
                 }
-                .padding(.horizontal, 16).padding(.vertical, 12)
-                .environment(\.pixelAvatar, (avatar, color))
+                ForEach(Array(turns.enumerated()), id: \.element.id) { i, turn in
+                    PhoneTurn(turn: turn, name: name, program: .tool("Hermes"), live: feed.busy && i == turns.count - 1, record: nil, dir: nil)
+                }
             }
-            .defaultScrollAnchor(.bottom)
-            .scrollDismissesKeyboard(.interactively)
-            // Direct and Hermes out of reach: the last history stays, the draft stays in the composer, nothing is queued.
-            .safeAreaInset(edge: .top) {
+            .padding(.horizontal, 16).padding(.vertical, 12)
+            .environment(\.pixelAvatar, (avatar, color))
+        }
+        .defaultScrollAnchor(.bottom)
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .top) {
+            VStack(spacing: 6) {
+                HermesTaskPill { tasksOpen = true }
+                // Direct and Hermes out of reach: the last history stays, the draft stays in the composer, nothing is queued.
                 if direct.configured, let banner = direct.unreachable, !turns.isEmpty {
                     Label(banner, systemImage: "wifi.exclamationmark")
                         .font(.footnote).frame(maxWidth: .infinity).padding(.vertical, 8)
                         .background(.yellow.opacity(0.18))
                 }
             }
-            .safeAreaInset(edge: .bottom) {
-                VStack(alignment: .leading, spacing: 6) {
-                    if let problem { Text(problem).font(.footnote).foregroundStyle(.red).padding(.horizontal, 10) }
-                    PhoneComposer(draft: $draft, focus: $composing, placeholder: "Ask Hermes anything", pane: direct.configured ? HermesDirect.pane : nil, send: send, images: $images) { EmptyView() }
-                        .disabled(feed.busy)
-                }
-                .padding(.horizontal, 12).padding(.bottom, 8)
+            .padding(.top, 4)
+        }
+        .safeAreaInset(edge: .bottom) {
+            VStack(alignment: .leading, spacing: 6) {
+                if let problem { Text(problem).font(.footnote).foregroundStyle(.red).padding(.horizontal, 10) }
+                PhoneComposer(draft: $draft, focus: $composing, placeholder: "Message \(name)…", pane: direct.configured ? HermesDirect.pane : nil,
+                              caption: tasks.route, send: send, images: $images) { EmptyView() }
+                    .disabled(feed.busy)
             }
-            .navigationTitle(name)
-            .navigationBarTitleDisplayMode(.inline)
-            // The chats, switched from the title as the Mac does with its tabs.
-            .toolbarTitleMenu {
-                Picker("Chats", selection: Binding(get: { feed.chat }, set: { feed.show($0) })) {
-                    ForEach(feed.chats) { chat in
-                        Label(chat.title, systemImage: chat.busy ? "ellipsis.bubble" : "bubble.left").tag(Optional(chat.id))
+            .padding(.horizontal, 12).padding(.bottom, 8)
+        }
+        .navigationTitle(name)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                HStack(spacing: 8) {
+                    WorkingAvatar(avatar: avatar, color: color, working: feed.busy).frame(width: 26, height: 26)
+                        .overlay(alignment: .bottomTrailing) {
+                            Circle().fill(status == "unreachable" ? Color.orange : status == "answering" ? .blue : .green).frame(width: 8, height: 8)
+                        }
+                    VStack(alignment: .leading, spacing: 0) {
+                        HStack(spacing: 6) {
+                            Text(name).font(.headline)
+                            if direct.configured {
+                                Text("Direct").font(.caption2.weight(.semibold)).foregroundStyle(.tint)
+                                    .padding(.horizontal, 6).padding(.vertical, 1).background(.tint.opacity(0.15), in: Capsule())
+                                    .accessibilityLabel("Talking to Hermes directly, without the Mac")
+                            }
+                        }
+                        Text(status).font(.caption2).foregroundStyle(.secondary)
                     }
                 }
-                Button("Close This Chat", systemImage: "xmark", role: .destructive) {
-                    Task {
-                        do { try await feed.close(); problem = nil } catch { problem = error.localizedDescription }
-                    }
-                }
-                .disabled(feed.chat == nil)
+                .accessibilityElement(children: .combine)
             }
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    HStack(spacing: 6) {
-                        PixelAvatarView(avatar: avatar, color: color).frame(width: 20, height: 20)
-                        Text(name).font(.headline)
-                        if direct.configured {
-                            Text("Direct").font(.caption2.weight(.semibold)).foregroundStyle(.tint)
-                                .padding(.horizontal, 6).padding(.vertical, 2).background(.tint.opacity(0.15), in: Capsule())
-                                .accessibilityLabel("Talking to Hermes directly, without the Mac")
-                        }
-                    }
-                }
-                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
-                ToolbarItem(placement: .primaryAction) {
-                    Button("New Chat", systemImage: "square.and.pencil") {
-                        Task {
-                            do { try await feed.newChat(); problem = nil } catch { problem = error.localizedDescription }
-                        }
-                    }
-                }
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button("Chats", systemImage: "line.3.horizontal") { listOpen = true }
+                Button("About Hermes", systemImage: "info.circle") { info = true }
             }
         }
+        .navigationDestination(isPresented: $listOpen) {
+            HermesChatList(chats: feed.chats, current: feed.chat, pick: { id in
+                listOpen = false
+                Task {
+                    do { if let id { feed.show(id) } else { try await feed.newChat() }; problem = nil } catch { problem = error.localizedDescription }
+                }
+            }, close: { id in
+                Task {
+                    if id != feed.chat { feed.show(id) }
+                    do { try await feed.close(); problem = nil } catch { problem = error.localizedDescription }
+                }
+            })
+        }
+        .navigationDestination(isPresented: $tasksOpen) { HermesTasksView() }
+        .sheet(isPresented: $info) { HermesInfo() }
         .task {
-            if let chat = mac.hermesChat { feed.show(chat) }
+            mac.hermesShown = true
+            guard !started else { return feed.start() }
+            started = true
+            if let chat = chat ?? mac.hermesChat { feed.show(chat) }
             feed.start()
+            if sendDraft {
+                do { try await feed.newChat() } catch { problem = error.localizedDescription }
+                send()
+            }
+            await tasks.load()
         }
-        .onDisappear { feed.stop() }
+        .onDisappear { feed.stop(); mac.hermesShown = false }
         // The busy light and notifications open a chat through `mac.hermesChat`, and read it to know which one shows.
         .onChange(of: feed.chat) { _, chat in mac.hermesChat = chat }
         .onChange(of: mac.hermesChat) { _, chat in if let chat, chat != feed.chat { feed.show(chat) } }
@@ -224,11 +256,17 @@ struct HermesButton: View {
     @AppStorage(nameKey) private var name = "Hermes"
     @AppStorage(avatarKey) private var avatar = ""
     @AppStorage(colorKey) private var color = ""
+    @ObservedObject private var mac = MacClient.shared
+    @ObservedObject private var direct = HermesDirect.shared
+    @ObservedObject private var home = HermesHome.shared
     var body: some View {
-        Button { MacClient.shared.openHermes(chat: nil) } label: {
-            Label { Text(name) } icon: { PixelAvatarView(avatar: avatar, color: color).frame(width: 20, height: 20) }
-        }
+        // Mac only (Hermes not set up, or out of reach with a key here): no button.
+        if direct.configured ? home.hermesUp : mac.hermes?.hasKey == true {
+            Button { MacClient.shared.openHermes(chat: nil) } label: {
+                Label { Text(name) } icon: { PixelAvatarView(avatar: avatar, color: color).frame(width: 20, height: 20) }
+            }
             .keyboardShortcut("h", modifiers: [.command, .shift])
+        }
     }
 }
 
