@@ -6,43 +6,184 @@ import UniformTypeIdentifiers
 // Experimental: a chat with the user's Hermes Agent (Nous Research). The daemon talks to Hermes and keeps
 // the API key; this file is the whole Mac side, so removing the feature starts here.
 
-/// ⇧⌘H: the Hermes chat beside the panes, read from the daemon like a remote pane's chat.
+/// What the Hermes panel's main area shows: a chat, a scheduled task, or one of the tasks' runs.
+enum HermesItem: Hashable { case chat(String), job(String), run(String) }
+
+/// ⇧⌘H: the Hermes chat beside the panes, read from the daemon like a remote pane's chat, laid out like a Zur's:
+/// a header with its status, a sidebar of chats and scheduled tasks, and the route under the composer.
+/// Tasks are read only: Zurafa shows them, Hermes makes them when asked in the chat.
 struct HermesChat: View {
     @EnvironmentObject var ws: Workspace
     @Environment(\.openWindow) private var openWindow
     /// Its own feed, not `PaneFeed.of`: `PaneFeed.keep` stops feeds whose pane is gone, and Hermes has no pane.
-    @StateObject private var feed = PaneFeed()
+    @StateObject private var feed: PaneFeed
     @State private var draft = ""
     /// Image files going with the next message; the daemon reads them, so they stay paths on this Mac.
     @State private var images: [URL] = []
     @State private var problem: String?
     @State private var pinned = true
+    /// A task or a run instead of the chat; nil shows the chat.
+    @State private var shown: HermesItem?
+    @State private var jobs: [HermesJob] = []
+    @State private var runs: [HermesRun] = []
+    @State private var version: String?
+    @State private var host: String?
+    /// Why the last task read failed; its list stays.
+    @State private var jobsProblem: String?
+    @State private var info = false
+    @AppStorage("hermesSidebar") private var sidebar = true
     @FocusState private var composing: Bool
+
+    /// The shots pass a feed whose `read` answers with fake data: every request goes through it.
+    @MainActor init(feed: PaneFeed? = nil, shown: HermesItem? = nil) {
+        _feed = StateObject(wrappedValue: feed ?? PaneFeed())
+        _shown = State(initialValue: shown)
+    }
+
     var body: some View {
         let name = feed.name ?? "Hermes"
-        let meta = ChatAgent(PaneMeta(title: name, thread: AgentThread(agent: "hermes", session: ""), customName: name))
-        let turns = feed.turns(live: feed.busy)
-        VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                PixelAvatarView(avatar: feed.avatar, color: feed.color).frame(width: 18, height: 18)
-                Text(name).font(.system(size: 12, weight: .semibold))
-                Spacer(minLength: 0)
-                IconButton(symbol: "xmark", help: "Close \(name) (⇧⌘H)") { ws.hermesOpen = false }
+        let route = Self.route(host: host, version: version)
+        ScrollViewReader { proxy in
+            VStack(spacing: 0) {
+                HStack(spacing: 8) {
+                    IconButton(symbol: "sidebar.left", help: sidebar ? "Hide Sidebar" : "Show Sidebar") {
+                        withAnimation(.easeOut(duration: 0.15)) { sidebar.toggle() }
+                    }
+                    PixelAvatarView(avatar: feed.avatar, color: feed.color).frame(width: 22, height: 22)
+                    (Text(name).font(.system(size: 13, weight: .semibold))
+                        + Text(" · \(Self.status(busy: feed.busy, problems: [feed.problem, problem, jobsProblem]))").font(.system(size: 13)).foregroundStyle(.secondary))
+                        .lineLimit(1).truncationMode(.tail)
+                    if let pill = HermesTasks.pill(jobs) {
+                        Button {
+                            withAnimation(.easeOut(duration: 0.15)) { sidebar = true }
+                            let first = HermesTasks.groups(jobs).active.first ?? HermesTasks.groups(jobs).paused.first
+                            Task { @MainActor in withAnimation { proxy.scrollTo(first.map { HermesItem.job($0.id) }, anchor: .top) } }
+                        } label: {
+                            Text(pill).font(.caption).lineLimit(1)
+                                .padding(.horizontal, 8).padding(.vertical, 2)
+                                .background(.quaternary.opacity(0.6), in: Capsule()).contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain).fixedSize()
+                        .help("\(name)'s scheduled tasks")
+                    }
+                    Spacer(minLength: 0)
+                    IconButton(symbol: "info.circle", help: "About this chat") { info.toggle() }
+                        .popover(isPresented: $info, arrowEdge: .bottom) { HermesInfo(route: route, name: name) }
+                    IconButton(symbol: "xmark", help: "Close \(name) (⇧⌘H)") { ws.hermesOpen = false }
+                }
+                .foregroundStyle(Theme.ink)
+                .padding(.horizontal, 8).frame(height: 44)
+                Divider().opacity(0.35)
+                HStack(spacing: 0) {
+                    if sidebar {
+                        sidebarList.frame(width: 220)
+                        Divider().opacity(0.35)
+                    }
+                    main(name, route: route).frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
-            .foregroundStyle(Theme.ink)
-            .padding(.leading, 14).padding(.trailing, 8).frame(height: 44)
-            HStack(spacing: 2) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 2) {
-                        ForEach(feed.chats) { chat in
-                            HermesTab(chat: chat, on: chat.id == feed.chat) { feed.show(chat: chat.id, pane: "hermes") } close: { close(chat.id) }
+        }
+        .dropDestination(for: URL.self) { urls, _ in
+            let dropped = urls.filter { NSImage(contentsOf: $0) != nil }
+            images += dropped
+            return !dropped.isEmpty
+        }
+        .onAppear {
+            if let chat = ws.hermesChat { feed.show(chat: chat, pane: "hermes") } else { feed.start(remotePane: "hermes") }
+            composing = true
+        }
+        // The busy light and notifications open a chat through `ws.hermesChat`, and read it to know which one shows.
+        .onChange(of: feed.chat) { _, chat in ws.hermesChat = chat }
+        .onChange(of: ws.hermesChat) { _, chat in
+            if let chat, chat != feed.chat { feed.show(chat: chat, pane: "hermes") }
+            if chat != nil { shown = nil }
+        }
+        .onDisappear { feed.stop() }
+        .task {
+            // Without url or key this only reads the config: the footer names Hermes' host.
+            if let reply = try? await feed.read(["type": .string("ui.hermes.config")]) { host = Self.hostLabel(reply.url) }
+            while !Task.isCancelled {
+                await readJobs()
+                try? await Task.sleep(for: .seconds(60))
+            }
+        }
+    }
+
+    /// "New Chat", then the chats, the scheduled tasks (active, then paused) and the runs no task claims.
+    private var sidebarList: some View {
+        let groups = HermesTasks.groups(jobs)
+        let loose = runs.filter { HermesTasks.origin(of: $0, in: jobs) == nil }
+        return VStack(alignment: .leading, spacing: 0) {
+            Button(action: newChat) {
+                Label("New Chat", systemImage: "square.and.pencil").frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).foregroundStyle(Theme.ink)
+            .padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 4)
+            List {
+                Section("Chats") {
+                    ForEach(feed.chats) { chat in
+                        row(.chat(chat.id)) { HermesChatRow(chat: chat) { close(chat.id) } }
+                    }
+                }
+                Section("Scheduled") {
+                    ForEach(groups.active + groups.paused) { job in
+                        row(.job(job.id)) { HermesJobRow(job: job) }.id(HermesItem.job(job.id))
+                    }
+                    if jobs.isEmpty {
+                        Text("Ask Hermes in the chat to schedule a task.").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                if !loose.isEmpty {
+                    Section("Unassigned runs") {
+                        ForEach(loose) { run in
+                            row(.run(run.id)) { HermesRunRow(run: run) }
                         }
                     }
                 }
-                IconButton(symbol: "plus", help: "New Chat") { newChat() }
             }
-            .padding(.horizontal, 8).padding(.bottom, 6)
-            Divider().opacity(0.35)
+            .listStyle(.sidebar)
+            .scrollContentBackground(.hidden)
+        }
+    }
+
+    /// A sidebar row that shows its chat, task or run, highlighted while shown (a task also while one of its runs is).
+    private func row(_ item: HermesItem, @ViewBuilder _ label: () -> some View) -> some View {
+        var current = shown ?? feed.chat.map(HermesItem.chat)
+        if case .run(let id)? = shown, let run = runs.first(where: { $0.id == id }), let job = HermesTasks.origin(of: run, in: jobs) { current = .job(job.id) }
+        let on = item == current
+        return label()
+            .contentShape(Rectangle())
+            .onTapGesture {
+                if case .chat(let chat) = item {
+                    shown = nil
+                    if chat != feed.chat { feed.show(chat: chat, pane: "hermes") }
+                } else {
+                    shown = item
+                }
+            }
+            .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+            .listRowBackground(on ? RoundedRectangle(cornerRadius: 6).fill(Theme.ink.opacity(0.08)).padding(.horizontal, 8) : nil)
+    }
+
+    @ViewBuilder private func main(_ name: String, route: String) -> some View {
+        let meta = ChatAgent(PaneMeta(title: name, thread: AgentThread(agent: "hermes", session: ""), customName: name))
+        if case .job(let id)? = shown, let job = jobs.first(where: { $0.id == id }) {
+            HermesTaskDetail(job: job, runs: runs.filter { HermesTasks.origin(of: $0, in: jobs) == job }, agent: name,
+                             open: { shown = .run($0.id) }, back: { shown = nil })
+        } else if case .run(let id)? = shown, let run = runs.first(where: { $0.id == id }) {
+            let job = HermesTasks.origin(of: run, in: jobs)
+            HermesRunView(run: run, job: job, agent: meta, read: feed.read, open: { _ = ws.openPreview($0, from: "hermes") },
+                          back: { shown = job.map { .job($0.id) } })
+                .id(run.id)
+                .environment(\.pixelAvatar, (feed.avatar ?? "", feed.color ?? ""))
+        } else {
+            chat(name, meta: meta, route: route)
+        }
+    }
+
+    private func chat(_ name: String, meta: ChatAgent, route: String) -> some View {
+        let turns = feed.turns(live: feed.busy)
+        return VStack(spacing: 0) {
             if let problem = feed.problem ?? problem {
                 VStack(alignment: .leading, spacing: 8) {
                     Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary).font(.callout)
@@ -63,26 +204,53 @@ struct HermesChat: View {
                     IconButton(symbol: "photo.badge.plus", help: "Attach Images") { pickImages() }
                 }
                 HStack {
+                    Text(route).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     Spacer()
                     if feed.busy { ProgressView().controlSize(.small) }
                 }
-                .frame(height: 24)
+                .padding(.horizontal, 4).frame(height: 24)
             }
             .padding(.horizontal, 12).padding(.top, 4).padding(.bottom, 6)
         }
-        .dropDestination(for: URL.self) { urls, _ in
-            let dropped = urls.filter { NSImage(contentsOf: $0) != nil }
-            images += dropped
-            return !dropped.isEmpty
+    }
+
+    /// "Direct · stuart-1 · Hermes 0.23.1": the daemon on this Mac talks to Hermes itself.
+    static func route(host: String?, version: String?) -> String {
+        ["Direct", host, version.map { "Hermes \($0)" }].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// The first label of the server's name, "stuart-1" for https://stuart-1.tail1234.ts.net:8642; an address stays whole.
+    static func hostLabel(_ url: String?) -> String? {
+        guard let host = url.flatMap({ URLComponents(string: $0.trimmingCharacters(in: .whitespaces))?.host }), !host.isEmpty else { return nil }
+        if host.contains(":") || host.allSatisfy({ $0.isNumber || $0 == "." }) { return host }
+        return host.split(separator: ".").first.map(String.init)
+    }
+
+    /// "unreachable" when the chat or the task list failed for want of Hermes (the daemon's "Cannot reach Hermes…",
+    /// "Hermes is not connected…", or no daemon), else whether Hermes is answering.
+    static func status(busy: Bool, problems: [String?]) -> String {
+        if problems.contains(where: { $0.map { $0.contains("Cannot reach") || $0.localizedCaseInsensitiveContains("not connected") } ?? false }) {
+            return "unreachable"
         }
-        .onAppear {
-            if let chat = ws.hermesChat { feed.show(chat: chat, pane: "hermes") } else { feed.start(remotePane: "hermes") }
-            composing = true
+        return busy ? "answering" : "ready"
+    }
+
+    /// The tasks, their runs and Hermes' version; a failure keeps the last list.
+    private func readJobs() async {
+        do {
+            let reply = try await feed.read(["type": .string("ui.hermes.jobs")])
+            jobs = HermesTasks.jobs(Self.plain(reply.jobs))
+            runs = HermesTasks.runs(Self.plain(reply.runs))
+            if let v = reply.version { version = v }
+            jobsProblem = nil
+        } catch {
+            jobsProblem = error.localizedDescription
         }
-        // The busy light and notifications open a chat through `ws.hermesChat`, and read it to know which one shows.
-        .onChange(of: feed.chat) { _, chat in ws.hermesChat = chat }
-        .onChange(of: ws.hermesChat) { _, chat in if let chat, chat != feed.chat { feed.show(chat: chat, pane: "hermes") } }
-        .onDisappear { feed.stop() }
+    }
+
+    /// The daemon's JSON as Foundation objects, which the shared task rules read.
+    static func plain(_ values: [JSONValue]?) -> Any? {
+        values.flatMap { try? JSONSerialization.jsonObject(with: JSONEncoder().encode($0)) }
     }
 
     private func send() {
@@ -97,7 +265,7 @@ struct HermesChat: View {
         if !files.isEmpty { request["images"] = .array(files.map { .string($0.path) }) }
         Task {
             do {
-                _ = try await DaemonClient.shared.request(request)
+                _ = try await feed.read(request)
                 problem = nil
             } catch {
                 problem = error.localizedDescription
@@ -118,7 +286,8 @@ struct HermesChat: View {
     private func newChat() {
         Task {
             do {
-                let reply = try await DaemonClient.shared.request(["type": .string("ui.hermes.new")])
+                let reply = try await feed.read(["type": .string("ui.hermes.new")])
+                shown = nil
                 feed.show(chat: reply.chat, pane: "hermes")
                 problem = nil
             } catch {
@@ -127,11 +296,11 @@ struct HermesChat: View {
         }
     }
 
-    /// Forgets the chat, showing its neighbour when it was the one shown, as a browser closes a tab.
+    /// Forgets the chat, showing its neighbour when it was the one shown.
     private func close(_ chat: String) {
         Task {
             do {
-                _ = try await DaemonClient.shared.request(["type": .string("ui.hermes.close"), "chat": .string(chat)])
+                _ = try await feed.read(["type": .string("ui.hermes.close"), "chat": .string(chat)])
                 let i = feed.chats.firstIndex { $0.id == chat }
                 feed.chats.removeAll { $0.id == chat }
                 if chat == feed.chat {
@@ -143,6 +312,199 @@ struct HermesChat: View {
                 problem = error.localizedDescription
             }
         }
+    }
+}
+
+extension HermesJob.Health {
+    var color: Color {
+        switch self { case .ok: .green; case .error: .red; case .paused: .gray; case .waiting: .secondary }
+    }
+    var text: String {
+        switch self { case .ok: "OK"; case .error: "Failing"; case .paused: "Paused"; case .waiting: "Not run yet" }
+    }
+}
+
+/// A chat in the sidebar: its title, a spinner while Hermes answers, close on hover (which only hides it in Zurafa).
+private struct HermesChatRow: View {
+    let chat: HermesChatTab
+    let close: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(chat.title).lineLimit(1).truncationMode(.tail)
+            Spacer(minLength: 0)
+            if chat.busy { Spinner().frame(width: 11, height: 11) }
+            Button(action: close) {
+                Image(systemName: "xmark").font(.system(size: 9, weight: .medium)).frame(width: 14, height: 14).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).foregroundStyle(.secondary).help("Close Chat")
+            .opacity(hovering ? 1 : 0)
+        }
+        .onHover { hovering = $0 }
+        .help(chat.title)
+    }
+}
+
+/// A task in the sidebar: its health as a dot, its name, and when it runs next (or that it is paused).
+private struct HermesJobRow: View {
+    let job: HermesJob
+    var body: some View {
+        HStack(spacing: 7) {
+            Circle().fill(job.health.color).frame(width: 7, height: 7)
+            Text(job.name).lineLimit(1).truncationMode(.tail)
+            Spacer(minLength: 0)
+            Text(job.paused ? "Paused" : job.next.map { HermesTasks.clock($0) } ?? job.schedule)
+                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .opacity(job.paused ? 0.6 : 1)
+        .help("\(job.name): \(job.health.text)")
+        .accessibilityLabel("\(job.name), \(job.health.text)")
+    }
+}
+
+private struct HermesRunRow: View {
+    let run: HermesRun
+    var body: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "clock").font(.caption).foregroundStyle(.secondary)
+            Text(run.title).lineLimit(1).truncationMode(.tail)
+            Spacer(minLength: 0)
+            if let started = run.started { Text(HermesTasks.clock(started)).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+        }
+        .help(run.title)
+    }
+}
+
+/// A scheduled task, read only: when, what, where its answer goes, how it fares, and the runs probably its own.
+struct HermesTaskDetail: View {
+    let job: HermesJob, runs: [HermesRun]
+    /// What the user calls their Hermes.
+    let agent: String
+    let open: (HermesRun) -> Void, back: () -> Void
+    @State private var more = false
+
+    var body: some View {
+        let long = job.prompt.count > 240 || job.prompt.filter { $0 == "\n" }.count >= 4
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Button(action: back) { Label("Chat", systemImage: "chevron.left") }.buttonStyle(.borderless)
+                Text(job.name).font(.headline).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14).frame(height: 36)
+            Form {
+                Section("When") {
+                    Text([job.schedule.isEmpty ? "No schedule" : job.schedule, job.timezone].compactMap { $0 }.joined(separator: " · "))
+                }
+                Section("What") {
+                    Text(job.prompt.isEmpty ? "No prompt" : job.prompt).lineLimit(more ? nil : 4).textSelection(.enabled)
+                    if long { Button(more ? "Less" : "More") { more.toggle() }.buttonStyle(.link) }
+                }
+                Section("Target") { Text(job.target ?? "Kept in Hermes") }
+                Section("Status") {
+                    LabeledContent("State", value: job.health.text)
+                    LabeledContent("Last run", value: job.last.map { HermesTasks.clock($0) } ?? "Never")
+                    if !job.paused, let next = job.next { LabeledContent("Next run", value: HermesTasks.clock(next)) }
+                    if job.streak > 0 { LabeledContent("Failed in a row", value: job.streak == 1 ? "Once" : "\(job.streak) times") }
+                    if let error = job.error, !error.isEmpty {
+                        LabeledContent("Last error") { Text(error).textSelection(.enabled) }
+                    }
+                }
+                Section {
+                    if runs.isEmpty { Text("No runs found.").foregroundStyle(.secondary) }
+                    ForEach(runs) { run in
+                        Button { open(run) } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(run.title).lineLimit(1)
+                                    Text("probably from \(job.name)").font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer(minLength: 0)
+                                if let started = run.started { Text(HermesTasks.clock(started)).foregroundStyle(.secondary) }
+                                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                } header: {
+                    Text("Recent runs")
+                } footer: {
+                    Text("Read only. To change, pause or remove this task, ask \(agent) in the chat.")
+                }
+            }
+            .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
+        }
+    }
+}
+
+/// A run of a task as a chat that can't be answered, marked as such, with the task it probably came from.
+struct HermesRunView: View {
+    let run: HermesRun, job: HermesJob?
+    let agent: ChatAgent
+    let read: ([String: JSONValue]) async throws -> Msg
+    let open: (String) -> Void, back: () -> Void
+    @StateObject private var feed = ChatFeed()
+    @State private var pinned = true
+
+    var body: some View {
+        let turns = feed.turns(live: false)
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Button(action: back) { Label(job?.name ?? "Chat", systemImage: "chevron.left") }.buttonStyle(.borderless)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14).frame(height: 36)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("⏰ Scheduled run · read only").font(.callout.weight(.semibold))
+                Text([job.map { "Probably from \($0.name)" } ?? "Not assigned to a task", run.started.map { HermesTasks.clock($0) }]
+                    .compactMap { $0 }.joined(separator: " · "))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+            .padding(.horizontal, 14).padding(.bottom, 6)
+            if let problem = feed.problem {
+                Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary).font(.callout)
+                    .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            ChatList(turns: turns.indices.map { i in TurnView(turn: turns[i], agent: agent, live: false, last: i == turns.count - 1) },
+                     earlier: nil, feed: feed, open: open, pinned: $pinned)
+        }
+        .task {
+            do {
+                feed.publish(try await read(["type": .string("ui.hermes.run"), "session": .string(run.id)]).lines ?? [])
+            } catch {
+                feed.problem = error.localizedDescription
+            }
+        }
+    }
+}
+
+/// ⓘ: how this chat reaches Hermes, that tasks are Hermes' own, and the block that makes a task's answer a card on the iPhone.
+struct HermesInfo: View {
+    let route: String, name: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(route).font(.headline)
+            Text("Scheduled tasks are read only here. To create, change or remove one, ask \(name) in the chat.")
+                .fixedSize(horizontal: false, vertical: true)
+            Divider()
+            Text(LocalizedStringKey(HermesTasks.widgetHelp)).fixedSize(horizontal: false, vertical: true)
+            Text(HermesTasks.widgetExample).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
+            Button("Copy Example") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(HermesTasks.widgetExample, forType: .string)
+            }
+        }
+        .font(.callout)
+        .padding(14).frame(width: 380)
     }
 }
 
@@ -163,39 +525,6 @@ struct HermesIndicator: View {
             .help(busy == nil ? "\(name) (⇧⌘H)" : "\(name) is working")
             .accessibilityLabel(busy == nil ? name : "\(name) is working")
         }
-    }
-}
-
-/// One chat in the Hermes panel's tab strip: its title, a spinner while Hermes answers, close on hover.
-private struct HermesTab: View {
-    let chat: HermesChatTab, on: Bool
-    let select: () -> Void, close: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Button(action: select) {
-                HStack(spacing: 4) {
-                    if chat.busy { Spinner().frame(width: 11, height: 11) }
-                    Text(chat.title).lineLimit(1).truncationMode(.tail)
-                        .foregroundStyle(on ? Theme.ink : Theme.inkSoft)
-                }
-                .padding(.leading, 10).frame(height: 24).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(on ? .isSelected : [])
-            Button(action: close) {
-                Image(systemName: "xmark").font(.system(size: 9, weight: .medium))
-                    .frame(width: 14, height: 14).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain).foregroundStyle(Theme.inkSoft).help("Close Chat")
-            .opacity(on || hovering ? 1 : 0)
-        }
-        .font(.system(size: 11, weight: on ? .medium : .regular))
-        .padding(.trailing, 4).frame(maxWidth: 170)
-        .background(on ? Theme.activeTab.opacity(0.12) : .clear, in: Capsule())
-        .onHover { hovering = $0 }
-        .help(chat.title)
     }
 }
 
