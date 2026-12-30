@@ -1,28 +1,46 @@
 // Experimental: a chat with the user's Hermes Agent (Nous Research), as the Mac's Hermes.swift. The daemon talks to
 // Hermes and keeps the API key; this file is the whole Windows side, so removing the feature starts here.
-const hermes = { state: null, open: false, chat: null, chats: [], view: null, problem: '', top: el('div'), room: el('div', 'room') };
+// Laid out as a Zur chat: a header with its status, a sidebar of chats and Hermes' scheduled tasks, which are read only.
+const hermes = { state: null, open: false, chat: null, chats: [], view: null, shown: null, more: false, problem: '', tasks: { jobs: [], runs: [], version: null }, link: null, timer: 0,
+  top: el('div'), side: el('nav', 'hside'), room: el('div', 'room'), foot: el('div', 'hfoot') };
 const hermesName = () => hermes.state?.name || 'Hermes';
 const hermesBusy = (id) => !!id && !!hermes.state?.working?.includes(id);
-const hermesPanel = add(el('aside'), hermes.top, hermes.room);
+const hermesPanel = add(el('aside'), hermes.top, add(el('div', 'hbody'), hermes.side, add(el('div', 'hmain'), hermes.room, hermes.foot)));
 hermesPanel.id = 'hermes';
 hermesPanel.hidden = true;
+hermes.side.setAttribute('aria-label', 'Chats and scheduled tasks');
 $('body').append(hermesPanel);
 
 /** Ctrl+Shift+G: the Hermes chat beside the panes. With `chat`, opens that one. */
 function toggleHermes(chat) {
   hermes.open = chat ? true : !hermes.open;
   hermesPanel.hidden = !hermes.open;
-  if (!hermes.open) { hermes.view?.close(); hermes.view = null; } // a hidden chat stops reading
-  else if (!hermes.view || (chat && chat !== hermes.chat)) showHermesChat(chat || hermes.chat);
+  clearInterval(hermes.timer);
+  if (!hermes.open) { hermes.view?.close(); hermes.view = null; hermes.shown = null; } // a hidden chat stops reading
+  else {
+    if (!hermes.view || (chat && (chat !== hermes.chat || hermes.shown))) showHermesChat(chat || hermes.chat);
+    loadHermesTasks();
+    hermes.timer = setInterval(loadHermesTasks, 60000);
+  }
   drawHermes();
   draw();
-  if (hermes.open) hermes.view.input.text.focus(); else focus();
+  if (hermes.open) hermes.view?.input.text.focus(); else focus();
+}
+
+/** Hermes' tasks and runs, and whether it answers (`ui.hermes.config` without fields checks, saving nothing): on opening
+ *  and each minute while open. A failed read keeps the last list. */
+async function loadHermesTasks() {
+  const [jobs, link] = await Promise.allSettled([request({ type: 'ui.hermes.jobs' }), request({ type: 'ui.hermes.config' })]);
+  if (jobs.status === 'fulfilled') hermes.tasks = { jobs: Model.hermesJobs(jobs.value.jobs), runs: Model.hermesRuns(jobs.value.runs), version: jobs.value.version || null };
+  hermes.link = link.status === 'fulfilled' ? link.value : { connected: false };
+  drawHermes();
 }
 
 /** Shows one chat, read from the daemon as block "hermes"; none is the newest. */
 function showHermesChat(chat) {
   hermes.view?.close();
   hermes.chat = chat;
+  hermes.shown = null;
   let id = chat;
   const view = new ZurafaChat.Chat({
     meta: () => ({ agent: 'hermes', program: 'hermes', agentName: hermesName(), state: hermesBusy(id) ? 'working' : 'idle', path: '', permission: false, record: null }),
@@ -47,7 +65,38 @@ function showHermesChat(chat) {
   }, chat || 'newest');
   hermes.view = view;
   view.input.text.placeholder = `Message ${hermesName()}…`;
+  hermes.room.was = null;
   hermes.room.replaceChildren(view.box);
+  drawHermes();
+}
+
+/** A task's detail in the chat's place; the chat stops reading meanwhile. */
+function showHermesTask(id) {
+  hermes.view?.close();
+  hermes.view = null;
+  hermes.shown = { task: id };
+  hermes.more = false;
+  drawHermes();
+}
+
+/** One run of a task, read only: its lines as a chat without a composer, marked as a run at the top. */
+function showHermesRun(id) {
+  hermes.view?.close();
+  hermes.shown = { run: id };
+  const run = hermes.tasks.runs.find((r) => r.id === id), from = run && Model.hermesOrigin(run, hermes.tasks.jobs);
+  let lines = null; // read once: a run is over, and a failure stays shown until it is opened again
+  const view = new ZurafaChat.Chat({
+    meta: () => ({ agent: 'hermes', program: 'hermes', agentName: hermesName(), state: 'idle', path: '', permission: false, record: null }),
+    read: async (at) => { const l = await (lines ??= request({ type: 'ui.hermes.run', session: id }).then((r) => r.lines)); return { lines: at ? [] : l, next: l.length }; },
+    type: async () => 'A scheduled run is read only.',
+    press: async () => {}, answerPermission() {}, change: async () => {},
+    showTerminal: () => settings('Hermes'),
+  }, `hermes-run ${id}`);
+  view.input.form.style.display = 'none';
+  hermes.view = view;
+  hermes.room.was = null;
+  hermes.room.replaceChildren(add(el('div', 'hrun'), add(el('div', 'hmark'), el('b', '', '⏰ Scheduled run · read only'), el('span', '', from ? `Probably from ${from.name}` : 'Not assigned to a task')),
+    add(el('div', 'hold'), view.box)));
   drawHermes();
 }
 
@@ -60,33 +109,90 @@ async function closeHermesChat(chat) {
     await request({ type: 'ui.hermes.close', chat });
     const i = hermes.chats.findIndex((c) => c.id === chat);
     hermes.chats = hermes.chats.filter((c) => c.id !== chat);
-    if (chat === hermes.chat) showHermesChat((hermes.chats[i] || hermes.chats.at(-1))?.id || null);
+    if (chat === hermes.chat && !hermes.shown) showHermesChat((hermes.chats[i] || hermes.chats.at(-1))?.id || null);
     hermes.problem = '';
   } catch (e) { hermes.problem = e.message; }
   drawHermes();
 }
 
-/** The panel's header, its chat tabs and what went wrong. */
+/** "Direct · stuart-1 · Hermes 0.23.1": how this PC reaches Hermes. */
+const hermesRoute = () => ['Direct', hermes.link?.url && Model.hermesHost(hermes.link.url), hermes.tasks.version && `Hermes ${hermes.tasks.version}`].filter(Boolean).join(' · ');
+/** ready, answering, or unreachable once its chat or the last check failed. */
+const hermesStatus = () => (hermes.problem || hermes.link?.connected === false ? 'unreachable' : hermesBusy(hermes.chat) ? 'answering' : 'ready');
+const hermesDot = (j) => el('i', `dot ${{ ok: 'done', error: 'error' }[Model.hermesHealth(j)] || ''}`);
+
+/** The panel: its header, sidebar, what it shows and the footer. */
 function drawHermes() {
   if (!hermes.open) return;
-  const name = hermesName();
-  part(hermes.top, [name, hermes.chats, hermes.chat, hermes.state?.working, hermes.problem], () => {
-    const strip = el('div', 'tabs');
-    strip.setAttribute('role', 'tablist');
-    for (const c of hermes.chats) {
-      const on = c.id === hermes.chat, t = el('div', `tab${on ? ' on' : ''}`);
-      pressable(t, 'tab', c.title, () => showHermesChat(c.id));
-      t.dataset.k = c.id; t.title = c.title;
-      t.setAttribute('aria-selected', on);
-      add(t, hermesBusy(c.id) && spinner(), el('span', 'name', c.title), tool('x', 'Close Chat', () => closeHermesChat(c.id), 10));
-      strip.append(t);
-    }
+  const name = hermesName(), pill = Model.hermesPill(hermes.tasks.jobs), status = hermesStatus();
+  part(hermes.top, [name, status, pill, hermes.problem], () => {
+    const tasks = pill && el('button', 'hpill', pill);
+    if (tasks) { tasks.title = 'Show the scheduled tasks'; tasks.onclick = () => { const s = hermes.side.querySelector('.sched'); s?.scrollIntoView({ block: 'start' }); s?.nextElementSibling?.focus(); }; }
     const open = el('button', 'btn', 'Open Hermes Settings…');
     open.onclick = () => settings('Hermes');
     const problem = hermes.problem && add(el('div', 'problem'), icon('warn', 13), el('span', '', hermes.problem), open);
-    return [add(el('div', 'head'), icon('spark', 14), el('b', '', name), el('span', 'grow'), tool('x', `Close ${name} (Ctrl+Shift+G)`, () => toggleHermes())),
-      add(el('div', 'strip'), strip, tool('plus', 'New Chat', newHermesChat, 13)), problem];
+    const who = add(el('div', 'zcol'), el('b', 'ell', name), el('span', `hstatus ${status}`, status));
+    who.setAttribute('aria-label', `${name}, ${status}`);
+    return [add(el('div', 'head'), add(el('span', 'havatar'), icon('spark', 15)), who, tasks, el('span', 'grow'),
+      tool('info', `About ${name}'s tasks and widgets`, (e) => hermesInfo(e.currentTarget)), tool('x', `Close ${name} (Ctrl+Shift+G)`, () => toggleHermes())), problem];
   });
+  drawHermesSide();
+  if (hermes.shown?.task) part(hermes.room, [hermes.shown, hermes.tasks, hermes.more, name], () => hermesTask(hermes.tasks.jobs.find((j) => j.id === hermes.shown.task)));
+  part(hermes.foot, [hermesRoute()], () => [hermesRoute()]);
+}
+
+/** New Chat, the chats, the scheduled tasks (active, then paused) and runs no task claims. */
+function drawHermesSide() {
+  const { jobs, runs } = hermes.tasks, { active, paused } = Model.hermesGroups(jobs), now = Date.now();
+  part(hermes.side, [hermes.chats, hermes.chat, hermes.shown, hermes.state?.working, hermes.tasks, Math.floor(now / 60000)], () => {
+    const row = (k, label, on, click, ...kids) => { const r = add(el('div', `arow${on ? ' on' : ''}`), ...kids); pressable(r, 'button', label, click); r.dataset.k = k; r.title = label; return r; };
+    const chats = hermes.chats.map((c) => row(`c ${c.id}`, c.title, !hermes.shown && c.id === hermes.chat, () => showHermesChat(c.id),
+      hermesBusy(c.id) && spinner(10), el('span', 't', c.title), tool('x', 'Close Chat', () => closeHermesChat(c.id), 10)));
+    const task = (j) => {
+      const when = j.paused ? 'Paused' : j.next != null ? `next ${Model.hermesClock(j.next, now)}` : '';
+      const r = row(`j ${j.id}`, j.name, hermes.shown?.task === j.id, () => showHermesTask(j.id), hermesDot(j),
+        add(el('span', 't two'), el('span', 'ell', j.name), el('small', 'ell', [j.schedule, when].filter(Boolean).join(' · '))));
+      r.classList.add('task');
+      if (j.paused) r.classList.add('paused');
+      return r;
+    };
+    const loose = runs.filter((r) => !Model.hermesOrigin(r, jobs)).map((r) => row(`r ${r.id}`, r.title, hermes.shown?.run === r.id, () => showHermesRun(r.id),
+      add(el('span', 't two'), el('span', 'ell', r.title), r.started != null && el('small', '', Model.hermesClock(r.started, now)))));
+    return [row('new', 'New Chat', false, newHermesChat, icon('plus', 12), el('span', 't', 'New Chat')),
+      el('h3', '', 'Chats'), ...chats,
+      el('h3', 'sched', 'Scheduled'), ...[...active, ...paused].map(task), !jobs.length && el('p', 'soft', `No scheduled tasks. Ask ${hermesName()} in the chat to create one.`),
+      loose.length && el('h3', '', 'Unassigned runs'), ...loose];
+  });
+}
+
+/** A task's detail: when, what, where its answer goes, its status and its runs. Read only: no button changes the task. */
+function hermesTask(j) {
+  if (!j) return [add(el('div', 'htask'), el('p', 'soft', 'This task is gone.'))];
+  const now = Date.now(), clock = (t) => Model.hermesClock(t, now), long = j.prompt.length > 240;
+  const field = (label, ...value) => add(el('div', 'hfield'), el('span', 'hlbl', label), add(el('div', 'hval'), ...value));
+  const more = long && el('button', 'link', hermes.more ? 'Show less' : 'Show more');
+  if (more) more.onclick = () => { hermes.more = !hermes.more; drawHermes(); };
+  const runs = hermes.tasks.runs.filter((r) => Model.hermesOrigin(r, hermes.tasks.jobs)?.id === j.id).map((r) => {
+    const b = add(el('button', 'hrunrow'), el('span', 'ell', r.title), el('small', '', [r.started != null && clock(r.started), `probably from ${j.name}`].filter(Boolean).join(' · ')));
+    b.onclick = () => showHermesRun(r.id);
+    return b;
+  });
+  return [add(el('div', 'htask'), add(el('h2', ''), hermesDot(j), el('span', '', j.name)),
+    field('When', [j.schedule, j.timezone, !j.paused && j.next != null && `next ${clock(j.next)}`].filter(Boolean).join(' · ') || 'Not set'),
+    field('What', el('p', 'prompt', !j.prompt ? 'No prompt' : long && !hermes.more ? `${j.prompt.slice(0, 240).trimEnd()}…` : j.prompt), more),
+    field('Target', Model.hermesTarget(j) || 'Kept in Hermes'),
+    field('Status', Model.hermesStatusText(j, now)),
+    el('h3', '', 'Recent runs'), ...runs, !runs.length && el('p', 'soft', 'No runs of this task found.'),
+    el('p', 'soft note', `Read only. To change, pause or delete this task, ask ${hermesName()} in the chat.`))];
+}
+
+/** ⓘ: how Zurafa reaches Hermes, that tasks are read only, and how to ask for a start-screen widget. */
+function hermesInfo(anchor) {
+  const copy = el('button', 'btn', 'Copy');
+  copy.onclick = () => { zurafa.copy(Model.hermesWidgetExample); copy.textContent = 'Copied'; };
+  pop(anchor, add(el('div', 'hinfo'), el('b', '', hermesRoute()),
+    el('p', '', `Scheduled tasks are read only here. To create one, ask ${hermesName()} in the chat.`),
+    el('p', '', Model.hermesWidgetHelp), el('pre', '', Model.hermesWidgetExample), add(el('div', 'row'), el('span', 'grow'), copy)), { width: 380 });
 }
 
 /** The bar's light for Hermes, once it is set up: a spinner while it answers, opening the chat it answers in. */

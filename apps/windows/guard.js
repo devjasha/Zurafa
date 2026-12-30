@@ -2,7 +2,7 @@
 // The page's whole vocabulary with the server. A page tricked into sending anything else gets an error, not a channel.
 const kinds = new Set(['input', 'permission.answer', 'attach', 'claim', 'resize', 'release', 'layout.command', 'layout.tab', 'layout.split', 'layout.resume', 'hosts.list', 'hosts.add', 'hosts.remove',
   'server.status', 'server.listen', 'server.logout', 'events.snapshot', 'events.subscribe_all', 'events.resync', 'ui.chat.read', 'ui.orch', 'ui.paste_thumb',
-  'ui.hermes.state', 'ui.hermes.send', 'ui.hermes.new', 'ui.hermes.close', 'ui.hermes.config', 'ui.hermes.control']);
+  'ui.hermes.state', 'ui.hermes.send', 'ui.hermes.new', 'ui.hermes.close', 'ui.hermes.config', 'ui.hermes.control', 'ui.hermes.jobs', 'ui.hermes.run']);
 const paneId = /^[A-Za-z0-9][\w:.-]{0,63}$/;
 const captainName = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 const zurOrRemote = /^[a-z0-9][a-z0-9_-]{0,39}(@[A-Za-z0-9.-]{1,253})?$/;

@@ -167,6 +167,72 @@ test('a Hermes address that would send the key in the clear', () => {
   const safe = ['https://hermes.example', 'http://localhost:8642', 'http://127.0.0.1:8642', 'http://100.101.2.3', 'http://box.tail1.ts.net', 'http://[::1]:8642', 'not a url'];
   assert.deepEqual(plain.map(M.unencrypted), plain.map(() => true));
   assert.deepEqual(safe.map(M.unencrypted), safe.map(() => false));
+  assert.deepEqual(['http://stuart-1:8642', 'https://stuart-1.tail1.ts.net', 'http://100.101.2.3:8642', 'not a url'].map(M.hermesHost), ['stuart-1', 'stuart-1', '100.101.2.3', '']);
+});
+
+// Hermes' tasks and runs: the cases of apps/macos/Tests/ZurafaTests/HermesHomeTests.swift, which test the same rules.
+const hermesRaw = { jobs: [
+  { id: 'j1', name: 'Mails today', prompt: "Sum up today's mail", schedule: { kind: 'cron', expr: '0 7 * * *', display: 'daily 07:00' },
+    schedule_display: 'every day 07:00', timezone: 'Europe/Berlin', enabled: true, state: 'scheduled',
+    next_run_at: '2026-12-31T06:00:00Z', last_run_at: '2026-12-30T06:00:05Z', last_status: 'ok', failure_streak: 0,
+    deliver: 'telegram:12345', latest_execution: { status: 'ok', started_at: '2026-12-30T06:00:00Z' } },
+  { id: 'j2', name: 'Server check', schedule: { expr: '0 */6 * * *' }, enabled: true, state: 'scheduled',
+    next_run_at: 1798704000, last_run_at: 1798682400, last_status: 'error', last_error: 'backup failed', failure_streak: 2 },
+  { id: 'j3', name: 'Weekly report', schedule_display: 'Mon 09:00', enabled: false, state: 'paused', next_run_at: '2026-12-30T08:30:00Z' },
+  { name: 'no id' },
+] };
+const hermesNow = Date.parse('2026-12-30T08:00:00Z'), berlin = 'Europe/Berlin'; // 09:00 in Berlin
+
+test('Hermes jobs read what Hermes gives', () => {
+  const jobs = M.hermesJobs(hermesRaw);
+  assert.deepEqual(jobs.map((j) => j.id), ['j1', 'j2', 'j3'], 'a job without an id is left out');
+  assert.equal(jobs[0].schedule, 'every day 07:00');
+  assert.equal(jobs[1].schedule, '0 */6 * * *');
+  assert.deepEqual(jobs.map(M.hermesHealth), ['ok', 'error', 'paused']);
+  assert.equal(M.hermesHealth({ ...jobs[0], last: null, status: null }), 'waiting');
+  assert.equal(M.hermesTarget(jobs[0]), 'Telegram');
+  assert.equal(M.hermesTarget(jobs[1]), null);
+  assert.equal(M.hermesTarget({ deliver: 'local' }), null);
+  assert.equal(jobs[1].next, 1798704000 * 1000);
+  assert.equal(M.hermesJobs(hermesRaw.jobs).length, 3, "the daemon's bare list reads the same");
+  assert.equal(M.hermesDate('2026-12-30T06:00:05'), Date.parse('2026-12-30T06:00:05Z'), 'no zone is UTC');
+  assert.equal(M.hermesDate('2026-12-30 06:00:05.123456'), Date.parse('2026-12-30T06:00:05.123Z'));
+  assert.deepEqual([M.hermesDate(1798682400000), M.hermesDate('1798682400'), M.hermesDate(''), M.hermesDate('soon'), M.hermesDate(0)], [1798682400000, 1798682400000, null, null, null]);
+  assert.equal(M.hermesStatusText(jobs[1], hermesNow, berlin), 'Failed 2 times in a row · last run Thu 03:00: backup failed');
+  assert.deepEqual([M.hermesStatusText(jobs[0], hermesNow, berlin), M.hermesStatusText(jobs[2])], ['OK · last run 07:00', 'Paused']);
+});
+
+test('the Hermes task pill counts tasks and names the next active run', () => {
+  const jobs = M.hermesJobs(hermesRaw);
+  // The paused report's 09:30 doesn't count; the server check at 1798704000 (2026-12-31 08:00 Berlin) is after 07:00.
+  assert.equal(M.hermesPill(jobs, hermesNow, berlin), '⏰ 3 tasks · next Thu 07:00');
+  assert.equal(M.hermesPill(jobs.slice(0, 1), hermesNow + 20 * 3600000, berlin), '⏰ 1 task · next 07:00');
+  assert.equal(M.hermesPill([], hermesNow), null);
+  assert.equal(M.hermesClock(Date.parse('2027-01-08T06:00:00Z'), hermesNow, berlin), '8 Jan 07:00');
+  const groups = M.hermesGroups(jobs);
+  assert.deepEqual(groups.active.map((j) => j.id), ['j1', 'j2']);
+  assert.deepEqual(groups.paused.map((j) => j.id), ['j3']);
+});
+
+test('a Hermes run is probably from a task only with its exact name and a near start', () => {
+  const jobs = M.hermesJobs(hermesRaw), at = M.hermesDate;
+  const both = { id: 'r1', title: 'Mails today · 30 Dec', started: at('2026-12-30T06:01:00Z') };
+  assert.equal(M.hermesOrigin(both, jobs)?.id, 'j1');
+  assert.equal(M.hermesOrigin({ id: 'r2', title: 'Mails today', started: at('2026-12-29T06:00:00Z') }, jobs), null, 'name but not the time');
+  assert.equal(M.hermesOrigin({ id: 'r3', title: 'mails Today', started: at('2026-12-30T06:00:00Z') }, jobs), null, 'not the exact name');
+  assert.equal(M.hermesOrigin({ id: 'r4', title: 'Something', started: at('2026-12-30T06:00:00Z') }, jobs), null, 'the time but not the name');
+  assert.equal(M.hermesOrigin({ id: 'r5', title: 'Mails today', started: null }, jobs), null);
+  assert.equal(M.hermesOrigin(both, [...jobs, { ...jobs[0], id: 'j9' }]), null, 'two tasks fit: unassigned');
+});
+
+test('Hermes runs are cron sessions, newest first', () => {
+  const runs = M.hermesRuns({ data: [
+    { id: 'c1', source: 'cron', title: 'Mails today', started_at: 1798610000 },
+    { id: 'a1', source: 'api_server', title: 'A chat', started_at: 1798620000 },
+    { id: 'c2', source: 'cron', title: null, preview: 'Server check', started_at: '2026-12-30T07:00:00Z' },
+  ] });
+  assert.deepEqual(runs.map((r) => r.id), ['c2', 'c1']);
+  assert.equal(runs[0].title, 'Server check');
 });
 
 test('updates install only what the release key signed', () => {
@@ -188,7 +254,7 @@ test('updates install only what the release key signed', () => {
 
 test('the page sends the server only what its own screens build', () => {
   const { kinds, orchRefusal } = require('./guard');
-  assert.ok(kinds.has('ui.orch') && kinds.has('layout.resume') && !kinds.has('ui.paste_image'));
+  assert.ok(kinds.has('ui.orch') && kinds.has('layout.resume') && kinds.has('ui.hermes.jobs') && kinds.has('ui.hermes.run') && !kinds.has('ui.paste_image'));
   assert.equal(orchRefusal(['set', 't3', '--model', 'claude-opus-5-5[1m]', '--mode', 'acceptEdits']), false);
   assert.ok(orchRefusal(['set', 't3', '--dangerously-skip-permissions', 'x']));
   assert.ok(orchRefusal(['set', 't3', '--model', 'a b']));

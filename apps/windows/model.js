@@ -175,6 +175,111 @@
     const b = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(h)?.slice(1).map(Number);
     return !b || !(b[0] === 127 || (b[0] === 100 && (b[1] & 0xc0) === 64));
   }
+  /** The footer's host: a Tailscale name's machine ("stuart-1" of stuart-1.tail1.ts.net), else the address's host. */
+  function hermesHost(url) {
+    try { const h = new URL(url).hostname; return h.endsWith('.ts.net') ? h.split('.')[0] : h; } catch { return ''; }
+  }
+
+  // Hermes' scheduled tasks (its cron jobs) and their runs (cron sessions), read only: the rules of
+  // apps/ios/ZurafaMobile/HermesTasks.swift, which the Mac and iPhone share. Times are epoch milliseconds.
+  const hermesWidgetHelp = 'Ask Hermes to create a scheduled task that ends with a `zurafa-widget` block, like this:';
+  const hermesWidgetExample = '```zurafa-widget\n{"v":1,"id":"mails","type":"list","title":"Mails today","items":[{"text":"Invoice due 5 Jan","state":"warn"},{"text":"Meeting moved to Friday","state":"ok"}],"caption":"14 newsletters, nothing urgent","tint":"orange","ask":"Show me the invoice","stale_after":"36h"}\n```';
+  /** How near a run's start must be to a task's last run to count as probably its run. */
+  const hermesNear = 5 * 60 * 1000;
+  const idText = (v) => (typeof v === 'string' ? v : Number.isInteger(v) ? String(v) : null);
+  const plainObject = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
+
+  /** A time as Hermes gives it: epoch seconds (or milliseconds), or ISO 8601 with or without a zone (none is UTC). */
+  function hermesDate(v) {
+    if (typeof v === 'number') return v > 0 ? (v > 1e12 ? v : v * 1000) : null;
+    if (typeof v !== 'string' || !v.trim()) return null;
+    const s = v.trim();
+    if (!Number.isNaN(Number(s))) return hermesDate(Number(s));
+    const bare = /^(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d:\d\d)(\.\d+)?$/.exec(s);
+    const t = bare ? Date.parse(`${bare[1]}T${bare[2]}${(bare[3] || '').slice(0, 4)}Z`) : /^\d{4}-\d\d-\d\dT/.test(s) ? Date.parse(s) : NaN;
+    return Number.isNaN(t) ? null : t;
+  }
+
+  /** `{jobs:[…]}` or the jobs alone, as Hermes or the daemon gives them; anything unreadable is left out. */
+  function hermesJobs(raw) {
+    const list = Array.isArray(raw) ? raw : Array.isArray(raw?.jobs) ? raw.jobs : [];
+    return list.flatMap((j) => {
+      const id = plainObject(j) && idText(j.id);
+      if (!id) return [];
+      const schedule = plainObject(j.schedule), latest = plainObject(j.latest_execution) || {}, d = j.deliver;
+      const str = (v) => (typeof v === 'string' ? v : null);
+      return [{
+        id, name: idText(j.name) || id, prompt: str(j.prompt) || '',
+        schedule: [j.schedule_display, schedule?.display, schedule?.expr, j.schedule].find((s) => typeof s === 'string' && s) || '',
+        timezone: str(j.timezone), paused: String(j.state).toLowerCase() === 'paused' || j.enabled === false,
+        next: hermesDate(j.next_run_at), last: hermesDate(j.last_run_at), started: hermesDate(latest.started_at),
+        status: str(j.last_status) ?? str(latest.status), error: str(j.last_error) ?? str(latest.error), streak: Number.isInteger(j.failure_streak) ? j.failure_streak : 0,
+        deliver: str(d) ?? (Array.isArray(d) ? str(d[0]) : plainObject(d) ? idText(d.platform) ?? idText(d.target) : null),
+      }];
+    });
+  }
+  /** ok, error, paused, or waiting for its first run. */
+  function hermesHealth(j) {
+    if (j.paused) return 'paused';
+    if (j.streak > 0 || ['error', 'failed', 'failure', 'timeout'].includes((j.status || '').toLowerCase())) return 'error';
+    return j.last == null && j.status == null ? 'waiting' : 'ok';
+  }
+  /** Where a run's answer goes, "Telegram" for `telegram:1234`; null when Hermes keeps it. */
+  function hermesTarget(j) {
+    const d = (j.deliver || '').trim();
+    if (!d || ['local', 'none', 'origin'].includes(d.toLowerCase())) return null;
+    const head = d.split(':')[0] || d;
+    return head[0].toUpperCase() + head.slice(1);
+  }
+  /** The status as words, for a task's detail. */
+  function hermesStatusText(j, now = Date.now(), timeZone) {
+    const h = hermesHealth(j), last = j.last ?? j.started;
+    if (h === 'paused') return 'Paused';
+    if (h === 'waiting') return 'Not run yet';
+    const when = last != null ? ` · last run ${hermesClock(last, now, timeZone)}` : '';
+    if (h === 'ok') return `OK${when}`;
+    return `Failed${j.streak > 1 ? ` ${j.streak} times in a row` : ''}${when}${j.error ? `: ${j.error}` : ''}`;
+  }
+
+  /** The cron sessions (Hermes' `data` or the daemon's `runs`), newest first. */
+  function hermesRuns(raw) {
+    const list = Array.isArray(raw) ? raw : Array.isArray(raw?.data) ? raw.data : [];
+    return list.flatMap((s) => {
+      const id = plainObject(s) && idText(s.id);
+      if (!id || (s.source !== undefined && s.source !== 'cron')) return [];
+      const title = [s.title, s.preview].map((t) => (typeof t === 'string' ? t.trim() : '')).find(Boolean);
+      return [{ id, title: title || 'Run', started: hermesDate(s.started_at) ?? hermesDate(s.created_at) ?? hermesDate(s.last_active) }];
+    }).sort((a, b) => (b.started ?? -Infinity) - (a.started ?? -Infinity));
+  }
+
+  /** "⏰ 3 tasks · next 07:00", null without tasks. */
+  function hermesPill(jobs, now = Date.now(), timeZone) {
+    if (!jobs.length) return null;
+    const count = `⏰ ${jobs.length} ${jobs.length === 1 ? 'task' : 'tasks'}`;
+    const next = jobs.filter((j) => !j.paused && j.next != null && j.next >= now - 60000).map((j) => j.next);
+    return next.length ? `${count} · next ${hermesClock(Math.min(...next), now, timeZone)}` : count;
+  }
+  /** Active tasks, then paused ones, each soonest first. */
+  function hermesGroups(jobs) {
+    const sorted = [...jobs].sort((a, b) => (a.next ?? Infinity) - (b.next ?? Infinity) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    return { active: sorted.filter((j) => !j.paused), paused: sorted.filter((j) => j.paused) };
+  }
+  /** The task a run probably came from: its title holds the task's exact name, and it started within a few minutes of
+   *  that task's last run. Only one task may fit, else it stays unassigned. A guess to show, never to act on. */
+  function hermesOrigin(run, jobs) {
+    if (run.started == null) return null;
+    const fits = jobs.filter((j) => j.name && run.title.includes(j.name) && [j.last, j.started].some((t) => t != null && Math.abs(t - run.started) <= hermesNear));
+    return fits.length === 1 ? fits[0] : null;
+  }
+
+  /** "07:00" today, "Tue 07:00" within a week, else "5 Jan 07:00"; in `timeZone`, this PC's by default. */
+  function hermesClock(t, now = Date.now(), timeZone) {
+    const parts = (x) => Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone, year: 'numeric', month: 'short', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+      .formatToParts(new Date(x)).map((p) => [p.type, p.value]));
+    const p = parts(t), n = parts(now), day = (q) => Date.UTC(+q.year, ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'].indexOf(q.month), +q.day);
+    const days = Math.round((day(p) - day(n)) / 86400000), hm = `${p.hour}:${p.minute}`;
+    return days === 0 ? hm : Math.abs(days) < 7 ? `${p.weekday} ${hm}` : `${p.day} ${p.month} ${hm}`;
+  }
 
   // Zur teams. A Zur is `captain list --json`'s row plus `host` ({ id, name }, null on this machine).
   /** A Zur's key: its name, and for a remote one its host's id. */
@@ -528,6 +633,6 @@
     return [...new Uint8Array(digest).slice(0, 6)].map((b) => b.toString(16).padStart(2, '0')).join('');
   }
 
-  root.Model = { optionsHash, answerFor, toastItems, approvalNote, unnamedTabs, paneNote, cardFocus, isAutoMode, pressOption, approvalKey, cardGone, alwaysOption, alwaysWarning, CODEX_RULES_WARNING, chatPages, pagesQuery, pagesEarlier, pagesTake, pagesPrepend, asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, zurId, zurNews, remoteTab, crewNews, zurLead, zurTree, zurTeam, zurBar, zurBarStatus, paneActions, ended, zurHome, zurWorkspace, zurSplit, zurRow, zurGoTo, zurClosing, zurCloseTab, zurInView, zurOpening, zurRail, zurDashboard, zurRequests, teamGroups, zurTeamGroups, teamPillText, teamAnswer, plainYes, noOption, dashboardLead, zurAge, zurHistory, typing, theme, shells, base, staleChats };
+  root.Model = { optionsHash, answerFor, toastItems, approvalNote, unnamedTabs, paneNote, cardFocus, isAutoMode, pressOption, approvalKey, cardGone, alwaysOption, alwaysWarning, CODEX_RULES_WARNING, chatPages, pagesQuery, pagesEarlier, pagesTake, pagesPrepend, asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, hermesHost, hermesWidgetHelp, hermesWidgetExample, hermesDate, hermesJobs, hermesHealth, hermesTarget, hermesStatusText, hermesRuns, hermesPill, hermesGroups, hermesOrigin, hermesClock, zurId, zurNews, remoteTab, crewNews, zurLead, zurTree, zurTeam, zurBar, zurBarStatus, paneActions, ended, zurHome, zurWorkspace, zurSplit, zurRow, zurGoTo, zurClosing, zurCloseTab, zurInView, zurOpening, zurRail, zurDashboard, zurRequests, teamGroups, zurTeamGroups, teamPillText, teamAnswer, plainYes, noOption, dashboardLead, zurAge, zurHistory, typing, theme, shells, base, staleChats };
   if (typeof module !== 'undefined') module.exports = root.Model;
 })(globalThis);
