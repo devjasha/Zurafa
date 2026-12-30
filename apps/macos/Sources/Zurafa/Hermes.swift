@@ -228,7 +228,8 @@ struct HermesPane: View {
                 }
                 SecureField("API Key", text: $key, prompt: Text(status?.hasKey == true ? "In the Keychain" : "API_SERVER_KEY"))
                 if let failed = status?.keychain {
-                    Label(failed + " Zurafa keeps using the key from hermes.json until the Keychain takes it.", systemImage: "exclamationmark.triangle")
+                    // The daemon's text says what to do: allow Zurafa in the Keychain, or that the file still holds the key.
+                    Label(failed, systemImage: "exclamationmark.triangle")
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 LabeledContent {

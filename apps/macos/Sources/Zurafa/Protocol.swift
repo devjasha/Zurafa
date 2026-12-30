@@ -51,9 +51,9 @@ struct Msg: Codable {
     var hasKey: Bool?
     var connected: Bool?
     var error: String?
-    var keychain: String? // ui.hermes.config, ui.hermes.state: why the Keychain failed; the key then stays in hermes.json
+    var keychain: String? // ui.hermes.config, ui.hermes.state: why the Keychain failed and what to do, e.g. allow Zurafa in it
     var hidden: [String]? // ui.hermes.state and the `hermes` event: Hermes sessions closed on the Mac, which the iPhone hides too
-    var key: String? // ui.hermes.export only, which only a paired iPhone gets: straight into its Keychain
+    var key: String? // ui.hermes.export only, which only a device over Tailscale gets: straight into its Keychain
     // ui.hermes.control: Hermes' MCP access to Zurafa, its token; `url` is its endpoint
     var enabled: Bool?
     var token: String?

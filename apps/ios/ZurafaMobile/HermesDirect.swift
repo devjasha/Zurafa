@@ -384,6 +384,10 @@ struct HermesSettings: View {
                      ? "This iPhone talks to Hermes over Tailscale itself, also while your Mac is off. Remove the key to go through the Mac again."
                      : "Hermes goes through Zurafa on your Mac. Use it on this iPhone to reach Hermes without the Mac. The name and avatar come from the Mac.")
             }
+            // The Mac's daemon can't read its key (often after an update): the way out, as the Mac shows it.
+            if let keychain = mac.hermes?.keychain {
+                Section("On Your Mac") { Label(keychain, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
+            }
             if !direct.configured {
                 Section {
                     Button("Use on This iPhone", systemImage: "iphone.and.arrow.forward") { takeKeyFromMac() }

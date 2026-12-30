@@ -2,7 +2,7 @@
 
 Zurafa can chat with your own Hermes Agent, the agent you keep running on a machine of yours, from a panel beside your panes on the Mac and from the iPhone app. You give it a name and a pixel-art avatar, it shows when it is working, and it notifies you when it answers. If you allow it, it can also see and control your Zurafa terminals. This is experimental.
 
-The chat goes through the Zurafa daemon on your Mac. The daemon talks to Hermes' API server, keeps the key, and remembers the chats you start in Zurafa, so the phone sees the same chats as the Mac.
+On the Mac, the Zurafa daemon talks to Hermes' API server and keeps the key in your Keychain. The iPhone app goes through your Mac, or talks to Hermes itself once you [use it on the iPhone](#hermes-without-your-mac). Both list Hermes' own chats, so the phone sees the same chats as the Mac.
 
 ## Turn on Hermes' API server
 
@@ -41,7 +41,7 @@ Open **Settings → Hermes** on the Mac:
 2. **API Key**: the `API_SERVER_KEY` from `~/.hermes/.env`.
 3. Click **Connect**. Zurafa checks the key against Hermes and shows **Connected**, or what went wrong.
 
-The key is saved in `~/Library/Application Support/Zurafa/hermes.json`, which only your user can read, and Zurafa never shows it again: the field then says **Saved**. Type a new one and click **Connect** to replace it. Zurafa passes the key to `curl` on its standard input, never on a command line.
+The key is saved in your login Keychain, as "Zurafa Hermes", and Zurafa never shows it again: the field then says **In the Keychain**. Type a new one and click **Connect** to replace it. The other settings stay in `~/Library/Application Support/Zurafa/hermes.json`, which only your user can read. A key that an older Zurafa kept in that file moves to the Keychain on the first start; if the Keychain refuses it, it stays in the file and Settings says why. Zurafa passes the key to `curl` on its standard input, never on a command line.
 
 ### Name and avatar
 
@@ -55,8 +55,9 @@ The name and avatar show in the chat's header, beside each answer, on the activi
 Press `⇧⌘H` (**Hermes Chat**) to open the chat beside your panes, and again to close it. Each chat is a tab in the strip at the top:
 
 - **+** starts a new chat.
+- The tabs are Hermes' own chats from its API server, newest first, also those started on your iPhone. Scheduled runs and chats that Hermes hides or archives are left out.
 - A chat's title comes from Hermes, or from your first message until Hermes names it. A spinner shows on a chat while Hermes answers in it.
-- Hover a tab and click its **×** to close the chat. Zurafa forgets it, but the session stays in Hermes.
+- Hover a tab and click its **×** to close the chat. Zurafa hides it, on the Mac and the iPhone, but the session stays in Hermes. Zurafa never deletes a Hermes session.
 
 Hermes' answers stream in as it writes them, with the tools it runs and their results, like the [agent chats](/docs/chat/). You can't send another message in a chat until Hermes finishes answering there, but other chats stay free.
 
@@ -66,12 +67,27 @@ Attach images to a message in any of three ways: paste them into the message fie
 
 ## Chat on iPhone
 
-The [iPhone app](/docs/iphone/) uses the same chats through your Mac:
+The [iPhone app](/docs/iphone/) uses the same chats, through your Mac or [directly](#hermes-without-your-mac):
 
 - On the sessions screen, the row with your agent's name and avatar at the top opens the chat.
 - In a terminal, the agent's button sits in the pane bar under **New Pane**. On a hardware keyboard, `⌘⇧H` opens the chat too.
 - Tap the chat's title to switch between chats or choose **Close This Chat**. The **New Chat** button at the top right starts one.
 - The paperclip attaches images from **Photo Library** or **Files**. The same image types and size limit apply.
+
+### Hermes without your Mac
+
+The iPhone app can talk to Hermes itself, over Tailscale, so the chat works while your Mac is off or asleep. Open **Settings → Hermes** in the app:
+
+- **Use on This iPhone** takes Hermes' address and key from Zurafa on your Mac, once, while the app is connected to it. The Mac gives the key only to a device connected over Tailscale, never to a program on the Mac itself.
+- Or type Hermes' address (`https://….ts.net:<port>`) and its `API_SERVER_KEY` under **Or Enter Them**.
+
+The key goes into the iPhone's Keychain, for this iPhone only and never synced to iCloud. From then on the chat always goes directly to Hermes, and its title shows **Direct**. **Remove Key** goes back to using your Mac. The app talks only to `https` addresses on your tailnet, so Tailscale must be on.
+
+When Hermes can't be reached, the chat says "Hermes isn't reachable. Is Tailscale on?" above the last messages the iPhone kept, and your draft stays in the message field. Nothing is sent later on its own.
+
+Chats you close on the Mac are hidden on the iPhone too, and chats you close on the iPhone are hidden on the Mac, as long as the iPhone can reach your Mac. A chat closed on the iPhone while the Mac is off stays visible on the Mac.
+
+While going directly, the iPhone notifies you only while the app is open, and Hermes still needs your Mac to see and control Zurafa.
 
 ## Activity and notifications
 
@@ -125,7 +141,7 @@ The switch and token are kept in `~/Library/Application Support/Zurafa/hermes-mc
 ## Limits
 
 - The integration is experimental, and Hermes' API may change under it.
-- Zurafa lists only the chats started in Zurafa, not every Hermes session.
+- Zurafa lists Hermes' API chats, those started in Zurafa and in other API clients, up to 1,000. Closing hides a chat; to delete it, use Hermes itself.
 - One message at a time per chat. Hermes must finish, or fail, before the next.
 - Images only, PNG, JPEG, GIF or WebP, up to 7 MB in all per message.
 - The MCP endpoint is reachable only over your tailnet and only while Serve over Tailscale is on.
@@ -147,6 +163,10 @@ The URL reaches something other than the API server, most often Hermes' web dash
 ### Hermes is not connected. Set it up in Settings → Hermes.
 
 No API key is saved yet. The avatar in the top bar also stays hidden until one is.
+
+### Zurafa can't read Hermes' key from the Keychain
+
+macOS didn't let this Zurafa read the key it saved, which can happen after an update. Open **Keychain Access**, find **Zurafa Hermes**, and on **Access Control** allow Zurafa. Or type the key again in **Settings → Hermes** and click **Connect**. The iPhone's **Settings → Hermes** shows the same message under **On Your Mac**.
 
 ### Hermes did not answer in time
 

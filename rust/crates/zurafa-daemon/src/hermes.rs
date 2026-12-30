@@ -1,9 +1,9 @@
 //! Experimental: a chat with the user's Hermes Agent (Nous Research) through its API server. The
-//! daemon alone talks to Hermes, so its key never leaves this machine; clients read the chat as
+//! daemon talks to Hermes for the apps on this machine and its paired devices; clients read the chat as
 //! `ui.chat.read` block "hermes", in the same JSON lines as `zurafa-orch follow` (see chat.rs).
 //! HTTP goes through curl, with the key passed on its stdin, never on its command line. On macOS the key
-//! lives in the login Keychain, not in hermes.json; a paired iPhone may take it (`ui.hermes.export`) to
-//! talk to Hermes itself. The chat tabs are Hermes' own list of sessions (`GET /api/sessions`).
+//! lives in the login Keychain, not in hermes.json; a device over Tailscale (the iPhone) may take it
+//! (`ui.hermes.export`) to talk to Hermes itself. The chat tabs are Hermes' own list of sessions (`GET /api/sessions`).
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 #[cfg(windows)]
@@ -22,6 +22,13 @@ use std::{
 
 pub const BLOCK: &str = "hermes";
 const NOT_CONNECTED: &str = "Hermes is not connected. Set it up in Settings → Hermes.";
+/// The key is in the Keychain but Zurafa may not read it: often a new build after an update.
+const KEYCHAIN_DENIED: &str = "Zurafa can't read Hermes' key from the Keychain, often after an update. Open Keychain Access, find \"Zurafa Hermes\", and allow Zurafa under Access Control, or enter the key again in Settings → Hermes on your Mac.";
+
+/// A Keychain read that failed for another reason than a missing item, with the way out.
+fn unreadable(e: impl std::fmt::Display) -> String {
+    format!("{KEYCHAIN_DENIED} ({e})")
+}
 const MODE: &str = r#"{"kind":"mode","mode":"full"}"#;
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -102,7 +109,7 @@ impl Secrets for Keychain {
         match security_framework::passwords::get_generic_password(&self.0, account) {
             Ok(b) => String::from_utf8(b).map(Some).map_err(|_| "The Keychain's Hermes key is not text".into()),
             Err(e) if e.code() == NOT_FOUND => Ok(None),
-            Err(e) => Err(format!("The Keychain refused the Hermes key: {e}")),
+            Err(e) => Err(unreadable(e)),
         }
     }
     fn set(&self, account: &str, key: &str) -> Result<(), String> {
@@ -321,7 +328,7 @@ fn open(path: PathBuf, store: Option<Box<dyn Secrets>>) -> Shared {
         } else {
             match keep(store.as_ref(), &account, &cfg.key) {
                 Ok(()) => moved = true,
-                Err(e) => (key_in_file, keychain) = (true, Some(e)),
+                Err(e) => (key_in_file, keychain) = (true, Some(format!("{e} Zurafa keeps using the key from hermes.json until the Keychain takes it."))),
             }
         }
     }
@@ -531,7 +538,7 @@ fn load(s: &Shared, chat: &str) -> Result<(), String> {
     let (cfg, session) = {
         let mut st = s.lock().unwrap();
         if st.cfg.key.is_empty() {
-            return Err(NOT_CONNECTED.into());
+            return Err(st.keychain.clone().unwrap_or_else(|| NOT_CONNECTED.into()));
         }
         if st.live(chat).loaded {
             return Ok(());
@@ -682,9 +689,9 @@ fn close_in(s: &Shared, chat: &str) -> Result<(), String> {
     st.save()
 }
 
-/// `ui.hermes.export`: Hermes' address, key, name and look, for a paired iPhone that will talk to
-/// Hermes itself. The iPhone asks only when its user taps "Use on This iPhone"; the daemon cannot see
-/// that tap, so server.rs answers only clients that came over Tailscale, never a local one.
+/// `ui.hermes.export`: Hermes' address, key, name and look, for a device that will talk to Hermes
+/// itself. The iPhone asks only when its user taps "Use on This iPhone"; the daemon cannot see that
+/// tap, so server.rs answers any device that came over Tailscale, and never a local client.
 pub fn export() -> Result<Value, String> {
     export_in(state())
 }
@@ -692,7 +699,7 @@ pub fn export() -> Result<Value, String> {
 fn export_in(s: &Shared) -> Result<Value, String> {
     let st = s.lock().unwrap();
     if st.cfg.key.is_empty() {
-        return Err(NOT_CONNECTED.into());
+        return Err(st.keychain.clone().unwrap_or_else(|| NOT_CONNECTED.into()));
     }
     let mut v = identity_of(&st.cfg);
     v["url"] = st.cfg.url.clone().into();
@@ -1102,15 +1109,20 @@ s.serve_forever()
         Fake(c, format!("http://127.0.0.1:{}", port.trim()))
     }
 
-    /// A Keychain in memory; `refuse` fails every write, `lose` reads back another key.
+    /// A Keychain in memory; `refuse` fails every write, `lose` reads back another key, `deny` every
+    /// read, as the Keychain does a build it no longer trusts.
     #[derive(Clone, Default)]
     struct Mock {
         keys: Arc<Mutex<HashMap<String, String>>>,
         refuse: bool,
         lose: bool,
+        deny: bool,
     }
     impl Secrets for Mock {
         fn get(&self, account: &str) -> Result<Option<String>, String> {
+            if self.deny {
+                return Err(unreadable("-25293"));
+            }
             Ok(if self.lose { Some("another".into()) } else { self.keys.lock().unwrap().get(account).cloned() })
         }
         fn set(&self, account: &str, key: &str) -> Result<(), String> {
@@ -1411,6 +1423,27 @@ s.serve_forever()
         assert_eq!(Keychain(service.clone()).get(account).unwrap().as_deref(), Some(fake_key.as_str()));
         config_in(&s, None, Some(String::new()), None, Look::default()).unwrap();
         assert_eq!(Keychain(service).get(account).unwrap(), None, "clearing the key removes it");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_key_the_keychain_wont_give_says_how_to_allow_zurafa() {
+        let dir = std::env::temp_dir().join(format!("zurafa-hermes-denied-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("hermes.json");
+        let file = json!({"url":"https://hermes.example.ts.net:8642","name":"Jarvis"}).to_string();
+        fs::write(&path, &file).unwrap();
+        let s = open(path.clone(), Some(Box::new(Mock { deny: true, ..Mock::default() })));
+        let st = s.lock().unwrap().status();
+        let hint = st["keychain"].as_str().unwrap_or_default().to_owned();
+        assert!(hint.contains("allow Zurafa under Access Control") && hint.contains("Zurafa Hermes"), "{st}");
+        assert_eq!(st["hasKey"], false);
+        // Every client that would say "not connected" says how to fix it instead: the chats, the export.
+        assert_eq!(read_in(&s, None, 0).unwrap_err(), hint);
+        assert_eq!(export_in(&s).unwrap_err(), hint);
+        assert_eq!(config_in(&s, None, None, None, Look::default()).unwrap()["keychain"], hint.as_str(), "Settings shows it");
+        assert_eq!(fs::read_to_string(&path).unwrap(), file, "nothing is lost");
         let _ = fs::remove_dir_all(dir);
     }
 

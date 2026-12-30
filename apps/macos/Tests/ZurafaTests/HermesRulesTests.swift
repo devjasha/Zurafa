@@ -149,6 +149,13 @@ final class HermesRulesTests: XCTestCase {
         XCTAssertTrue(text.contains("try direct.configure(url: url, key: key)"))
     }
 
+    /// The daemon's Keychain hint (allow Zurafa in the Keychain) shows wherever Hermes' state does: Mac and iPhone Settings.
+    func testBothSettingsShowTheDaemonsKeychainHint() throws {
+        XCTAssertTrue(try source("HermesDirect.swift").contains("if let keychain = mac.hermes?.keychain"))
+        let mac = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../Sources/Zurafa/Hermes.swift").standardized
+        XCTAssertTrue(try String(contentsOf: mac, encoding: .utf8).contains("if let failed = status?.keychain"))
+    }
+
     func testTheKeyStaysInTheKeychainAndNothingLogs() throws {
         let direct = try source("HermesDirect.swift")
         XCTAssertTrue(direct.contains("kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly"))
