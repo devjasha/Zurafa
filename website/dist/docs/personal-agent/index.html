@@ -84,7 +84,7 @@
 </div>
     </div></aside>
     <main id="main" class="docs-article"><div class="doc-breadcrumb"><a href="/docs/">Docs</a><span>/</span>Start here</div><h1>Your personal agent</h1><div class="prose"><p>Zurafa can chat with your own Hermes Agent, the agent you keep running on a machine of yours, from a panel beside your panes on the Mac and from the iPhone app. You give it a name and a pixel-art avatar, it shows when it is working, and it notifies you when it answers. If you allow it, it can also see and control your Zurafa terminals. This is experimental.</p>
-<p>The chat goes through the Zurafa daemon on your Mac. The daemon talks to Hermes&#x27; API server, keeps the key, and remembers the chats you start in Zurafa, so the phone sees the same chats as the Mac.</p>
+<p>On the Mac, the Zurafa daemon talks to Hermes&#x27; API server and keeps the key in your Keychain. The iPhone app goes through your Mac, or talks to Hermes itself once you [use it on the iPhone](#hermes-without-your-mac). Both list Hermes&#x27; own chats, so the phone sees the same chats as the Mac.</p>
 <h2 id="turn-on-hermes-api-server">Turn on Hermes&#x27; API server</h2>
 <p>Zurafa talks to the API server that <code>hermes gateway</code> runs. Turn it on in <code>~/.hermes/.env</code> on the machine that runs Hermes:</p>
 <pre><code>API_SERVER_ENABLED=true
@@ -104,7 +104,7 @@ API_SERVER_KEY=&lt;a long random secret&gt;</code></pre>
 <li><strong>API Key</strong>: the <code>API_SERVER_KEY</code> from <code>~/.hermes/.env</code>.</li>
 <li>Click <strong>Connect</strong>. Zurafa checks the key against Hermes and shows <strong>Connected</strong>, or what went wrong.</li>
 </ol>
-<p>The key is saved in <code>~/Library/Application Support/Zurafa/hermes.json</code>, which only your user can read, and Zurafa never shows it again: the field then says <strong>Saved</strong>. Type a new one and click <strong>Connect</strong> to replace it. Zurafa passes the key to <code>curl</code> on its standard input, never on a command line.</p>
+<p>The key is saved in your login Keychain, as &quot;Zurafa Hermes&quot;, and Zurafa never shows it again: the field then says <strong>In the Keychain</strong>. Type a new one and click <strong>Connect</strong> to replace it. The other settings stay in <code>~/Library/Application Support/Zurafa/hermes.json</code>, which only your user can read. A key that an older Zurafa kept in that file moves to the Keychain on the first start; if the Keychain refuses it, it stays in the file and Settings says why. Zurafa passes the key to <code>curl</code> on its standard input, never on a command line.</p>
 <h3 id="name-and-avatar">Name and avatar</h3>
 <ul>
 <li><strong>Name</strong>: what Zurafa calls your agent, up to 40 characters. Empty means &quot;Hermes&quot;. It is saved when you click <strong>Connect</strong>.</li>
@@ -112,22 +112,51 @@ API_SERVER_KEY=&lt;a long random secret&gt;</code></pre>
 </ul>
 <p>The name and avatar show in the chat&#x27;s header, beside each answer, on the activity indicator and in notifications, on the Mac and on your iPhone.</p>
 <h2 id="chat-on-the-mac">Chat on the Mac</h2>
-<p>Press <code>⇧⌘H</code> (<strong>Hermes Chat</strong>) to open the chat beside your panes, and again to close it. Each chat is a tab in the strip at the top:</p>
+<p>Press <code>⇧⌘H</code> (<strong>Hermes Chat</strong>) to open the chat beside your panes, and again to close it (on Windows and Linux, <code>Ctrl+Shift+G</code>). Like a Zur&#x27;s chat, its header shows your agent&#x27;s avatar and name, whether it is ready, answering or unreachable, the [scheduled tasks](#scheduled-tasks) pill and <strong>ⓘ</strong>. Under the message field it says how Zurafa reaches Hermes, such as &quot;Direct · my-server · Hermes 0.23.1&quot;. The sidebar lists the chats and Hermes&#x27; scheduled tasks; the sidebar button in the header hides it:</p>
 <ul>
-<li><strong>+</strong> starts a new chat.</li>
+<li><strong>New Chat</strong> starts a new chat.</li>
+<li>The chats are Hermes&#x27; own chats from its API server, newest first, also those started on your iPhone. Scheduled runs and chats that Hermes hides or archives are left out.</li>
 <li>A chat&#x27;s title comes from Hermes, or from your first message until Hermes names it. A spinner shows on a chat while Hermes answers in it.</li>
-<li>Hover a tab and click its <strong>×</strong> to close the chat. Zurafa forgets it, but the session stays in Hermes.</li>
+<li>Hover a chat and click its <strong>×</strong> to close it. Zurafa hides it, on the Mac and the iPhone, but the session stays in Hermes. Zurafa never deletes a Hermes session.</li>
 </ul>
 <p>Hermes&#x27; answers stream in as it writes them, with the tools it runs and their results, like the <a href="/docs/chat/">agent chats</a>. You can&#x27;t send another message in a chat until Hermes finishes answering there, but other chats stay free.</p>
 <h3 id="images">Images</h3>
 <p>Attach images to a message in any of three ways: paste them into the message field, drop them on the panel, or click the <strong>Attach Images</strong> button. Thumbnails show above the message field until you send. Hermes takes PNG, JPEG, GIF and WebP images, up to 7 MB in all per message. Other files are refused. If a send fails, your text and images are put back.</p>
 <h2 id="chat-on-iphone">Chat on iPhone</h2>
-<p>The <a href="/docs/iphone/">iPhone app</a> uses the same chats through your Mac:</p>
+<p>The <a href="/docs/iphone/">iPhone app</a> uses the same chats, through your Mac or [directly](#hermes-without-your-mac):</p>
 <ul>
-<li>On the sessions screen, the row with your agent&#x27;s name and avatar at the top opens the chat.</li>
+<li>On the sessions screen, the row with your agent&#x27;s name and avatar at the top opens the chat. It shows while Hermes can be reached.</li>
 <li>In a terminal, the agent&#x27;s button sits in the pane bar under <strong>New Pane</strong>. On a hardware keyboard, <code>⌘⇧H</code> opens the chat too.</li>
-<li>Tap the chat&#x27;s title to switch between chats or choose <strong>Close This Chat</strong>. The <strong>New Chat</strong> button at the top right starts one.</li>
+<li>The chat opens like a Zur&#x27;s, with your agent&#x27;s status, the scheduled tasks pill and <strong>ⓘ</strong> at the top. The list button at the top right shows all chats: tap one to switch, <strong>New Chat</strong> to start one, or swipe a chat to close it.</li>
 <li>The paperclip attaches images from <strong>Photo Library</strong> or <strong>Files</strong>. The same image types and size limit apply.</li>
+</ul>
+<h3 id="hermes-without-your-mac">Hermes without your Mac</h3>
+<p>The iPhone app can talk to Hermes itself, over Tailscale, so the chat works while your Mac is off or asleep. Open <strong>Settings → Hermes</strong> in the app:</p>
+<ul>
+<li><strong>Use on This iPhone</strong> takes Hermes&#x27; address and key from Zurafa on your Mac, once, while the app is connected to it. The Mac gives the key only to a device connected over Tailscale, never to a program on the Mac itself.</li>
+<li>Or type Hermes&#x27; address (<code>https://….ts.net:&lt;port&gt;</code>) and its <code>API_SERVER_KEY</code> under <strong>Or Enter Them</strong>.</li>
+</ul>
+<p>The key goes into the iPhone&#x27;s Keychain, for this iPhone only and never synced to iCloud. From then on the chat always goes directly to Hermes, and its title shows <strong>Direct</strong>. <strong>Remove Key</strong> goes back to using your Mac. The app talks only to <code>https</code> addresses on your tailnet, so Tailscale must be on.</p>
+<p>When Hermes can&#x27;t be reached, the chat says &quot;Hermes isn&#x27;t reachable. Is Tailscale on?&quot; above the last messages the iPhone kept, and your draft stays in the message field. Nothing is sent later on its own.</p>
+<p>Chats you close on the Mac are hidden on the iPhone too, and chats you close on the iPhone are hidden on the Mac, as long as the iPhone can reach your Mac. A chat closed on the iPhone while the Mac is off stays visible on the Mac.</p>
+<p>While going directly, the iPhone notifies you only while the app is open, and Hermes still needs your Mac to see and control Zurafa.</p>
+<h3 id="the-hermes-start-screen">The Hermes start screen</h3>
+<p>With a key on the iPhone, the app checks your Mac and Hermes separately. When only Hermes answers, the app opens on Hermes&#x27; start screen: your agent&#x27;s name, whether Hermes and the Mac can be reached, its scheduled tasks and its widgets, and a message field that starts a chat. Zurs, sessions and panes are left out until your Mac is back. When neither answers, the start screen shows what the iPhone kept, greyed out, with &quot;Hermes isn&#x27;t reachable. Is Tailscale on?&quot;.</p>
+<p>The app waits about 10 seconds before it switches, and never leaves an open chat, sheet or message you are typing. When your Mac comes back, a banner offers <strong>Open Zurafa</strong>; the next start opens the usual app. Without a key on the iPhone, there is no start screen.</p>
+<h2 id="scheduled-tasks">Scheduled tasks</h2>
+<p>Hermes runs tasks on a schedule itself (its cron jobs). Zurafa shows them read only: the pill under Hermes&#x27; name says how many there are and when the next one runs. The list shows active and paused tasks, whether the last run worked, the schedule, and where the answer goes (&quot;→ Telegram&quot;). A task&#x27;s page shows its prompt, its status and its recent runs; a run opens as a chat you can read. To add, change, pause or remove a task, ask Hermes in the chat.</p>
+<p>Hermes doesn&#x27;t say which task a run came from. Zurafa marks a run &quot;probably from&quot; a task only when its title holds the task&#x27;s exact name and it started with the task&#x27;s last run; a run whose title holds the exact name but that started at another time is listed under the task&#x27;s &quot;Earlier runs&quot;; all other runs are listed as unassigned. In a run&#x27;s chat, the answer&#x27;s widget block isn&#x27;t shown as raw text: the iPhone shows the widget it makes as a preview, the Mac and Windows fold its data under &quot;Widget data&quot;.</p>
+<h2 id="widgets">Widgets</h2>
+<p>A scheduled task can leave a card on the iPhone&#x27;s start screen: it ends its answer with a <code>zurafa-widget</code> block. Ask Hermes for such a task in the chat; <strong>ⓘ</strong> shows an example to copy:</p>
+<pre><code></code></pre>
+<p>{&quot;v&quot;:1,&quot;id&quot;:&quot;mails&quot;,&quot;type&quot;:&quot;list&quot;,&quot;title&quot;:&quot;Mails today&quot;,&quot;items&quot;:[{&quot;text&quot;:&quot;Invoice due 5 Jan&quot;,&quot;state&quot;:&quot;warn&quot;}],&quot;caption&quot;:&quot;14 newsletters&quot;,&quot;tint&quot;:&quot;orange&quot;,&quot;ask&quot;:&quot;Show me the invoice&quot;,&quot;stale_after&quot;:&quot;36h&quot;}</p>
+<pre><code></code></pre>
+<ul>
+<li>Types: <code>stat</code> (<code>value</code>, <code>caption</code>), <code>list</code> (up to 5 <code>items</code> with <code>text</code> and <code>state</code>), <code>note</code> (<code>text</code>, up to 280 characters) and <code>progress</code> (<code>value</code> from 0 to 1, <code>caption</code>). <code>state</code> is <code>ok</code>, <code>warn</code> or <code>error</code>; <code>tint</code> is one of the avatar colours.</li>
+<li>Only the last block of a scheduled run&#x27;s last answer counts, never one in a chat. Text is plain and cut short; HTML, links and images are left out. At most 8 cards show.</li>
+<li>A new widget asks first: &quot;Add to start screen?&quot;. Until you add it, nothing of it shows. An added widget is filled only by runs of the task you added it from: another task ending with the same id changes nothing. Remove a card from its menu.</li>
+<li>Tapping a card puts its <code>ask</code> text into the message field; you send it yourself.</li>
+<li>A card older than <code>stale_after</code> (36 hours unless it says) is marked stale.</li>
 </ul>
 <h2 id="activity-and-notifications">Activity and notifications</h2>
 <p>Once an API key is saved, your agent&#x27;s avatar sits in the Mac&#x27;s top bar and in the iPhone&#x27;s sessions and terminal toolbars. It bobs while Hermes is answering in any chat. Click it to open the chat Hermes is busy in, or the chat panel when it is idle.</p>
@@ -171,7 +200,7 @@ API_SERVER_KEY=&lt;a long random secret&gt;</code></pre>
 <h2 id="limits">Limits</h2>
 <ul>
 <li>The integration is experimental, and Hermes&#x27; API may change under it.</li>
-<li>Zurafa lists only the chats started in Zurafa, not every Hermes session.</li>
+<li>Zurafa lists Hermes&#x27; API chats, those started in Zurafa and in other API clients, up to 1,000. Closing hides a chat; to delete it, use Hermes itself.</li>
 <li>One message at a time per chat. Hermes must finish, or fail, before the next.</li>
 <li>Images only, PNG, JPEG, GIF or WebP, up to 7 MB in all per message.</li>
 <li>The MCP endpoint is reachable only over your tailnet and only while Serve over Tailscale is on.</li>
@@ -185,11 +214,13 @@ API_SERVER_KEY=&lt;a long random secret&gt;</code></pre>
 <p>The URL reaches something other than the API server, most often Hermes&#x27; web dashboard. Point it at port 8642.</p>
 <h3 id="hermes-is-not-connected-set-it-up-in-settings-hermes">Hermes is not connected. Set it up in Settings → Hermes.</h3>
 <p>No API key is saved yet. The avatar in the top bar also stays hidden until one is.</p>
+<h3 id="zurafa-can-t-read-hermes-key-from-the-keychain">Zurafa can&#x27;t read Hermes&#x27; key from the Keychain</h3>
+<p>macOS didn&#x27;t let this Zurafa read the key it saved, which can happen after an update. Open <strong>Keychain Access</strong>, find <strong>Zurafa Hermes</strong>, and on <strong>Access Control</strong> allow Zurafa. Or type the key again in <strong>Settings → Hermes</strong> and click <strong>Connect</strong>. The iPhone&#x27;s <strong>Settings → Hermes</strong> shows the same message under <strong>On Your Mac</strong>.</p>
 <h3 id="hermes-did-not-answer-in-time">Hermes did not answer in time</h3>
 <p>Hermes took longer than 20 seconds to answer, or 5 seconds to accept the connection. Try <strong>Connect</strong> again once it has started.</p>
 <h3 id="hermes-can-t-use-zurafa-s-tools">Hermes can&#x27;t use Zurafa&#x27;s tools</h3>
 <p>The endpoint answers &quot;Zurafa control is off&quot; while the switch is off, and &quot;Wrong or missing bearer token&quot; when the token in <code>config.yaml</code> is old or mistyped. After <strong>New Token</strong>, copy the config again.</p></div><nav class="page-adjacent" aria-label="More documentation"><a href="/docs/agents/"><small>← Previous</small><strong>Connect your agents</strong></a><a href="/docs/sessions/"><small>Next →</small><strong>Sessions, tabs &amp; panes</strong></a></nav></main>
-    <aside class="docs-toc" aria-label="On this page"><p>On this page</p><a href="#turn-on-hermes-api-server">Turn on Hermes&#x27; API server</a><a href="#hermes-on-another-machine">Hermes on another machine</a><a href="#connect-zurafa">Connect Zurafa</a><a href="#name-and-avatar">Name and avatar</a><a href="#chat-on-the-mac">Chat on the Mac</a><a href="#images">Images</a><a href="#chat-on-iphone">Chat on iPhone</a><a href="#activity-and-notifications">Activity and notifications</a><a href="#let-your-agent-see-and-control-zurafa">Let your agent see and control Zurafa</a><a href="#limits">Limits</a><a href="#troubleshooting">Troubleshooting</a><a href="#cannot-reach-hermes-at">Cannot reach Hermes at …</a><a href="#hermes-refused-the-api-key">Hermes refused the API key</a><a href="#hermes-answered-with-something-other-than-json">Hermes answered with something other than JSON</a><a href="#hermes-is-not-connected-set-it-up-in-settings-hermes">Hermes is not connected. Set it up in Settings → Hermes.</a><a href="#hermes-did-not-answer-in-time">Hermes did not answer in time</a><a href="#hermes-can-t-use-zurafa-s-tools">Hermes can&#x27;t use Zurafa&#x27;s tools</a><a class="edit-link" href="https://github.com/devjasha/Zurafa/issues/new">Suggest an improvement</a></aside>
+    <aside class="docs-toc" aria-label="On this page"><p>On this page</p><a href="#turn-on-hermes-api-server">Turn on Hermes&#x27; API server</a><a href="#hermes-on-another-machine">Hermes on another machine</a><a href="#connect-zurafa">Connect Zurafa</a><a href="#name-and-avatar">Name and avatar</a><a href="#chat-on-the-mac">Chat on the Mac</a><a href="#images">Images</a><a href="#chat-on-iphone">Chat on iPhone</a><a href="#hermes-without-your-mac">Hermes without your Mac</a><a href="#the-hermes-start-screen">The Hermes start screen</a><a href="#scheduled-tasks">Scheduled tasks</a><a href="#widgets">Widgets</a><a href="#activity-and-notifications">Activity and notifications</a><a href="#let-your-agent-see-and-control-zurafa">Let your agent see and control Zurafa</a><a href="#limits">Limits</a><a href="#troubleshooting">Troubleshooting</a><a href="#cannot-reach-hermes-at">Cannot reach Hermes at …</a><a href="#hermes-refused-the-api-key">Hermes refused the API key</a><a href="#hermes-answered-with-something-other-than-json">Hermes answered with something other than JSON</a><a href="#hermes-is-not-connected-set-it-up-in-settings-hermes">Hermes is not connected. Set it up in Settings → Hermes.</a><a href="#zurafa-can-t-read-hermes-key-from-the-keychain">Zurafa can&#x27;t read Hermes&#x27; key from the Keychain</a><a href="#hermes-did-not-answer-in-time">Hermes did not answer in time</a><a href="#hermes-can-t-use-zurafa-s-tools">Hermes can&#x27;t use Zurafa&#x27;s tools</a><a class="edit-link" href="https://github.com/devjasha/Zurafa/issues/new">Suggest an improvement</a></aside>
   </div>
   <footer class="site-footer"><div class="shell footer-inner"><div><a class="brand" href="/"><img src="/assets/zurafa-icon.png" alt=""><span>zurafa</span></a><p>A calm terminal workspace for coding agents.</p></div><div class="footer-links"><a href="/docs/">Documentation</a><a href="/docs/changelog/">Changelog</a><a href="https://github.com/devjasha/Zurafa">GitHub</a></div></div></footer>
   <script src="/assets/site.js" defer></script>

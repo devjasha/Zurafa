@@ -2,6 +2,17 @@
 
 What changed in each Zurafa release. On the Mac, Zurafa installs updates itself through Sparkle, so you get these without downloading again. Downloads for every version are on [GitHub releases](https://github.com/devjasha/Zurafa/releases).
 
+## 0.1.70
+
+**December 30, 2026**
+
+- **Hermes without your Mac.** The iPhone can talk to Hermes directly over Tailscale: Settings → Hermes → Use on This iPhone (or type the address and key). When your Mac is away, the iPhone opens a Hermes start screen with your widgets, a task pill and a composer; when the Mac comes back, a banner offers to open Zurafa. On the Mac, Hermes' API key now lives in the login Keychain ("Zurafa Hermes") instead of hermes.json; a key still in the file moves there by itself. Hermes' tabs are now Hermes' own chat list, and closing one only hides it.
+- **Hermes looks like a Zur chat.** On the Mac and iPhone, Hermes gets a header with its status, a task pill and an ⓘ, a list of chats and scheduled tasks, and each task's runs as read-only chats. A scheduled task can fill a widget on the iPhone's Hermes start screen.
+- **A new chat layout.** An answer hangs off the work's thread and ends in a dot with a compact bar: copy, thumbs up, reply and the tokens it used. Answers uncover block by block while you're at the bottom. On the iPhone a long press reacts, replies, copies or selects text, and a reply's quote goes ahead of your message.
+- **A team pill in the lead's chat.** The team panel becomes one pill under the title: up to four faces and "1 needs you · 2 working". A tap opens the team, grouped by who needs you, who failed and who's working, and requests are answered in place. Deny now sits left of Allow everywhere, and the words read well in light mode.
+- **Live Activity ring fits the Island.** The compact and minimal ring sits whole inside the Dynamic Island.
+- This release changes Zurafa's background service: choose **Restart Server to Finish Update** after updating.
+
 ## 0.1.69
 
 **December 23, 2026**
