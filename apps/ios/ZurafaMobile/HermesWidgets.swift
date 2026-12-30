@@ -66,11 +66,6 @@ enum HermesWidgets {
     static let most = 8
     static let tints = ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"]
     static let states = ["ok", "warn", "error"]
-    static let example = """
-    ```zurafa-widget
-    {"v":1,"id":"mails","type":"list","title":"Mails today","items":[{"text":"Invoice due 5 Jan","state":"warn"},{"text":"Meeting moved to Friday","state":"ok"}],"caption":"14 newsletters, nothing urgent","tint":"orange","ask":"Show me the invoice","stale_after":"36h"}
-    ```
-    """
 
     /// The widget of one run: only from the last `zurafa-widget` block of the last assistant message, and only of a
     /// `source=cron` session. Chats, earlier messages and tool output never make a widget.

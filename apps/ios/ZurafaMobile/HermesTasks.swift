@@ -43,6 +43,13 @@ struct HermesRun: Codable, Equatable, Identifiable {
 }
 
 enum HermesTasks {
+    /// What ⓘ offers to copy: a task's answer that ends so makes a card on the iPhone's Hermes start screen (HermesWidgets).
+    static let widgetHelp = "Ask Hermes to create a scheduled task that ends with a `zurafa-widget` block, like this:"
+    static let widgetExample = """
+    ```zurafa-widget
+    {"v":1,"id":"mails","type":"list","title":"Mails today","items":[{"text":"Invoice due 5 Jan","state":"warn"},{"text":"Meeting moved to Friday","state":"ok"}],"caption":"14 newsletters, nothing urgent","tint":"orange","ask":"Show me the invoice","stale_after":"36h"}
+    ```
+    """
     /// How near a run's start must be to a task's last run to count as probably its run.
     static let near: TimeInterval = 5 * 60
 
