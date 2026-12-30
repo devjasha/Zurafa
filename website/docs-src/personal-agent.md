@@ -52,12 +52,12 @@ The name and avatar show in the chat's header, beside each answer, on the activi
 
 ## Chat on the Mac
 
-Press `⇧⌘H` (**Hermes Chat**) to open the chat beside your panes, and again to close it. Each chat is a tab in the strip at the top:
+Press `⇧⌘H` (**Hermes Chat**) to open the chat beside your panes, and again to close it (on Windows and Linux, `Ctrl+Shift+G`). Like a Zur's chat, its header shows your agent's avatar and name, whether it is ready, answering or unreachable, the [scheduled tasks](#scheduled-tasks) pill and **ⓘ**. Under the message field it says how Zurafa reaches Hermes, such as "Direct · my-server · Hermes 0.23.1". The sidebar lists the chats and Hermes' scheduled tasks; the sidebar button in the header hides it:
 
-- **+** starts a new chat.
-- The tabs are Hermes' own chats from its API server, newest first, also those started on your iPhone. Scheduled runs and chats that Hermes hides or archives are left out.
+- **New Chat** starts a new chat.
+- The chats are Hermes' own chats from its API server, newest first, also those started on your iPhone. Scheduled runs and chats that Hermes hides or archives are left out.
 - A chat's title comes from Hermes, or from your first message until Hermes names it. A spinner shows on a chat while Hermes answers in it.
-- Hover a tab and click its **×** to close the chat. Zurafa hides it, on the Mac and the iPhone, but the session stays in Hermes. Zurafa never deletes a Hermes session.
+- Hover a chat and click its **×** to close it. Zurafa hides it, on the Mac and the iPhone, but the session stays in Hermes. Zurafa never deletes a Hermes session.
 
 Hermes' answers stream in as it writes them, with the tools it runs and their results, like the [agent chats](/docs/chat/). You can't send another message in a chat until Hermes finishes answering there, but other chats stay free.
 
@@ -69,9 +69,9 @@ Attach images to a message in any of three ways: paste them into the message fie
 
 The [iPhone app](/docs/iphone/) uses the same chats, through your Mac or [directly](#hermes-without-your-mac):
 
-- On the sessions screen, the row with your agent's name and avatar at the top opens the chat.
+- On the sessions screen, the row with your agent's name and avatar at the top opens the chat. It shows while Hermes can be reached.
 - In a terminal, the agent's button sits in the pane bar under **New Pane**. On a hardware keyboard, `⌘⇧H` opens the chat too.
-- Tap the chat's title to switch between chats or choose **Close This Chat**. The **New Chat** button at the top right starts one.
+- The chat opens like a Zur's, with your agent's status, the scheduled tasks pill and **ⓘ** at the top. The list button at the top right shows all chats: tap one to switch, **New Chat** to start one, or swipe a chat to close it.
 - The paperclip attaches images from **Photo Library** or **Files**. The same image types and size limit apply.
 
 ### Hermes without your Mac
