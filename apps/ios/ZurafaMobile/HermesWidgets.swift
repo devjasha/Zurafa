@@ -160,8 +160,7 @@ enum HermesWidgets {
         var cards: [HermesCard] = approved(newest, added: added, widget).map { w, s in
             .widget(w, s, stale: s.started.map { now.timeIntervalSince($0) > w.staleAfter } ?? true)
         }
-        cards += unasked(newest, added: added, declined: declined, widget).map { .approve($0, $1) }
-        cards += unasked(newest, added: liveAdded, declined: liveDeclined, HermesLives.live).map { .approveLive($0, $1) }
+        cards += asks(newest, added: added, declined: declined, liveAdded: liveAdded, liveDeclined: liveDeclined)
         var tasks: Set<String> = []
         for s in newest {
             let task = name(s.title)
@@ -169,6 +168,12 @@ enum HermesWidgets {
             cards.append(.unreadable(s))
         }
         return Array(cards.prefix(most))
+    }
+
+    /// The "Add?" and "Allow?" cards still open, widgets then live activities: on the start screen and, with a Mac, in ⓘ.
+    static func asks(_ sightings: [HermesSighting], added: [[String]], declined: Set<String>, liveAdded: [[String]], liveDeclined: Set<String>) -> [HermesCard] {
+        unasked(sightings, added: added, declined: declined, widget).map { .approve($0, $1) }
+            + unasked(sightings, added: liveAdded, declined: liveDeclined, HermesLives.live).map { .approveLive($0, $1) }
     }
 
     static func widget(_ s: HermesSighting) -> (id: String, value: HermesWidget)? { if case .widget(let w) = s.found { (w.id, w) } else { nil } }

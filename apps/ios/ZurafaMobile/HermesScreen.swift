@@ -109,6 +109,7 @@ struct HermesScreen: View {
     @ObservedObject private var mac = MacClient.shared
     @ObservedObject private var direct = HermesDirect.shared
     @ObservedObject private var tasks = HermesTasksFeed.shared
+    @ObservedObject private var home = HermesHome.shared
     @AppStorage(HermesButton.nameKey) private var name = "Hermes"
     @AppStorage(HermesButton.avatarKey) private var avatar = ""
     @AppStorage(HermesButton.colorKey) private var color = ""
@@ -151,6 +152,14 @@ struct HermesScreen: View {
         .safeAreaInset(edge: .top) {
             VStack(spacing: 6) {
                 HermesTaskPill { tasksOpen = true }
+                // With a Mac the start screen, where these ask, isn't shown: ⓘ asks instead.
+                if waiting > 0 {
+                    Button { info = true } label: {
+                        Label { Text(verbatim: waiting == 1 ? "1 Anfrage wartet auf Freigabe" : "\(waiting) Anfragen warten auf Freigabe") } icon: { Image(systemName: "bell.badge") }
+                            .font(.footnote).frame(maxWidth: .infinity).padding(.vertical, 8).background(.tint.opacity(0.12))
+                    }
+                    .buttonStyle(.plain)
+                }
                 // Direct and Hermes out of reach: the last history stays, the draft stays in the composer, nothing is queued.
                 if direct.configured, let banner = direct.unreachable, !turns.isEmpty {
                     Label(banner, systemImage: "wifi.exclamationmark")
@@ -222,13 +231,18 @@ struct HermesScreen: View {
                 do { try await feed.newChat() } catch { problem = error.localizedDescription }
                 send()
             }
+            home.readNotifyAsks()
             await tasks.load()
+            await home.refreshWidgets(tasks.runs)
         }
         .onDisappear { feed.stop(); mac.hermesShown = false }
         // The busy light and notifications open a chat through `mac.hermesChat`, and read it to know which one shows.
         .onChange(of: feed.chat) { _, chat in mac.hermesChat = chat }
         .onChange(of: mac.hermesChat) { _, chat in if let chat, chat != feed.chat { feed.show(chat) } }
     }
+
+    /// Widgets, Live Activities and notifications waiting for an Erlauben in ⓘ.
+    private var waiting: Int { home.asks.count + home.notifyAsks.count }
 
     private func send() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)

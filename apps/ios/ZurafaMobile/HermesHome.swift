@@ -45,6 +45,11 @@ import SwiftUI
             + HermesWidgets.board(Array(sightings.values) + pushed.values, added: added, declined: Set(declined), liveAdded: liveAdded, liveDeclined: Set(liveDeclined))
     }
 
+    /// The widget and Live Activity asks still open, all of them: ⓘ shows them, since the start screen isn't shown with a Mac.
+    var asks: [HermesCard] {
+        HermesWidgets.asks(Array(sightings.values) + pushed.values, added: added, declined: Set(declined), liveAdded: liveAdded, liveDeclined: Set(liveDeclined))
+    }
+
     /// The notification asks still open, newest first.
     var notifyAsks: [[String]] {
         let asked = Set(notifyAdded.compactMap(\.first)).union(notifyDeclined)
@@ -231,8 +236,9 @@ import SwiftUI
         HermesLiveApproval.store?.set(allowed, forKey: HermesLiveApproval.key)
     }
 
-    /// `-sampleHermesAsks YES`: a notification and a pushed Live Activity waiting for approval, one notification allowed.
+    /// `-sampleHermesAsks YES`: a notification, a widget and a pushed Live Activity waiting for approval, one notification allowed.
     func previewAsks() {
+        if sightings.isEmpty { (sightings, added) = (HermesSamples.sightings, HermesSamples.added) }
         HermesNotify.remember(["mails", "Mails heute", "3 wichtige Mails"])
         notifyUnasked = HermesNotify.unasked()
         notify("losgehen", task: "Termine", allow: true)
@@ -508,7 +514,7 @@ struct HermesInfo: View {
     @AppStorage(HermesButton.nameKey) private var name = "Hermes"
     @Environment(\.dismiss) private var dismiss
     var body: some View {
-        NavigationStack {
+        NavigationStack { ScrollViewReader { scroll in
             Form {
                 Section {
                     LabeledContent("Route", value: tasks.route)
@@ -538,13 +544,15 @@ struct HermesInfo: View {
                 }
                 .onAppear { home.readNotifyAsks() }
                 Section {
+                    ForEach(home.asks.filter { if case .approve = $0 { true } else { false } }) { HermesCardView(card: $0, ask: { _ in }) }
                     Text(HermesTasks.widgetHelp)
                     Text(verbatim: HermesTasks.widgetExample).font(.caption.monospaced()).textSelection(.enabled)
                     Button("Copy Example", systemImage: "doc.on.doc") { UIPasteboard.general.string = HermesTasks.widgetExample }
-                } header: { Text("Widgets") } footer: {
+                } header: { Text("Widgets").id("widgets") } footer: {
                     Text("Types: stat, list, note, progress. A new widget asks before it shows; tapping one puts its question into the message box, and you send it yourself.")
                 }
                 Section {
+                    ForEach(home.asks.filter { if case .approveLive = $0 { true } else { false } }) { HermesCardView(card: $0, ask: { _ in }) }
                     Text(HermesLives.help)
                     Text(verbatim: HermesLives.example).font(.caption.monospaced()).textSelection(.enabled)
                     Button { UIPasteboard.general.string = HermesLives.example } label: { Label { Text(verbatim: "Beispiel kopieren") } icon: { Image(systemName: "doc.on.doc") } }
@@ -552,7 +560,7 @@ struct HermesInfo: View {
                         LabeledContent(pair.first ?? "", value: pair.last ?? "")
                             .swipeActions { Button(role: .destructive) { home.decline(pair[0], live: true) } label: { Text(verbatim: "Entfernen") } }
                     }
-                } header: { Text(verbatim: "Live-Aktivitäten") } footer: {
+                } header: { Text(verbatim: "Live-Aktivitäten").id("live") } footer: {
                     Text(verbatim: "Typen: reminder, timetable, card. Eine neue fragt, bevor sie erscheint. Erlaubte stehen oben; zum Entfernen wischen.")
                 }
                 if !home.declined.isEmpty || !home.liveDeclined.isEmpty || !home.notifyDeclined.isEmpty {
@@ -562,7 +570,11 @@ struct HermesInfo: View {
             .navigationTitle(name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-        }
+            #if DEBUG
+            // `-sampleInfoScroll widgets|live`: shots of the asks further down.
+            .task { if let to = UserDefaults.standard.string(forKey: "sampleInfoScroll") { try? await Task.sleep(for: .seconds(1)); scroll.scrollTo(to, anchor: .top) } }
+            #endif
+        } }
     }
 }
 

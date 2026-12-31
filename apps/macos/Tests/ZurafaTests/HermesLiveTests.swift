@@ -92,6 +92,14 @@ final class HermesLiveTests: XCTestCase {
         XCTAssertEqual(ids(HermesWidgets.board(s, added: [["home", "Commute"]], declined: [])), ["home", "dentist"], "a widget's approval doesn't allow a live activity")
     }
 
+    /// ⓘ's list with a Mac: every open ask, not only the eight the start screen has room for; answered ones drop out.
+    func testAsksListEveryOpenRequestUncapped() {
+        let s = (0..<10).map { Self.sighting("r\($0)", "Task \($0)", "2026-12-31T06:\(10 + $0):00Z", Self.reminder.replacingOccurrences(of: "\"dentist\"", with: "\"d\($0)\"")) }
+        let asks = HermesWidgets.asks(s, added: [], declined: [], liveAdded: [["d9", "Task"]], liveDeclined: ["d8"])
+        XCTAssertEqual(asks.map(\.id), (0..<8).reversed().map { "l:d\($0)" })
+        XCTAssertEqual(HermesWidgets.board(s, added: [], declined: []).count, HermesWidgets.most)
+    }
+
     func testLaterAndApproval() throws {
         var l = try XCTUnwrap(Self.live(Self.reminder))
         l.later(600)
