@@ -16,6 +16,7 @@
 		A10000000000000000000006 /* Resources/SymbolsNerdFontMono-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000005 /* Resources/SymbolsNerdFontMono-Regular.ttf */; };
 		A10000000000000000000007 /* Program.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000006 /* Program.swift */; };
 		A10000000000000000000008 /* ZurafaAgents.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A20000000000000000000011 /* ZurafaAgents.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		A10000000000000000000009 /* ZurafaNotify.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A20000000000000000000012 /* ZurafaNotify.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		A1000000000000000000000A /* Resources/zurafa-star.png in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000009 /* Resources/zurafa-star.png */; };
 		A1000000000000000000000B /* AgentFamily.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000B /* AgentFamily.swift */; };
 		A100000000000000000000C2 /* AgentChat in Frameworks */ = {isa = PBXBuildFile; productRef = A90000000000000000000002 /* AgentChat */; };
@@ -34,6 +35,13 @@
 			remoteGlobalIDString = A60000000000000000000002;
 			remoteInfo = ZurafaAgents;
 		};
+		AB0000000000000000000002 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A70000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A60000000000000000000003;
+			remoteInfo = ZurafaNotify;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -44,6 +52,7 @@
 			dstSubfolderSpec = 13;
 			files = (
 				A10000000000000000000008 /* ZurafaAgents.appex in Embed Foundation Extensions */,
+				A10000000000000000000009 /* ZurafaNotify.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -62,6 +71,7 @@
 		A2000000000000000000000B /* AgentFamily.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentFamily.swift; sourceTree = "<group>"; };
 		A20000000000000000000010 /* ZurafaMobile.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ZurafaMobile.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A20000000000000000000011 /* ZurafaAgents.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ZurafaAgents.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		A20000000000000000000012 /* ZurafaNotify.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ZurafaNotify.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		AE0000000000000000000011 /* GhosttyTerminal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GhosttyTerminal.swift; sourceTree = "<group>"; };
 		AE0000000000000000000012 /* TerminalRenderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalRenderView.swift; sourceTree = "<group>"; };
 		AE0000000000000000000013 /* TerminalFrame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalFrame.swift; sourceTree = "<group>"; };
@@ -80,6 +90,13 @@
 			);
 			target = A60000000000000000000001 /* ZurafaMobile */;
 		};
+		A30000000000000000000005 /* Exceptions for "ZurafaNotify" folder in "ZurafaMobile" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				NotificationService.swift,
+			);
+			target = A60000000000000000000001 /* ZurafaMobile */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -94,6 +111,14 @@
 				A30000000000000000000003 /* Exceptions for "ZurafaAgents" folder in "ZurafaMobile" target */,
 			);
 			path = ZurafaAgents;
+			sourceTree = "<group>";
+		};
+		A30000000000000000000004 /* ZurafaNotify */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				A30000000000000000000005 /* Exceptions for "ZurafaNotify" folder in "ZurafaMobile" target */,
+			);
+			path = ZurafaNotify;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -116,6 +141,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A40000000000000000000008 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -124,6 +156,7 @@
 			children = (
 				A30000000000000000000001 /* ZurafaMobile */,
 				A30000000000000000000002 /* ZurafaAgents */,
+				A30000000000000000000004 /* ZurafaNotify */,
 				A50000000000000000000002 /* Shared */,
 				A50000000000000000000003 /* Products */,
 			);
@@ -155,6 +188,7 @@
 			children = (
 				A20000000000000000000010 /* ZurafaMobile.app */,
 				A20000000000000000000011 /* ZurafaAgents.appex */,
+				A20000000000000000000012 /* ZurafaNotify.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -175,10 +209,12 @@
 			);
 			dependencies = (
 				AC0000000000000000000001 /* PBXTargetDependency */,
+				AC0000000000000000000002 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				A30000000000000000000001 /* ZurafaMobile */,
 				A30000000000000000000002 /* ZurafaAgents */,
+				A30000000000000000000004 /* ZurafaNotify */,
 			);
 			name = ZurafaMobile;
 			packageProductDependencies = (
@@ -212,6 +248,26 @@
 			productReference = A20000000000000000000011 /* ZurafaAgents.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		A60000000000000000000003 /* ZurafaNotify */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A80000000000000000000004 /* Build configuration list for PBXNativeTarget "ZurafaNotify" */;
+			buildPhases = (
+				A40000000000000000000009 /* Sources */,
+				A40000000000000000000008 /* Frameworks */,
+				A4000000000000000000000A /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				A30000000000000000000004 /* ZurafaNotify */,
+			);
+			name = ZurafaNotify;
+			productName = ZurafaNotify;
+			productReference = A20000000000000000000012 /* ZurafaNotify.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -242,6 +298,7 @@
 			targets = (
 				A60000000000000000000001 /* ZurafaMobile */,
 				A60000000000000000000002 /* ZurafaAgents */,
+				A60000000000000000000003 /* ZurafaNotify */,
 			);
 		};
 /* End PBXProject section */
@@ -258,6 +315,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		A40000000000000000000007 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A4000000000000000000000A /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -291,6 +355,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A40000000000000000000009 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -298,6 +369,11 @@
 			isa = PBXTargetDependency;
 			target = A60000000000000000000002 /* ZurafaAgents */;
 			targetProxy = AB0000000000000000000001 /* PBXContainerItemProxy */;
+		};
+		AC0000000000000000000002 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A60000000000000000000003 /* ZurafaNotify */;
+			targetProxy = AB0000000000000000000002 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -449,6 +525,54 @@
 			};
 			name = Release;
 		};
+		A80000000000000000000041 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = ZurafaNotify.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 36;
+				DEVELOPMENT_TEAM = K8T3LW283A;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "ZurafaNotify-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "Zurafa Hermes";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.zurafa.mobile.notify;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		A80000000000000000000042 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = ZurafaNotify.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 36;
+				DEVELOPMENT_TEAM = K8T3LW283A;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "ZurafaNotify-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "Zurafa Hermes";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.zurafa.mobile.notify;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -475,6 +599,15 @@
 			buildConfigurations = (
 				A80000000000000000000031 /* Debug */,
 				A80000000000000000000032 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A80000000000000000000004 /* Build configuration list for PBXNativeTarget "ZurafaNotify" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A80000000000000000000041 /* Debug */,
+				A80000000000000000000042 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

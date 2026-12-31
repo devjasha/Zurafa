@@ -57,6 +57,8 @@ enum HermesCard: Equatable, Identifiable {
     case approve(HermesWidget, HermesSighting)
     /// A live activity id the user hasn't allowed yet: "New Live Activity … Show on the Lock Screen?".
     case approveLive(HermesLive, HermesSighting)
+    /// A notification Hermes sent for an id the user hasn't allowed (HermesNotify): "Neue Mitteilung … erlauben?".
+    case approveNotify(id: String, task: String, title: String)
     case unreadable(HermesSighting)
 
     var id: String {
@@ -64,6 +66,7 @@ enum HermesCard: Equatable, Identifiable {
         case .widget(let w, _, _): "w:" + w.id
         case .approve(let w, _): "a:" + w.id
         case .approveLive(let l, _): "l:" + l.id
+        case .approveNotify(let id, _, _): "n:" + id
         case .unreadable(let s): "u:" + s.session
         }
     }

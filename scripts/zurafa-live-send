@@ -1,0 +1,244 @@
+#!/usr/bin/env python3
+"""zurafa-live-send: lets a scheduled task of Hermes send its own notification or Live Activity to the Zurafa iPhone app.
+
+    zurafa-live-send notify '{"id":"losgehen","task":"Termine","kind":"reminder","title":"Jetzt losgehen","body":"…"}'
+    zurafa-live-send live   '{"id":"zahnarzt","task":"Termine","type":"reminder","title":"Zahnarzt","at":"…","end_at":"…"}'
+    zurafa-live-send connect        (reads the "Hermes-Verbindung" copied from the app on stdin)
+
+The block may also come on stdin. A live block may carry "alert": {"title", "body"} for a sound and banner.
+The relay URL and two handles live only in ~/.config/zurafa/hermes-connection (0600); never in an environment variable,
+the prompt or the answer. A handle is no APNs token: the relay sends with it only these two kinds, and the iPhone shows
+only what the user allowed. This checks the block as the relay does (apps/ios/HermesLiveFixtures.json) and brakes early
+at 10 an hour and 30 a day, like the relay.
+Exit: 0 sent, 1 failed, 2 connection gone ("Verbindung neu kopieren"), 3 over the limit, 4 block refused.
+Python 3.8+, standard library only.
+"""
+import json
+import os
+import re
+import stat
+import sys
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime, timezone
+
+HOME = os.path.expanduser("~/.config/zurafa")
+CONNECTION = os.path.join(HOME, "hermes-connection")
+SENT = os.path.join(HOME, "hermes-sent")
+# The relay is https; plain http only to this machine, for the tests' fake relay.
+def relay_ok(url):
+    return str(url).startswith(("https://", "http://127.0.0.1:"))
+
+
+RECOPY = ("Verbindung neu kopieren: in Zurafa auf dem iPhone Hermes ⓘ → Hermes-Verbindung → Kopieren, "
+          "dann hier `zurafa-live-send connect` und einfügen.")
+MOST = 2048
+KINDS = ("reminder", "result", "info")
+TYPES = ("reminder", "timetable", "card")
+
+
+class Refused(Exception):
+    pass
+
+
+def text(o, key):
+    v = o.get(key)
+    if isinstance(v, bool):
+        return ""
+    if isinstance(v, (int, float)):
+        return str(v)
+    return v.strip() if isinstance(v, str) else ""
+
+
+def date(v):
+    """As the app reads times: seconds (or ms) since 1970, or ISO with a zone, or ISO with seconds and no zone (UTC)."""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)) and v > 0:
+        return v / 1000 if v > 1e12 else float(v)
+    if not isinstance(v, str) or not v.strip():
+        return None
+    s = v.strip()
+    try:
+        return date(float(s))
+    except ValueError:
+        pass
+    m = re.fullmatch(r"(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})", s)
+    if m:
+        # Python before 3.11 reads only 6 fraction digits.
+        frac = "." + m.group(4)[1:7].ljust(6, "0") if m.group(4) else ""
+        iso = f"{m.group(1)}T{m.group(2)}{(m.group(3) or ':00')[:3]}{frac}{'+00:00' if m.group(5) == 'Z' else m.group(5)}"
+        try:
+            return datetime.fromisoformat(iso).timestamp()
+        except ValueError:
+            return None
+    m = re.fullmatch(r"(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(\.\d{1,6})?", s)
+    if m:
+        try:
+            return datetime.fromisoformat(f"{m.group(1)}T{m.group(2)}").replace(tzinfo=timezone.utc).timestamp()
+        except ValueError:
+            return None
+    return None
+
+
+def check_live(b, now):
+    """The relay's rules for a live block (website/api/_hermes.js `live`), without its cleaning: refuses what it would."""
+    if not isinstance(b, dict):
+        raise Refused("kein JSON-Objekt")
+    if not text(b, "id"):
+        raise Refused("id fehlt")
+    if "v" in b and b["v"] != 1:
+        raise Refused("unbekannte Version")
+    if b.get("type") not in TYPES:
+        raise Refused("unbekannter Typ (reminder, timetable, card)")
+    t = b["type"]
+    if t == "reminder":
+        items = b.get("items") if isinstance(b.get("items"), list) else []
+        ok_items = all(isinstance(i, dict) for i in items) and any(text(i, "text") for i in items[:5])
+        if not text(b, "title") or not (date(b.get("at")) or ok_items):
+            raise Refused("reminder braucht title und at oder items")
+    elif t == "timetable":
+        if not text(b, "line") or not text(b, "to") or not date(b.get("dep")):
+            raise Refused("timetable braucht line, to und dep als ISO-Zeit")
+    else:
+        v = b.get("value") if isinstance(b.get("value"), dict) else {}
+        kinds = [k for k in ("countdown_to", "progress", "steps", "number") if v.get(k) is not None]
+        lines = [x for x in (b.get("lines") if isinstance(b.get("lines"), list) else []) if text({"t": x}, "t")]
+        if not text(b, "title") or not lines or len(kinds) != 1:
+            raise Refused("card braucht title, lines und genau einen Wert")
+        k, x = kinds[0], v[kinds[0]]
+        good = {
+            "countdown_to": lambda: date(x) is not None,
+            "progress": lambda: isinstance(x, (int, float)) and not isinstance(x, bool) and x == x and abs(x) != float("inf"),
+            "steps": lambda: isinstance(x, list) and len(x) == 2 and all(isinstance(n, int) and not isinstance(n, bool) for n in x)
+            and 1 <= x[1] <= 99 and 0 <= x[0] <= x[1],
+            "number": lambda: bool(text(v, "number")),
+        }[k]()
+        if not good:
+            raise Refused(f"Wert {k} ungültig")
+    start = date(b.get("start_at")) or now
+    end = date(b.get("end_at")) or start + 8 * 3600
+    if end <= start:
+        raise Refused("end_at liegt vor start_at")
+    if end <= now:
+        raise Refused("schon vorbei")
+    if not text(b, "task"):
+        raise Refused("task fehlt")
+
+
+def check_notify(b):
+    if not isinstance(b, dict):
+        raise Refused("kein JSON-Objekt")
+    if "v" in b and b["v"] != 1:
+        raise Refused("unbekannte Version")
+    for k in ("id", "task", "title"):
+        if not text(b, k):
+            raise Refused(f"{k} fehlt")
+    if b.get("kind") not in KINDS:
+        raise Refused("kind muss reminder, result oder info sein")
+
+
+def connection():
+    try:
+        st = os.stat(CONNECTION)
+    except FileNotFoundError:
+        raise SystemExit(f"zurafa-live-send: keine Verbindung ({CONNECTION}). {RECOPY}") from None
+    if stat.S_IMODE(st.st_mode) & 0o077:
+        raise SystemExit(f"zurafa-live-send: {CONNECTION} muss 0600 sein (chmod 600).")
+    with open(CONNECTION, encoding="utf-8") as f:
+        c = json.load(f)
+    if not relay_ok(c.get("relay", "")):
+        raise SystemExit(f"zurafa-live-send: Verbindung ohne Relay-URL. {RECOPY}")
+    return c
+
+
+def brake(now):
+    """10 an hour, 30 a day, counted here before the relay counts again."""
+    try:
+        with open(SENT, encoding="utf-8") as f:
+            times = [float(x) for x in f.read().split() if float(x) > now - 86400]
+    except (FileNotFoundError, ValueError):
+        times = []
+    if len([t for t in times if t > now - 3600]) >= 10 or len(times) >= 30:
+        return False
+    times.append(now)
+    fd = os.open(SENT, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write("\n".join(f"{t:.0f}" for t in times))
+    return True
+
+
+def connect():
+    raw = sys.stdin.read().strip()
+    try:
+        c = json.loads(raw)
+    except ValueError:
+        raise SystemExit("zurafa-live-send: das ist keine Hermes-Verbindung (JSON aus der App erwartet).") from None
+    if not (isinstance(c, dict) and relay_ok(c.get("relay", ""))
+            and any(str(c.get(k, "")).startswith("hermes:") for k in ("alert", "start"))):
+        raise SystemExit("zurafa-live-send: das ist keine Hermes-Verbindung (relay und alert/start fehlen).")
+    os.makedirs(HOME, mode=0o700, exist_ok=True)
+    fd = os.open(CONNECTION, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump({k: c[k] for k in ("relay", "alert", "start") if k in c}, f)
+    os.chmod(CONNECTION, 0o600)
+    print(f"Verbindung gespeichert in {CONNECTION} (0600).")
+
+
+def main(argv):
+    if len(argv) < 2 or argv[1] not in ("notify", "live", "connect"):
+        print(__doc__.strip().split("\n\n")[0] + "\n\n" + __doc__.strip().split("\n\n")[1], file=sys.stderr)
+        return 1
+    if argv[1] == "connect":
+        connect()
+        return 0
+    raw = argv[2] if len(argv) > 2 else sys.stdin.read()
+    if len(raw.encode()) > MOST + 512:
+        print("zurafa-live-send: Block über 2 KB", file=sys.stderr)
+        return 4
+    try:
+        block = json.loads(raw)
+    except ValueError:
+        print("zurafa-live-send: Block ist kein JSON", file=sys.stderr)
+        return 4
+    now = time.time()
+    alert = block.pop("alert", None) if isinstance(block, dict) and argv[1] == "live" else None
+    try:
+        if len(json.dumps(block, ensure_ascii=False, separators=(",", ":")).encode()) > MOST:
+            raise Refused("über 2 KB")
+        check_notify(block) if argv[1] == "notify" else check_live(block, now)
+    except Refused as e:
+        print(f"zurafa-live-send: Block abgelehnt: {e}", file=sys.stderr)
+        return 4
+    c = connection()
+    handle = c.get("alert" if argv[1] == "notify" else "start")
+    if not str(handle or "").startswith("hermes:"):
+        print(f"zurafa-live-send: kein Handle für {argv[1]}. {RECOPY}", file=sys.stderr)
+        return 2
+    if not brake(now):
+        print("zurafa-live-send: Limit erreicht (10 pro Stunde, 30 pro Tag).", file=sys.stderr)
+        return 3
+    body = {"kind": "hermes-" + argv[1], "handle": handle, "block": block}
+    if isinstance(alert, dict):
+        body["alert"] = alert
+    req = urllib.request.Request(c["relay"], data=json.dumps(body).encode(), headers={"content-type": "application/json"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            r.read()
+        print("gesendet")
+        return 0
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode("utf-8", "replace")[:200]
+        if e.code in (400, 410):
+            print(f"zurafa-live-send: Relay {e.code} {detail}. {RECOPY}", file=sys.stderr)
+            return 2
+        print(f"zurafa-live-send: Relay {e.code} {detail}", file=sys.stderr)
+        return 3 if e.code == 429 else 1
+    except (urllib.error.URLError, OSError) as e:
+        print(f"zurafa-live-send: Relay nicht erreichbar: {e}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

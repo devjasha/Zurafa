@@ -210,7 +210,7 @@ extension HermesLiveCard {
 
 enum HermesLives {
     static let fence = "zurafa-live"
-    static let help = "Bitte Hermes um eine geplante Aufgabe, die mit einem `zurafa-live`-Block endet. Solange Zurafa zwischen start_at und end_at offen ist, erscheint sie auf dem Sperrbildschirm:"
+    static let help = "Bitte Hermes um eine geplante Aufgabe, die mit einem `zurafa-live`-Block endet. Solange Zurafa zwischen start_at und end_at offen ist, erscheint sie auf dem Sperrbildschirm. Mit der Hermes-Verbindung startet Hermes sie selbst zur richtigen Zeit (`zurafa-live-send live`, mit \"task\"):"
     static let example = """
     ```zurafa-live
     {"id":"dentist","type":"reminder","start_at":"2026-12-31T08:00:00+01:00","end_at":"2026-12-31T10:30:00+01:00","title":"Dentist","at":"2026-12-31T10:00:00+01:00","leave_at":"2026-12-31T09:45:00+01:00","place":"Dr. Lenz","note":"Bring the insurance card"}
@@ -257,7 +257,9 @@ enum HermesLives {
 #endif
 
 #if os(iOS)
-/// The Hermes Live Activity. Started only by the app, for a pair the user allowed; the view checks it again in the App Group.
+/// The Hermes Live Activity. Started by the app for a pair the user allowed, or by Hermes through the relay (kind hermes-live,
+/// push-to-start: `attributes` from the block's id and task). The view checks the pair in the App Group either way, and the app
+/// ends one it doesn't allow (HermesHome.checkPushed).
 struct HermesLiveAttributes: ActivityAttributes {
     typealias ContentState = HermesLive
     var id: String

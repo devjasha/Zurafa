@@ -138,6 +138,18 @@ A scheduled task can also put a reminder or a departure on the iPhone's Lock Scr
 - The same rules as widgets: only the last block of a scheduled run's last answer, and a new id asks first, "Auf dem Sperrbildschirm zeigen, solange Zurafa offen ist?" (Live Activity texts are German). It is shown only for the task you allowed it from, and its header always reads "Hermes · " and that task's name, drawn by the app. A Live Activity whose id and task aren't allowed shows only "Hermes · nicht freigegeben", with nothing from the block. Allowed ones are listed under **ⓘ**; swipe one to remove it.
 - The iPhone app starts the Live Activity while it is open, between `start_at` and `end_at`; it can't start one by itself while closed. The countdown runs on the iPhone and reads "in 13 Minuten"; clock times follow the iPhone's format. Erledigt and +10 Min. on a reminder change only the iPhone. A run's chat folds the block under "Daten der Live-Aktivität", like a widget's.
 
+### Hermes sends its own
+
+With the Hermes-Verbindung, a scheduled task sends its own notification or starts a Live Activity at the right time, with the app closed and without your Mac:
+
+1. On iPhone, open **ⓘ** on the Hermes screen, then **Hermes-Verbindung kopieren**. It holds the relay's address and two handles, no Apple token: with a handle the relay sends only Hermes notifications and Hermes Live Activities, and the iPhone shows only what you allowed.
+2. On Hermes' machine, put `scripts/zurafa-live-send` on the path and run `zurafa-live-send connect`, then paste. It keeps the connection in `~/.config/zurafa/hermes-connection` (0600), never in an environment variable or a prompt.
+3. Ask Hermes for a scheduled task that runs `zurafa-live-send notify '{…}'` or `zurafa-live-send live '{…}'`.
+
+- `notify` takes `{"id","task","kind","title","body"?,"reply"?,"snooze"?}`, with `kind` `reminder` (time-sensitive), `result` or `info` (quiet). The lock screen shows "Hermes · <task>", the title and the text, only for an id and task you allowed; a new one shows "Hermes · nicht freigegeben" and asks under **ⓘ** and on the start screen. Should the iPhone not get to check it in time, it reads "Neue Nachricht von Hermes · in Zurafa öffnen". Antworten writes your reply into a new Hermes chat (or keeps it as the Hermes draft if Hermes can't be reached), In 10 Min. erinnern and Erledigt act on the iPhone only.
+- `live` takes a `zurafa-live` block plus its `task`, and optionally `"alert": {"title","body"}` for a sound. One its id and task don't allow ends at once and asks on the start screen.
+- At most 10 an hour and 30 a day, in the script and in the relay. When a token changes, the app says "Verbindung neu kopieren"; the script then stops with the same words.
+
 ## Activity and notifications
 
 Once an API key is saved, your agent's avatar sits in the Mac's top bar and in the iPhone's sessions and terminal toolbars. It bobs while Hermes is answering in any chat. Click it to open the chat Hermes is busy in, or the chat panel when it is idle.

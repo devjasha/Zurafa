@@ -528,6 +528,8 @@ struct SampleHermes: View {
         .onAppear {
             UserDefaults.standard.set("Hermes", forKey: HermesButton.nameKey)
             if mode.hasPrefix("home") { HermesHome.shared.preview(mode == "home-offline" ? .offline : .hermes, macBack: mode == "home-macback") }
+            if let c = UserDefaults.standard.string(forKey: "sampleConnection") { HermesConnection.shared.preview(c) }
+            if UserDefaults.standard.bool(forKey: "sampleHermesAsks") { HermesHome.shared.previewAsks() }
         }
     }
 }

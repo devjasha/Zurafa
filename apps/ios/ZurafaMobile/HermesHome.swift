@@ -13,6 +13,9 @@ import SwiftUI
     static let liveDeclinedKey = "hermesLiveDeclined"
     /// "id\ttask\tsession" of each live block started once: a dismissed or changed activity isn't started again by the same run.
     static let liveStartedKey = "hermesLiveStarted"
+    /// Live Activities Hermes started through the relay for a pair not allowed (ended at once): their "Allow?" cards.
+    static let pushedKey = "hermesLivePushed"
+    static let notifyDeclinedKey = "hermesNotifyDeclined"
 
     @Published private(set) var change: HermesHomeSwitch
     /// Hermes answered its last `/health`.
@@ -26,12 +29,26 @@ import SwiftUI
     /// Live activities allowed, as [id, task]: in the App Group, where the Lock Screen's view checks them too.
     @Published private(set) var liveAdded: [[String]] = HermesLiveApproval.store?.array(forKey: HermesLiveApproval.key) as? [[String]] ?? []
     @Published private(set) var liveDeclined: [String] = UserDefaults.standard.stringArray(forKey: liveDeclinedKey) ?? []
+    @Published private(set) var pushed: [String: HermesSighting] =
+        (UserDefaults.standard.data(forKey: pushedKey)).flatMap { try? JSONDecoder().decode([String: HermesSighting].self, from: $0) } ?? [:]
+    /// Notifications allowed, as [id, task]: in the App Group, where the notification service extension checks them.
+    @Published private(set) var notifyAdded: [[String]] = HermesNotify.added()
+    @Published private(set) var notifyDeclined: [String] = UserDefaults.standard.stringArray(forKey: notifyDeclinedKey) ?? []
+    /// [id, task, title] the extension met without an approval; read again whenever the start screen shows.
+    @Published private(set) var notifyUnasked: [[String]] = HermesNotify.unasked()
     private var keyboard = false
     private var pathChanged = true
 
     var mode: HermesHomeMode { change.shown }
     var cards: [HermesCard] {
-        HermesWidgets.board(Array(sightings.values), added: added, declined: Set(declined), liveAdded: liveAdded, liveDeclined: Set(liveDeclined))
+        notifyAsks.map { .approveNotify(id: $0[0], task: $0[1], title: $0[2]) }
+            + HermesWidgets.board(Array(sightings.values) + pushed.values, added: added, declined: Set(declined), liveAdded: liveAdded, liveDeclined: Set(liveDeclined))
+    }
+
+    /// The notification asks still open, newest first.
+    var notifyAsks: [[String]] {
+        let asked = Set(notifyAdded.compactMap(\.first)).union(notifyDeclined)
+        return notifyUnasked.reversed().filter { $0.count == 3 && !asked.contains($0[0]) }
     }
 
     private static var cacheURL: URL { FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("hermes-widgets.json") }
@@ -102,7 +119,9 @@ import SwiftUI
     func add(_ id: String, from s: HermesSighting, live: Bool = false) {
         var list = live ? liveAdded : added
         list.removeAll { $0.first == id }
-        list.append([id, HermesWidgets.name(s.title)])
+        // A pushed one names its task exactly (the relay's attributes); a run's title carries dates.
+        list.append([id, s.session.hasPrefix("push:") ? s.title : HermesWidgets.name(s.title)])
+        if live { forgetPushed(id) }
         save(added: list, declined: live ? liveDeclined : declined, live: live)
         if live { Task { await syncLive() } }
     }
@@ -112,10 +131,48 @@ import SwiftUI
         var declined = live ? liveDeclined : self.declined
         if !declined.contains(id) { declined.append(id) }
         save(added: (live ? liveAdded : added).filter { $0.first != id }, declined: declined, live: live)
-        if live { Task { await syncLive() } }
+        if live { forgetPushed(id); Task { await syncLive() } }
     }
 
-    func askAgain() { save(added: added, declined: [], live: false); save(added: liveAdded, declined: [], live: true) }
+    func askAgain() {
+        save(added: added, declined: [], live: false)
+        save(added: liveAdded, declined: [], live: true)
+        notifyDeclined = []
+        UserDefaults.standard.set(notifyDeclined, forKey: Self.notifyDeclinedKey)
+    }
+
+    // MARK: Hermes' own pushes (relay kinds hermes-live and hermes-notify)
+
+    /// A Hermes Live Activity on this iPhone that its pair doesn't allow (started by Hermes through the relay): its view
+    /// already shows only "nicht freigegeben"; here it ends, and asks once on the start screen.
+    func checkPushed(_ a: Activity<HermesLiveAttributes>) async {
+        let (id, task) = (a.attributes.id, a.attributes.task)
+        guard !liveAdded.contains([id, task]) else { return }
+        if !liveDeclined.contains(id) {
+            pushed["push:" + id] = HermesSighting(session: "push:" + id, title: task, started: nil, found: .none, live: .live(a.content.state))
+            if pushed.count > 10, let oldest = pushed.keys.sorted().first { pushed[oldest] = nil }
+            savePushed()
+        }
+        await a.end(nil, dismissalPolicy: .immediate)
+    }
+
+    private func forgetPushed(_ id: String) {
+        guard pushed.removeValue(forKey: "push:" + id) != nil else { return }
+        savePushed()
+    }
+
+    private func savePushed() { UserDefaults.standard.set(try? JSONEncoder().encode(pushed), forKey: Self.pushedKey) }
+
+    func readNotifyAsks() { notifyUnasked = HermesNotify.unasked() }
+
+    /// Allows (or with `allow` false, declines) Hermes' notifications of this id from this task.
+    func notify(_ id: String, task: String, allow: Bool) {
+        notifyAdded.removeAll { $0.first == id }
+        if allow { notifyAdded.append([id, task]) } else if !notifyDeclined.contains(id) { notifyDeclined.append(id) }
+        if allow { notifyDeclined.removeAll { $0 == id } }
+        HermesNotify.store?.set(notifyAdded, forKey: HermesNotify.addedKey)
+        UserDefaults.standard.set(notifyDeclined, forKey: Self.notifyDeclinedKey)
+    }
 
     private func save(added: [[String]], declined: [String], live: Bool) {
         if live {
@@ -174,6 +231,16 @@ import SwiftUI
         HermesLiveApproval.store?.set(allowed, forKey: HermesLiveApproval.key)
     }
 
+    /// `-sampleHermesAsks YES`: a notification and a pushed Live Activity waiting for approval, one notification allowed.
+    func previewAsks() {
+        HermesNotify.remember(["mails", "Mails heute", "3 wichtige Mails"])
+        notifyUnasked = HermesNotify.unasked()
+        notify("losgehen", task: "Termine", allow: true)
+        let l = HermesLive(id: "paket", start: Date(), end: Date().addingTimeInterval(3600),
+                           body: .card(HermesLiveCard(title: "Paket kommt", symbol: "shippingbox.fill", tint: "orange", lines: ["Zustellung 14–16 Uhr"], value: .steps(3, of: 4))))
+        pushed = ["push:paket": HermesSighting(session: "push:paket", title: "Pakete", started: nil, found: .none, live: .live(l))]
+    }
+
     func preview(_ mode: HermesHomeMode, macBack: Bool) {
         var s = HermesHomeSwitch(last: mode, key: true)
         if macBack { s.update(mac: true, hermes: true, key: true, held: false, now: Date()) }
@@ -189,6 +256,7 @@ struct HermesHomeScreen: View {
     @ObservedObject private var home = HermesHome.shared
     @ObservedObject private var tasks = HermesTasksFeed.shared
     @ObservedObject private var mac = MacClient.shared
+    @ObservedObject private var connection = HermesConnection.shared
     @AppStorage(HermesButton.nameKey) private var name = "Hermes"
     @AppStorage(HermesButton.avatarKey) private var avatar = ""
     @AppStorage(HermesButton.colorKey) private var color = ""
@@ -219,6 +287,12 @@ struct HermesHomeScreen: View {
                         Spacer(minLength: 0)
                     }
                     HermesTaskPill { path.append(.tasks) }
+                    if connection.status == .recopy {
+                        Button { info = true } label: {
+                            Label("Token geändert · Hermes-Verbindung neu kopieren", systemImage: "exclamationmark.arrow.circlepath").font(.footnote)
+                        }
+                        .tint(.orange)
+                    }
                     HermesWidgetGrid(cards: home.cards, ask: { draft = $0; composing = true })
                     if home.cards.isEmpty {
                         Text("Cards from Hermes' scheduled tasks show here. Tap ⓘ to see how to ask Hermes for one.")
@@ -262,6 +336,7 @@ struct HermesHomeScreen: View {
     }
 
     private func reload() async {
+        home.readNotifyAsks()
         await tasks.load()
         await home.refreshWidgets(tasks.runs)
     }
@@ -383,6 +458,18 @@ struct HermesCardView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding(12)
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.secondary.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
+        case .approveNotify(let id, let task, let title):
+            VStack(alignment: .leading, spacing: 8) {
+                Label { Text(verbatim: "Neue Mitteilung „\(title)“ von \(task)") } icon: { Image(systemName: "bell.badge") }.font(.subheadline)
+                Text(verbatim: "Mitteilungen dieser Art von Hermes zeigen?").font(.footnote).foregroundStyle(.secondary)
+                HStack {
+                    Button("Erlauben") { home.notify(id, task: task, allow: true) }.buttonStyle(.borderedProminent)
+                    Button("Nicht jetzt") { home.notify(id, task: task, allow: false) }.buttonStyle(.bordered)
+                }
+                .controlSize(.small)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.secondary.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
         case .unreadable(let s):
             Label { VStack(alignment: .leading) { Text("Widget couldn't be read"); Text(verbatim: s.title).font(.caption).foregroundStyle(.secondary) } } icon: { Image(systemName: "exclamationmark.triangle") }
                 .font(.footnote).frame(maxWidth: .infinity, alignment: .leading).padding(12)
@@ -429,6 +516,26 @@ struct HermesInfo: View {
                 } footer: {
                     Text("\(name)'s memory and tasks live in Hermes. Zurafa reads its tasks and runs; to change a task, ask \(name) in the chat.")
                 }
+                HermesConnectionSection()
+                Section {
+                    ForEach(home.notifyAsks, id: \.self) { ask in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(verbatim: "„\(ask[2])“ von \(ask[1])").font(.subheadline)
+                            HStack {
+                                Button("Erlauben") { home.notify(ask[0], task: ask[1], allow: true) }.buttonStyle(.borderedProminent)
+                                Button("Nicht jetzt") { home.notify(ask[0], task: ask[1], allow: false) }.buttonStyle(.bordered)
+                            }
+                            .controlSize(.small)
+                        }
+                    }
+                    ForEach(home.notifyAdded, id: \.self) { pair in
+                        LabeledContent(pair.first ?? "", value: pair.last ?? "")
+                            .swipeActions { Button("Entfernen", role: .destructive) { home.notify(pair[0], task: pair[1], allow: false) } }
+                    }
+                } header: { Text("Mitteilungen von Hermes") } footer: {
+                    Text("Eine Aufgabe schickt sie mit `zurafa-live-send notify`. Eine neue fragt erst; bis dahin zeigt das iPhone nur „Hermes · nicht freigegeben“. Erlaubte stehen hier; zum Entfernen wischen.")
+                }
+                .onAppear { home.readNotifyAsks() }
                 Section {
                     Text(HermesTasks.widgetHelp)
                     Text(verbatim: HermesTasks.widgetExample).font(.caption.monospaced()).textSelection(.enabled)
@@ -447,7 +554,7 @@ struct HermesInfo: View {
                 } header: { Text(verbatim: "Live-Aktivitäten") } footer: {
                     Text(verbatim: "Typen: reminder, timetable, card. Eine neue fragt, bevor sie erscheint. Erlaubte stehen oben; zum Entfernen wischen.")
                 }
-                if !home.declined.isEmpty || !home.liveDeclined.isEmpty {
+                if !home.declined.isEmpty || !home.liveDeclined.isEmpty || !home.notifyDeclined.isEmpty {
                     Section { Button("Ask Again About Declined Widgets") { home.askAgain() } }
                 }
             }

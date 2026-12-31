@@ -13,11 +13,23 @@ final class Notifications: NSObject, UIApplicationDelegate, UNUserNotificationCe
         let always = UNNotificationAction(identifier: "always", title: "Yes, always allow this", options: .authenticationRequired)
         let no = UNNotificationAction(identifier: "no", title: "No", options: [.destructive, .authenticationRequired])
         let open = UNNotificationAction(identifier: "open", title: "Open", options: .foreground)
+        // Hermes' own (HermesNotify): -r with a reply field, -s with a reminder in 10 minutes. Both act on this iPhone, the
+        // reply goes to Hermes as a new chat (Self.reply).
+        let reply = UNTextInputNotificationAction(identifier: "hermes-reply", title: "Antworten", options: .authenticationRequired,
+                                                  textInputButtonTitle: "Senden", textInputPlaceholder: "Antwort an Hermes")
+        let later = UNNotificationAction(identifier: "hermes-later", title: "In 10 Min. erinnern")
+        let done = UNNotificationAction(identifier: "hermes-done", title: "Erledigt")
         center.setNotificationCategories([
             UNNotificationCategory(identifier: "permission", actions: [yes, no, open], intentIdentifiers: []),
             UNNotificationCategory(identifier: "permission-always", actions: [yes, always, no, open], intentIdentifiers: []),
+            UNNotificationCategory(identifier: "hermes", actions: [done], intentIdentifiers: []),
+            UNNotificationCategory(identifier: "hermes-r", actions: [reply, done], intentIdentifiers: []),
+            UNNotificationCategory(identifier: "hermes-s", actions: [later, done], intentIdentifiers: []),
+            UNNotificationCategory(identifier: "hermes-r-s", actions: [reply, later, done], intentIdentifiers: []),
         ])
         watchActivities()
+        // Once the Hermes-Verbindung was copied, keep the device token fresh to notice when it changes.
+        if !HermesConnection.shared.copied.isEmpty { Self.enable() }
         return true
     }
 
@@ -30,7 +42,10 @@ final class Notifications: NSObject, UIApplicationDelegate, UNUserNotificationCe
     }
 
     func application(_ app: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken token: Data) {
-        Task { @MainActor in MacClient.shared.pushToken = token.hex }
+        Task { @MainActor in
+            MacClient.shared.pushToken = token.hex
+            HermesConnection.shared.alertToken = token.hex
+        }
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
@@ -38,11 +53,15 @@ final class Notifications: NSObject, UIApplicationDelegate, UNUserNotificationCe
         // prompts still show: inside a pane, nothing else on screen tells of another pane's prompt. Hermes' own
         // banner (MacClient.hermesChanged) is local and shows.
         guard notification.request.trigger is UNPushNotificationTrigger else { return [.banner, .list, .sound] }
+        // Hermes' own come from Hermes, not the Mac: nothing on screen says them.
+        if notification.request.content.categoryIdentifier.hasPrefix("hermes") { return [.banner, .list, .sound] }
         return notification.request.content.categoryIdentifier.hasPrefix("permission") ? [.banner, .list, .sound] : []
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        let info = response.notification.request.content.userInfo
+        let content = response.notification.request.content
+        if content.categoryIdentifier.hasPrefix("hermes") { return await hermes(response) }
+        let info = content.userInfo
         guard let pane = info["pane"] as? String else { return }
         // Option 1 is Yes on every menu; the push names the always option's number.
         let key = ["yes": "1", "no": "no", "always": (info["always"] as? Int).map(String.init)][response.actionIdentifier] ?? nil
@@ -56,6 +75,48 @@ final class Notifications: NSObject, UIApplicationDelegate, UNUserNotificationCe
         default:
             await MainActor.run { MacClient.shared.openPane = pane }
         }
+    }
+
+    /// Hermes' own notification: a tap opens Hermes, never a link from the push; its buttons act on this iPhone.
+    private func hermes(_ response: UNNotificationResponse) async {
+        let request = response.notification.request
+        switch response.actionIdentifier {
+        case "hermes-reply":
+            guard let text = (response as? UNTextInputNotificationResponse)?.userText.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return }
+            await Self.reply(text, to: request.content)
+        case "hermes-later":
+            guard let again = request.content.mutableCopy() as? UNMutableNotificationContent else { return }
+            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 600, repeats: false)
+            try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: request.identifier + "-later", content: again, trigger: trigger))
+        case "hermes-done":
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [request.identifier])
+        case UNNotificationDismissActionIdentifier:
+            break
+        default:
+            await MainActor.run { MacClient.shared.openHermes(chat: nil) }
+        }
+    }
+
+    /// The reply field: a new Hermes chat "Antwort auf „<title>“" with the notification as context. When it can't be
+    /// sent (no Hermes key here, no tailnet), the text stays as the Hermes draft and a notification says so: nothing is lost.
+    static func reply(_ text: String, to content: UNNotificationContent) async {
+        let title = content.subtitle.isEmpty ? content.title : content.subtitle
+        let message = "Antwort auf „\(title)“" + (content.body.isEmpty ? "" : " (\(content.body))") + ":\n\(text)"
+        let app = await UIApplication.shared
+        let task = await app.beginBackgroundTask()
+        do {
+            let direct = await HermesDirect.shared
+            let session = try await direct.send(chat: await direct.newChat(), text: message, images: [])
+            // The answer streams in the background; wait a little so the message surely reached Hermes.
+            for _ in 0..<40 where await direct.working.contains(session) { try? await Task.sleep(for: .milliseconds(500)) }
+        } catch {
+            await MainActor.run { UserDefaults.standard.set(message, forKey: "draft.hermes") }
+            let note = UNMutableNotificationContent()
+            note.title = "Antwort an Hermes konnte nicht gesendet werden"
+            note.body = "Sie liegt als Entwurf im Hermes-Chat: \(error.localizedDescription)"
+            try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "hermes-reply-failed", content: note, trigger: nil))
+        }
+        await app.endBackgroundTask(task)
     }
 
     /// From a notification's or the Live Activity's buttons: types only into the prompt and menu they showed.
@@ -72,6 +133,15 @@ final class Notifications: NSObject, UIApplicationDelegate, UNUserNotificationCe
         typealias Agents = Activity<ZurafaAgentsAttributes>
         if #available(iOS 17.2, *) {
             Task { for await token in Agents.pushToStartTokenUpdates { await MainActor.run { MacClient.shared.startToken = token.hex } } }
+            // Hermes' own, for the Hermes-Verbindung: Hermes starts its Live Activity through the relay with a handle of it.
+            Task { for await token in Activity<HermesLiveAttributes>.pushToStartTokenUpdates { await MainActor.run { HermesConnection.shared.startToken = token.hex } } }
+        }
+        // One Hermes started without the user's approval: ended at once, with an "Allow?" card on the start screen.
+        if UserDefaults.standard.string(forKey: "sampleLive") == nil {
+            Task {
+                for a in Activity<HermesLiveAttributes>.activities { await HermesHome.shared.checkPushed(a) }
+                for await a in Activity<HermesLiveAttributes>.activityUpdates { await HermesHome.shared.checkPushed(a) }
+            }
         }
         // For screenshots without a Mac: `-sampleActivity FILE`, a ContentState as JSON, starts the Live Activity here, drawn by iOS.
         if let file = UserDefaults.standard.string(forKey: "sampleActivity") {

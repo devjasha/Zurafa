@@ -1,11 +1,13 @@
 // Relays agent notifications from Zurafa on a Mac to the Zurafa iOS app through Apple Push (APNs).
 // The Mac app posts {token, sandbox, title, subtitle, body, pane, thread, category}; this holds the key.
 // With kind "activity" it drives the "Zurafa agents" Live Activity instead: {token, sandbox, event, state, attributes?, alert?, dismissal?}.
-// Vercel env: APNS_KEY (contents of the .p8 file), APNS_KEY_ID, APNS_TEAM_ID, optional APNS_TOPIC.
+// Kinds hermes-handle, hermes-notify and hermes-live are Hermes' own (see _hermes.js): those two take only a handle, never a token.
+// Vercel env: APNS_KEY (contents of the .p8 file), APNS_KEY_ID, APNS_TEAM_ID, optional APNS_TOPIC, HERMES_HANDLE_SECRET.
 // The token is the credential: it is unguessable, and only the phone and its Mac have it.
 // shortcut: limits count per server instance; add a Vercel Firewall rate limit on /api/push if abused.
 const http2 = require('node:http2');
 const crypto = require('node:crypto');
+const hermes = require('./_hermes.js');
 
 let cached = { token: null, at: 0 };
 
@@ -33,7 +35,7 @@ function providerToken(now = Math.floor(Date.now() / 1000)) {
   return cached.token;
 }
 
-function deliver(host, device, payload, activity) {
+function deliver(host, device, payload, activity, headers = {}) {
   return new Promise((resolve, reject) => {
     const client = http2.connect(`https://${host}`);
     client.on('error', reject);
@@ -44,6 +46,7 @@ function deliver(host, device, payload, activity) {
       'apns-topic': (process.env.APNS_TOPIC || 'dev.zurafa.mobile') + (activity ? '.push-type.liveactivity' : ''),
       'apns-push-type': activity ? 'liveactivity' : 'alert',
       'apns-priority': activity && !payload.aps.alert ? '5' : '10',
+      ...headers,
     });
     let status = 0;
     let body = '';
@@ -123,19 +126,60 @@ function alertPayload(b) {
   };
 }
 
+/** hermes-notify and hermes-live: a handle of the matching type, a checked block, 10 an hour and 30 a day per token. */
+async function hermesPush(b, res) {
+  if (b.token !== undefined) return res.status(400).json({ error: 'hermes-* takes a handle, not a token' });
+  const h = hermes.open(b.handle);
+  if (!h) return res.status(400).json({ error: 'invalid handle' });
+  const notify = b.kind === 'hermes-notify';
+  // An alert handle only notifies, a start handle only starts a Live Activity.
+  if (h.k !== (notify ? 'alert' : 'start')) return res.status(400).json({ error: 'handle of the wrong type' });
+  let push;
+  if (notify) {
+    const n = hermes.notify(b.block);
+    if (n.error) return res.status(400).json({ error: `invalid block: ${n.error}` });
+    push = hermes.notifyPush(n.value);
+  } else {
+    const l = hermes.live(b.block);
+    if (l.error) return res.status(400).json({ error: `invalid block: ${l.why}` });
+    if (l.end <= new Date()) return res.status(400).json({ error: 'invalid block: already over' });
+    const task = typeof b.block.task === 'string' ? hermes.clean(b.block.task, 40) : '';
+    if (!task) return res.status(400).json({ error: 'invalid block: no task' });
+    push = hermes.livePush(l, task, b.alert);
+  }
+  if (!allowed(`token ${h.t}`, 60) || !hermes.capped(h.t)) return res.status(429).json({ error: 'too many requests' });
+  try {
+    const r = await module.exports.deliver(h.s ? 'api.sandbox.push.apple.com' : 'api.push.apple.com', h.t, push.payload, !notify, push.headers);
+    // 400 and 410 tell the script to ask for the connection again.
+    res.status(r.status || 502).send(r.body || '');
+  } catch (e) {
+    res.status(502).json({ error: String((e && e.message) || e) });
+  }
+}
+
 module.exports = async (req, res) => {
   if (req.method !== 'POST') return res.status(405).json({ error: 'POST only' });
   // Vercel sets x-real-ip itself; a caller cannot choose it.
   if (!allowed(`ip ${req.headers['x-real-ip']}`, 300)) return res.status(429).json({ error: 'too many requests' });
   const b = req.body || {};
+  if (b.kind === 'hermes-notify' || b.kind === 'hermes-live') return hermesPush(b, res);
+  // Every other path takes a raw token only: a handle there is refused, so it can never send a free alert or an agents activity.
+  if (b.handle !== undefined) return res.status(400).json({ error: 'a handle works only for hermes-notify and hermes-live' });
   if (typeof b.token !== 'string' || !/^[0-9a-f]{32,200}$/i.test(b.token)) return res.status(400).json({ error: 'invalid token' });
+  if (b.kind === 'hermes-handle') {
+    // Only the app asks, with its own token: whoever has that could already push to it.
+    if (!['alert', 'start'].includes(b.type)) return res.status(400).json({ error: 'invalid type' });
+    if (!allowed(`token ${b.token.toLowerCase()}`, 60)) return res.status(429).json({ error: 'too many requests' });
+    const handle = hermes.seal(b.token, b.type, b.sandbox === true);
+    return handle ? res.status(200).json({ handle }) : res.status(503).json({ error: 'hermes handles are not set up' });
+  }
   // A Mac pushes an activity every 5 s at most, plus one whenever an agent blocks.
   if (!allowed(`token ${b.token.toLowerCase()}`, 60)) return res.status(429).json({ error: 'too many requests' });
   const activity = b.kind === 'activity';
   const payload = activity ? activityPayload(b) : alertPayload(b);
   if (!payload) return res.status(400).json({ error: 'invalid event' });
   try {
-    const r = await deliver(b.sandbox ? 'api.sandbox.push.apple.com' : 'api.push.apple.com', b.token, payload, activity);
+    const r = await module.exports.deliver(b.sandbox ? 'api.sandbox.push.apple.com' : 'api.push.apple.com', b.token, payload, activity);
     // 410 tells the Mac to forget a token whose app was removed.
     res.status(r.status || 502).send(r.body || '');
   } catch (e) {
@@ -147,3 +191,5 @@ module.exports.allowed = allowed;
 module.exports.providerToken = providerToken;
 module.exports.alertPayload = alertPayload;
 module.exports.activityPayload = activityPayload;
+// Tests swap it for a fake APNs.
+module.exports.deliver = deliver;
