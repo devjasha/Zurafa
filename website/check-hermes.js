@@ -144,5 +144,6 @@ const liveBlock = () => ({ id: 'dentist', task: 'Termine', type: 'reminder', tit
   assert.equal(hermes.date('2026-12-31T17:40+01:00').toISOString(), '2026-12-31T16:40:00.000Z');
   assert.equal(hermes.clean('a [b](https://x) <i>c</i>  www.d.e', 40), 'a b c …');
   assert.equal(hermes.clean('x'.repeat(50), 40).length, 40);
+  assert.equal(hermes.clean('Paket \u202Egnudlem\u202C da \u2066x\u2069 \u202A\u202B\u202D\u2067\u2068', 40), 'Paket gnudlem da x', 'no bidi controls');
   console.log('hermes relay checked:', sent.length, 'pushes to the fake APNs,', misuse.length, 'misuses refused');
 })().catch((e) => { console.error(e); process.exit(1); });

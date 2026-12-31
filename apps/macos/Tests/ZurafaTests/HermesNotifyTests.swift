@@ -42,6 +42,11 @@ final class HermesNotifyTests: XCTestCase {
         XCTAssertEqual(HermesNotify.added(in: nil), [], "no App Group: nothing allowed")
     }
 
+    func testCleanDropsBidiControls() {
+        XCTAssertEqual(HermesWidgets.clean("Paket \u{202E}gnudlem\u{202C} da \u{2066}x\u{2069} \u{202A}\u{202B}\u{202D}\u{2067}\u{2068}", 40), "Paket gnudlem da x",
+                       "no bidi controls that turn text around (the relay's clean does the same)")
+    }
+
     func testConnection() throws {
         let text = HermesConnectionRules.text(alert: "hermes:A", start: "hermes:S")
         XCTAssertEqual(text, #"{"alert":"hermes:A","relay":"https://zurafa-website.vercel.app/api/push/","start":"hermes:S"}"#)

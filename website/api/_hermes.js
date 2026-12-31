@@ -72,10 +72,10 @@ function capped(id, now = Date.now()) {
 const segmenter = new Intl.Segmenter();
 const chars = (s) => Array.from(segmenter.segment(s), (x) => x.segment);
 
-/** Plain text: tags, Markdown links and images, web addresses out; at most `most` characters (the app's clean). */
+/** Plain text: tags, Markdown links and images, web addresses, bidi controls out; at most `most` characters (the app's clean). */
 function clean(text, most) {
   let t = text;
-  for (const [re, w] of [[/!?\[([^\]]*)\]\([^)]*\)/g, '$1'], [/<[^>]*>/g, ''], [/\b[a-z][a-z0-9+.-]*:\/\/\S*/gi, '…'], [/\bwww\.\S+/gi, '…'], [/\s+/g, ' ']]) t = t.replace(re, w);
+  for (const [re, w] of [[/!?\[([^\]]*)\]\([^)]*\)/g, '$1'], [/<[^>]*>/g, ''], [/\b[a-z][a-z0-9+.-]*:\/\/\S*/gi, '…'], [/\bwww\.\S+/gi, '…'], [/[\u202A-\u202E\u2066-\u2069]/g, ''], [/\s+/g, ' ']]) t = t.replace(re, w);
   const c = chars(t.trim());
   return c.length > most ? c.slice(0, most - 1).join('') + '…' : c.join('');
 }

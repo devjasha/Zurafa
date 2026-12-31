@@ -436,11 +436,11 @@ struct HermesCardView: View {
             .accessibilityHint(w.ask.map { "Puts “\($0)” into the message box" } ?? "")
         case .approve(let w, let s):
             VStack(alignment: .leading, spacing: 8) {
-                Text("New widget “\(w.title)” from \(s.title)").font(.subheadline)
-                Text("Add to start screen?").font(.footnote).foregroundStyle(.secondary)
+                (Text(verbatim: "Neues Widget ") + Text(verbatim: "„\(w.title)“").foregroundStyle(.secondary) + Text(verbatim: " von \(s.title)")).font(.subheadline)
+                Text(verbatim: "Zum Startscreen hinzufügen?").font(.footnote).foregroundStyle(.secondary)
                 HStack {
-                    Button("Add") { home.add(w.id, from: s) }.buttonStyle(.borderedProminent)
-                    Button("Not Now") { home.decline(w.id) }.buttonStyle(.bordered)
+                    Button("Hinzufügen") { home.add(w.id, from: s) }.buttonStyle(.borderedProminent)
+                    Button("Nicht jetzt") { home.decline(w.id) }.buttonStyle(.bordered)
                 }
                 .controlSize(.small)
             }
@@ -448,7 +448,7 @@ struct HermesCardView: View {
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.secondary.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
         case .approveLive(let l, let s):
             VStack(alignment: .leading, spacing: 8) {
-                Label { Text(verbatim: "Neue Live-Aktivität „\(l.title)“ von \(s.title)") } icon: { Image(systemName: "platter.filled.bottom.iphone") }.font(.subheadline)
+                Label { Text(verbatim: "Neue Live-Aktivität ") + Text(verbatim: "„\(l.title)“").foregroundStyle(.secondary) + Text(verbatim: " von \(s.title)") } icon: { Image(systemName: "platter.filled.bottom.iphone") }.font(.subheadline)
                 Text(verbatim: "Auf dem Sperrbildschirm zeigen, solange Zurafa offen ist?").font(.footnote).foregroundStyle(.secondary)
                 HStack {
                     Button { home.add(l.id, from: s, live: true) } label: { Text(verbatim: "Erlauben") }.buttonStyle(.borderedProminent)
@@ -460,7 +460,8 @@ struct HermesCardView: View {
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.secondary.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
         case .approveNotify(let id, let task, let title):
             VStack(alignment: .leading, spacing: 8) {
-                Label { Text(verbatim: "Neue Mitteilung „\(title)“ von \(task)") } icon: { Image(systemName: "bell.badge") }.font(.subheadline)
+                // The title comes from the push: quoted and grey, never as the app's own words.
+                Label { Text(verbatim: "Neue Mitteilung ") + Text(verbatim: "„\(title)“").foregroundStyle(.secondary) + Text(verbatim: " von \(task)") } icon: { Image(systemName: "bell.badge") }.font(.subheadline)
                 Text(verbatim: "Mitteilungen dieser Art von Hermes zeigen?").font(.footnote).foregroundStyle(.secondary)
                 HStack {
                     Button("Erlauben") { home.notify(id, task: task, allow: true) }.buttonStyle(.borderedProminent)
@@ -520,7 +521,7 @@ struct HermesInfo: View {
                 Section {
                     ForEach(home.notifyAsks, id: \.self) { ask in
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(verbatim: "„\(ask[2])“ von \(ask[1])").font(.subheadline)
+                            (Text(verbatim: "„\(ask[2])“").foregroundStyle(.secondary) + Text(verbatim: " von \(ask[1])")).font(.subheadline)
                             HStack {
                                 Button("Erlauben") { home.notify(ask[0], task: ask[1], allow: true) }.buttonStyle(.borderedProminent)
                                 Button("Nicht jetzt") { home.notify(ask[0], task: ask[1], allow: false) }.buttonStyle(.bordered)

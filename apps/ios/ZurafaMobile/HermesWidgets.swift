@@ -129,10 +129,11 @@ enum HermesWidgets {
         return .widget(w)
     }
 
-    /// Plain text: tags, Markdown links and images, and web addresses taken out; capped at `most` characters.
+    /// Plain text: tags, Markdown links and images, web addresses and bidi controls (which could turn text around) taken
+    /// out; capped at `most` characters.
     static func clean(_ text: String, _ most: Int) -> String {
         var t = text
-        for (pattern, with) in [(#"!?\[([^\]]*)\]\([^)]*\)"#, "$1"), (#"<[^>]*>"#, ""), (#"(?i)\b[a-z][a-z0-9+.-]*://\S*"#, "…"), (#"(?i)\bwww\.\S+"#, "…"), (#"\s+"#, " ")] {
+        for (pattern, with) in [(#"!?\[([^\]]*)\]\([^)]*\)"#, "$1"), (#"<[^>]*>"#, ""), (#"(?i)\b[a-z][a-z0-9+.-]*://\S*"#, "…"), (#"(?i)\bwww\.\S+"#, "…"), ("[\u{202A}-\u{202E}\u{2066}-\u{2069}]", ""), (#"\s+"#, " ")] {
             t = t.replacingOccurrences(of: pattern, with: with, options: .regularExpression)
         }
         t = t.trimmingCharacters(in: .whitespaces)
