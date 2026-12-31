@@ -2,6 +2,14 @@
 
 What changed in each Zurafa release. On the Mac, Zurafa installs updates itself through Sparkle, so you get these without downloading again. Downloads for every version are on [GitHub releases](https://github.com/devjasha/Zurafa/releases).
 
+## 0.1.71
+
+**December 31, 2026**
+
+- **Hermes on the Lock Screen.** A scheduled Hermes task can end its answer with a Live Activity: a reminder, a timetable (departure, platform, changes, delay) or a card in Hermes' own design from fixed parts (a countdown, progress, steps or a number, with a symbol and colour). The iPhone asks once per task before showing it on the Lock Screen and in the Dynamic Island; allowed tasks are listed under ⓘ. The countdown reads in words ("in 13 Minuten").
+- **Hermes notifications.** Hermes can send its own notifications and start Live Activities on the iPhone through Zurafa's relay, using a connection you copy under ⓘ → Hermes-Verbindung. A notification shows its content only for a task you allowed, and offers Antworten, In 10 Min. erinnern and Erledigt.
+- **Run chats fold the Live Activity data.** On the Mac and iPhone, a run's chat folds the Live Activity block under "Daten der Live-Aktivität" instead of showing it raw.
+
 ## 0.1.70
 
 **December 30, 2026**

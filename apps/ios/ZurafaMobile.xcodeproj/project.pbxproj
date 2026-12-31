@@ -416,7 +416,7 @@
 				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "ZurafaChristmas ZurafaEvergreen ZurafaMidnight ZurafaPastel ZurafaMint ZurafaSunset";
 				CODE_SIGN_ENTITLEMENTS = ZurafaMobile.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 36;
+				CURRENT_PROJECT_VERSION = 37;
 				DEVELOPMENT_TEAM = K8T3LW283A;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
@@ -449,7 +449,7 @@
 				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "ZurafaChristmas ZurafaEvergreen ZurafaMidnight ZurafaPastel ZurafaMint ZurafaSunset";
 				CODE_SIGN_ENTITLEMENTS = ZurafaMobile.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 36;
+				CURRENT_PROJECT_VERSION = 37;
 				DEVELOPMENT_TEAM = K8T3LW283A;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
@@ -479,7 +479,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 36;
+				CURRENT_PROJECT_VERSION = 37;
 				DEVELOPMENT_TEAM = K8T3LW283A;
 				GENERATE_INFOPLIST_FILE = YES;
 				CODE_SIGN_ENTITLEMENTS = ZurafaAgents.entitlements;
@@ -504,7 +504,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 36;
+				CURRENT_PROJECT_VERSION = 37;
 				DEVELOPMENT_TEAM = K8T3LW283A;
 				GENERATE_INFOPLIST_FILE = YES;
 				CODE_SIGN_ENTITLEMENTS = ZurafaAgents.entitlements;
@@ -530,7 +530,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = ZurafaNotify.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 36;
+				CURRENT_PROJECT_VERSION = 37;
 				DEVELOPMENT_TEAM = K8T3LW283A;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "ZurafaNotify-Info.plist";
@@ -554,7 +554,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = ZurafaNotify.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 36;
+				CURRENT_PROJECT_VERSION = 37;
 				DEVELOPMENT_TEAM = K8T3LW283A;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "ZurafaNotify-Info.plist";
