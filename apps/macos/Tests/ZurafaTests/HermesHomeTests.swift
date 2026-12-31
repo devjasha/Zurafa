@@ -77,7 +77,7 @@ final class HermesHomeTests: XCTestCase {
     func testARunChatShowsTheWidgetApartNotAsRawJSON() throws {
         let lines = [#"{"kind":"mode","mode":"full"}"#, #"{"id":"u","kind":"user","text":"go"}"#,
                      try String(decoding: JSONSerialization.data(withJSONObject: ["kind": "assistant", "id": "a", "text": Self.fenced(Self.stat)]), as: UTF8.self)]
-        let (shown, widget) = HermesTasks.runLines(lines)
+        let (shown, widget, _) = HermesTasks.runLines(lines)
         XCTAssertEqual(widget, Self.stat)
         XCTAssertEqual(Array(shown.prefix(2)), Array(lines.prefix(2)))
         let answer = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(shown[2].utf8)) as? [String: Any])
@@ -86,6 +86,16 @@ final class HermesHomeTests: XCTestCase {
         XCTAssertEqual(HermesTasks.stripWidget("Hi\n```zurafa-widget\n{}").widget, nil, "unclosed stays text")
         XCTAssertEqual(HermesTasks.stripWidget("Hi\n```zurafa-widget\n{}").text, "Hi\n```zurafa-widget\n{}")
         XCTAssertNil(HermesTasks.runLines([#"{"kind":"assistant","text":"plain"}"#]).widget)
+        XCTAssertNil(HermesTasks.runLines([#"{"kind":"assistant","text":"plain"}"#]).live)
+    }
+
+    func testARunChatFoldsTheLiveBlockToo() throws {
+        let live = #"{"id":"dentist","type":"reminder","title":"Dentist","at":"2026-12-31T09:00:00Z"}"#
+        let text = "Done.\n```zurafa-live\n\(live)\n```\n```zurafa-widget\n\(Self.stat)\n```"
+        let (shown, widget, block) = HermesTasks.runLines([try String(decoding: JSONSerialization.data(withJSONObject: ["kind": "assistant", "text": text]), as: UTF8.self)])
+        XCTAssertEqual(block, live)
+        XCTAssertEqual(widget, Self.stat)
+        XCTAssertEqual((try JSONSerialization.jsonObject(with: Data(shown[0].utf8)) as? [String: Any])?["text"] as? String, "Done.")
     }
 
     func testRunsAreCronSessionsNewestFirst() {

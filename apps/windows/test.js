@@ -240,6 +240,12 @@ test('an older Hermes run with the exact name is an earlier run; a run chat fold
   assert.equal(JSON.parse(lines[1]).text, 'Done.');
   assert.equal(lines[0], '{"kind":"mode","mode":"full"}');
   assert.deepEqual(M.hermesStripWidget('Hi\n```zurafa-widget\n{}'), { text: 'Hi\n```zurafa-widget\n{}', widget: null }, 'unclosed stays text');
+  const liveBlock = '{"id":"dentist","type":"reminder","title":"Dentist","at":"2026-12-31T09:00:00Z"}';
+  const both = M.hermesRunLines([JSON.stringify({ kind: 'assistant', id: 'b', text: 'Done.\n```zurafa-live\n' + liveBlock + '\n```\n```zurafa-widget\n' + block + '\n```' })]);
+  assert.equal(both.live, liveBlock, 'the live block folds apart too');
+  assert.equal(both.widget, block);
+  assert.equal(JSON.parse(both.lines[0]).text, 'Done.');
+  assert.equal(M.hermesRunLines([JSON.stringify({ kind: 'assistant', text: 'plain' })]).live, null);
 });
 
 test('Hermes runs are cron sessions, newest first', () => {

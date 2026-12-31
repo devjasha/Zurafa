@@ -141,20 +141,21 @@ enum HermesTasks {
         return (kept.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines), widget)
     }
 
-    /// A run's chat lines with the widget blocks taken out of the answers, and the block of its last answer: the run chat
-    /// shows that apart (a preview, or folded "Widget data") instead of raw JSON.
-    static func runLines(_ lines: [String]) -> (lines: [String], widget: String?) {
-        var widget: String?
+    /// A run's chat lines with the zurafa-widget and zurafa-live blocks taken out of the answers, and the blocks of its last
+    /// answer: the run chat shows them apart (a preview, or folded "Widget data" / "Daten der Live-Aktivität") instead of raw JSON.
+    static func runLines(_ lines: [String]) -> (lines: [String], widget: String?, live: String?) {
+        var widget: String?, live: String?
         let out = lines.map { line -> String in
             guard var o = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any], o["kind"] as? String == "assistant",
                   let text = o["text"] as? String else { return line }
-            let (rest, block) = stripWidget(text)
-            widget = block
-            guard block != nil else { return line }
+            let (afterWidget, w) = stripWidget(text)
+            let (rest, l) = stripWidget(afterWidget, fence: "zurafa-live")
+            (widget, live) = (w, l)
+            guard w != nil || l != nil else { return line }
             o["text"] = rest
             return (try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys, .withoutEscapingSlashes])).map { String(decoding: $0, as: UTF8.self) } ?? line
         }
-        return (out, widget)
+        return (out, widget, live)
     }
 
     /// "07:00" today, "Tue 07:00" within a week, else "5 Jan 07:00".

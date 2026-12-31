@@ -373,11 +373,11 @@ struct HermesCardView: View {
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.secondary.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
         case .approveLive(let l, let s):
             VStack(alignment: .leading, spacing: 8) {
-                Label { Text(verbatim: "New Live Activity “\(l.title)” from \(s.title)") } icon: { Image(systemName: "platter.filled.bottom.iphone") }.font(.subheadline)
-                Text("Show it on the Lock Screen while Zurafa is open?").font(.footnote).foregroundStyle(.secondary)
+                Label { Text(verbatim: "Neue Live-Aktivität „\(l.title)“ von \(s.title)") } icon: { Image(systemName: "platter.filled.bottom.iphone") }.font(.subheadline)
+                Text(verbatim: "Auf dem Sperrbildschirm zeigen, solange Zurafa offen ist?").font(.footnote).foregroundStyle(.secondary)
                 HStack {
-                    Button("Allow") { home.add(l.id, from: s, live: true) }.buttonStyle(.borderedProminent)
-                    Button("Not Now") { home.decline(l.id, live: true) }.buttonStyle(.bordered)
+                    Button { home.add(l.id, from: s, live: true) } label: { Text(verbatim: "Erlauben") }.buttonStyle(.borderedProminent)
+                    Button { home.decline(l.id, live: true) } label: { Text(verbatim: "Nicht jetzt") }.buttonStyle(.bordered)
                 }
                 .controlSize(.small)
             }
@@ -439,13 +439,13 @@ struct HermesInfo: View {
                 Section {
                     Text(HermesLives.help)
                     Text(verbatim: HermesLives.example).font(.caption.monospaced()).textSelection(.enabled)
-                    Button("Copy Example", systemImage: "doc.on.doc") { UIPasteboard.general.string = HermesLives.example }
+                    Button { UIPasteboard.general.string = HermesLives.example } label: { Label { Text(verbatim: "Beispiel kopieren") } icon: { Image(systemName: "doc.on.doc") } }
                     ForEach(home.liveAdded, id: \.self) { pair in
                         LabeledContent(pair.first ?? "", value: pair.last ?? "")
-                            .swipeActions { Button("Remove", role: .destructive) { home.decline(pair[0], live: true) } }
+                            .swipeActions { Button(role: .destructive) { home.decline(pair[0], live: true) } label: { Text(verbatim: "Entfernen") } }
                     }
-                } header: { Text("Live Activities") } footer: {
-                    Text("Types: reminder, timetable, card. A new one asks before it shows. Allowed ones are listed above; swipe to remove.")
+                } header: { Text(verbatim: "Live-Aktivitäten") } footer: {
+                    Text(verbatim: "Typen: reminder, timetable, card. Eine neue fragt, bevor sie erscheint. Erlaubte stehen oben; zum Entfernen wischen.")
                 }
                 if !home.declined.isEmpty || !home.liveDeclined.isEmpty {
                     Section { Button("Ask Again About Declined Widgets") { home.askAgain() } }

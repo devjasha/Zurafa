@@ -462,6 +462,8 @@ struct HermesRunView: View {
     @State private var pinned = true
     /// The answer's zurafa-widget block, folded under "Widget data" instead of raw JSON in the chat.
     @State private var widget: String?
+    /// Its zurafa-live block, folded under "Daten der Live-Aktivität" the same way.
+    @State private var live: String?
 
     var body: some View {
         let turns = feed.turns(live: false)
@@ -485,22 +487,24 @@ struct HermesRunView: View {
                 Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary).font(.callout)
                     .padding(16).frame(maxWidth: .infinity, alignment: .leading)
             }
-            if let widget {
-                DisclosureGroup("Widget data") {
-                    ScrollView { Text(widget).font(.system(.caption, design: .monospaced)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
-                        .frame(maxHeight: 120)
+            ForEach([("Widget data", widget), ("Daten der Live-Aktivität", live)], id: \.0) { title, block in
+                if let block {
+                    DisclosureGroup(title) {
+                        ScrollView { Text(block).font(.system(.caption, design: .monospaced)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
+                            .frame(maxHeight: 120)
+                    }
+                    .font(.caption).foregroundStyle(.secondary)
+                    .padding(.horizontal, 16).padding(.bottom, 6)
                 }
-                .font(.caption).foregroundStyle(.secondary)
-                .padding(.horizontal, 16).padding(.bottom, 6)
             }
             ChatList(turns: turns.indices.map { i in TurnView(turn: turns[i], agent: agent, live: false, last: i == turns.count - 1) },
                      earlier: nil, feed: feed, open: open, pinned: $pinned)
         }
         .task {
             do {
-                let (lines, widget) = HermesTasks.runLines(try await read(["type": .string("ui.hermes.run"), "session": .string(run.id)]).lines ?? [])
+                let (lines, widget, live) = HermesTasks.runLines(try await read(["type": .string("ui.hermes.run"), "session": .string(run.id)]).lines ?? [])
                 feed.publish(lines)
-                self.widget = widget
+                (self.widget, self.live) = (widget, live)
             } catch {
                 feed.problem = error.localizedDescription
             }

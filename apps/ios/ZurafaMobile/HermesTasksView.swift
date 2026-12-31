@@ -213,6 +213,7 @@ struct HermesRunScreen: View {
     @AppStorage(HermesButton.colorKey) private var color = ""
     @State private var log = ChatLog()
     @State private var widget: String?
+    @State private var live: String?
     @State private var problem: String?
 
     var body: some View {
@@ -238,6 +239,21 @@ struct HermesRunScreen: View {
                         }
                     }
                 }
+                // The answer's zurafa-live block: what it would show, and its data folded, not raw JSON in the answer.
+                if let live {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(verbatim: "Live-Aktivität").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        switch HermesLives.parse(live, started: run.started) {
+                        case .live(let l):
+                            Label { Text(verbatim: "\(l.title) · \(l.start.formatted(date: .omitted, time: .shortened))–\(l.end.formatted(date: .omitted, time: .shortened))") } icon: { Image(systemName: "platter.filled.bottom.iphone") }
+                                .font(.footnote)
+                        case .unreadable: Label { Text(verbatim: "Live-Aktivität konnte nicht gelesen werden") } icon: { Image(systemName: "exclamationmark.triangle") }.font(.footnote)
+                        case .none: Text(verbatim: "Keine Live-Aktivität, die Zurafa zeigt").font(.footnote).foregroundStyle(.secondary)
+                        }
+                        DisclosureGroup { Text(verbatim: live).font(.caption.monospaced()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) } label: { Text(verbatim: "Daten der Live-Aktivität") }
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
             }
             .padding(.horizontal, 16).padding(.vertical, 12)
             .environment(\.pixelAvatar, (avatar, color))
@@ -247,9 +263,9 @@ struct HermesRunScreen: View {
         .task {
             do {
                 var log = ChatLog()
-                let (lines, widget) = HermesTasks.runLines(try await feed.lines(of: run.id))
+                let (lines, widget, live) = HermesTasks.runLines(try await feed.lines(of: run.id))
                 log.add(lines.map { Data($0.utf8) })
-                (self.log, self.widget) = (log, widget)
+                (self.log, self.widget, self.live) = (log, widget, live)
             } catch { problem = error.localizedDescription }
         }
     }

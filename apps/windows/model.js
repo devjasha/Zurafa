@@ -284,32 +284,33 @@
     const p = hermesOrigin(run, jobs), e = !p && hermesEarlier(run, jobs);
     return p ? `Probably from ${p.name}` : e ? `Earlier run of ${e.name}` : 'Not assigned to a task';
   }
-  /** `text` without its fenced zurafa-widget blocks, and the last block's body; an unclosed block stays text. */
-  function hermesStripWidget(text) {
+  /** `text` without its fenced zurafa-widget (or `fence`) blocks, and the last block's body; an unclosed block stays text. */
+  function hermesStripWidget(text, fence = 'zurafa-widget') {
     const kept = [];
     let open = null, widget = null;
     for (const line of text.split('\n')) {
       const t = line.trim();
       if (open) { if (t.startsWith('```')) { widget = open.join('\n'); open = null; } else open.push(line); }
-      else if (t.startsWith('```') && t.slice(3).trim().toLowerCase() === 'zurafa-widget') open = [];
+      else if (t.startsWith('```') && t.slice(3).trim().toLowerCase() === fence) open = [];
       else kept.push(line);
     }
-    if (open) kept.push('```zurafa-widget', ...open);
+    if (open) kept.push('```' + fence, ...open);
     return { text: kept.join('\n').trim(), widget };
   }
-  /** A run's chat lines with the widget blocks taken out of the answers, and the block of its last answer, which the
-   *  run view folds under "Widget data" instead of raw JSON. */
+  /** A run's chat lines with the zurafa-widget and zurafa-live blocks taken out of the answers, and the blocks of its last
+   *  answer, which the run view folds under "Widget data" and "Daten der Live-Aktivität" instead of raw JSON. */
   function hermesRunLines(lines) {
-    let widget = null;
+    let widget = null, live = null;
     const out = lines.map((line) => {
       let o;
       try { o = JSON.parse(line); } catch { return line; }
       if (o?.kind !== 'assistant' || typeof o.text !== 'string') return line;
-      const s = hermesStripWidget(o.text);
-      widget = s.widget;
-      return s.widget == null ? line : JSON.stringify({ ...o, text: s.text });
+      const w = hermesStripWidget(o.text), l = hermesStripWidget(w.text, 'zurafa-live');
+      widget = w.widget;
+      live = l.widget;
+      return w.widget == null && l.widget == null ? line : JSON.stringify({ ...o, text: l.text });
     });
-    return { lines: out, widget };
+    return { lines: out, widget, live };
   }
 
   /** "07:00" today, "Tue 07:00" within a week, else "5 Jan 07:00"; in `timeZone`, this PC's by default. */

@@ -5,7 +5,7 @@ import SwiftUI
 import WidgetKit
 
 /// "Hermes": a reminder or a timetable from a scheduled task of Hermes, started by the app (HermesHome.syncLive). The header
-/// "Hermes · <task>" comes from the approved pair; a pair the App Group doesn't hold shows only "Hermes · not approved".
+/// "Hermes · <task>" comes from the approved pair; a pair the App Group doesn't hold shows only "Hermes · nicht freigegeben".
 struct HermesLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: HermesLiveAttributes.self) { context in
@@ -47,12 +47,29 @@ enum HermesLook {
         return Color(red: Double(v >> 16 & 0xFF) / 255, green: Double(v >> 8 & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
     }
 
-    /// A countdown that runs on the iPhone; past the time it stays at 0:00.
-    static func countdown(to target: Date, from start: Date) -> Text {
-        Text(timerInterval: min(start, target)...target, countsDown: true)
+}
+
+/// A countdown that runs on the iPhone, read as one ("in 13 Minuten"), never as a clock time. iOS 18 counts in minutes,
+/// in German; iOS 17 shows "in 12:59" with Text(timerInterval:).
+struct HermesCountdown: View {
+    let to: Date
+    let from: Date
+    var compact = false
+    var body: some View {
+        if #available(iOS 18, *) {
+            // "in 13 Minuten", "in 1 Stunde und 19 Minuten"; the compact Island "13 Minuten". The system has no shorter German form.
+            Group {
+                if compact { Text(.currentDate, format: .offset(to: to, allowedFields: [.hour, .minute], maxFieldCount: 1, sign: .never)) }
+                else { Text(.currentDate, format: .reference(to: to, allowedFields: [.hour, .minute], maxFieldCount: 2)) }
+            }
+            .environment(\.locale, Locale(identifier: "de_DE")).lineLimit(1).minimumScaleFactor(compact ? 0.6 : 0.5)
+        } else {
+            // Text(timerInterval:) takes the room of its longest value: hours only when it starts an hour or more before.
+            let hours = to.timeIntervalSince(from) >= 3600
+            (Text(verbatim: "in ") + Text(timerInterval: min(from, to)...to, countsDown: true)).monospacedDigit().lineLimit(1)
+                .frame(width: compact ? (hours ? 84 : 66) : (hours ? 200 : 150), alignment: compact ? .trailing : .leading)
+        }
     }
-    /// Width for a countdown: room for hours only when it starts an hour or more before.
-    static func width(_ target: Date, from start: Date, _ minutes: CGFloat, _ hours: CGFloat) -> CGFloat { target.timeIntervalSince(start) >= 3600 ? hours : minutes }
 }
 
 /// Hermes' purple dot with its H.
@@ -78,7 +95,7 @@ struct HermesNotApproved: View {
     var body: some View {
         HStack(spacing: 8) {
             HermesDot(tint: HermesLook.muted)
-            Text("Hermes · not approved").font(.subheadline.weight(.semibold))
+            Text(verbatim: "Hermes · nicht freigegeben").font(.subheadline.weight(.semibold))
             Spacer(minLength: 0)
         }
     }
@@ -96,7 +113,7 @@ struct HermesLiveLock: View {
         VStack(alignment: .leading, spacing: 6) {
             if !allowed {
                 HermesNotApproved()
-                Text("Open Zurafa to check this source.").font(.caption).foregroundStyle(HermesLook.muted)
+                Text(verbatim: "Öffne Zurafa, um diese Quelle zu prüfen.").font(.caption).foregroundStyle(HermesLook.muted)
             } else {
                 HStack(spacing: 8) {
                     lead
@@ -106,7 +123,7 @@ struct HermesLiveLock: View {
                     Text(verbatim: "Hermes · \(task)").font(.caption).foregroundStyle(HermesLook.muted).lineLimit(1)
                 }
                 if over {
-                    Text(verbatim: "Ended \(live.end.formatted(date: .omitted, time: .shortened)) · goes away shortly").font(.caption).foregroundStyle(HermesLook.muted)
+                    Text(verbatim: "Beendet um \(live.end.formatted(date: .omitted, time: .shortened)) · verschwindet gleich").font(.caption).foregroundStyle(HermesLook.muted)
                 } else {
                     switch live.body {
                     case .reminder(let r): reminder(r)
@@ -147,15 +164,14 @@ struct HermesLiveLock: View {
     @ViewBuilder private func reminder(_ r: HermesReminder) -> some View {
         if let at = r.at, r.items.isEmpty {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                HermesLook.countdown(to: at, from: live.start).font(.system(size: 34, weight: .bold)).monospacedDigit()
-                    .frame(width: HermesLook.width(at, from: live.start, 118, 170), alignment: .leading).lineLimit(1)
-                Text(verbatim: "until \(at.formatted(date: .omitted, time: .shortened))" + (r.place.map { " · \($0)" } ?? ""))
+                HermesCountdown(to: at, from: live.start).font(.system(size: 30, weight: .bold))
+                Text(verbatim: "bis \(at.formatted(date: .omitted, time: .shortened))" + (r.place.map { " · \($0)" } ?? ""))
                     .font(.caption).foregroundStyle(HermesLook.muted).lineLimit(1)
             }
             ProgressView(timerInterval: min(live.start, at)...at, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }.progressViewStyle(.linear)
                 .tint(HermesLook.purple)
             if let leave = r.leave {
-                Text(verbatim: "Leave at \(leave.formatted(date: .omitted, time: .shortened))" + (r.note.map { " · \($0)" } ?? ""))
+                Text(verbatim: "Losgehen um \(leave.formatted(date: .omitted, time: .shortened))" + (r.note.map { " · \($0)" } ?? ""))
                     .font(.caption).foregroundStyle(HermesLook.muted).lineLimit(1)
             } else if let note = r.note {
                 Text(verbatim: note).font(.caption).foregroundStyle(HermesLook.muted).lineLimit(1)
@@ -176,12 +192,11 @@ struct HermesLiveLock: View {
 
     @ViewBuilder private func timetable(_ t: HermesTimetable) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            HermesLook.countdown(to: t.leaves, from: live.start).font(.system(size: 34, weight: .bold)).monospacedDigit()
-                .frame(width: HermesLook.width(t.leaves, from: live.start, 118, 170), alignment: .leading).lineLimit(1)
-            Text(verbatim: "dep \(t.dep.formatted(date: .omitted, time: .shortened))").font(.subheadline)
+            HermesCountdown(to: t.leaves, from: live.start).font(.system(size: 30, weight: .bold))
+            Text(verbatim: "ab \(t.dep.formatted(date: .omitted, time: .shortened))").font(.subheadline)
             if t.delay > 0 { Text(verbatim: "+\(t.delay)").font(.subheadline.bold()).foregroundStyle(HermesLook.late) }
             if let p = t.platform {
-                Text("· Platform").font(.subheadline)
+                Text(verbatim: "· Gleis").font(.subheadline)
                 HermesSign(text: p)
             }
         }
@@ -210,7 +225,7 @@ struct HermesTrack: View {
             HStack(spacing: 0) {
                 ForEach(Array(t.stops.enumerated()), id: \.offset) { i, stop in
                     if i > 0 { Spacer(minLength: 4) }
-                    Text(verbatim: stop == t.change ? "\(stop) · change" : stop)
+                    Text(verbatim: stop == t.change ? "\(stop) · Umstieg" : stop)
                 }
             }
             .font(.caption2).foregroundStyle(HermesLook.muted).lineLimit(1)
@@ -238,15 +253,13 @@ struct HermesLiveTrail: View {
         switch live.body {
         case .reminder(let r):
             if let at = r.at, r.items.isEmpty {
-                HermesLook.countdown(to: at, from: live.start).monospacedDigit().foregroundStyle(HermesLook.purple)
-                    .frame(width: HermesLook.width(at, from: live.start, 44, 60), alignment: .trailing)
+                HermesCountdown(to: at, from: live.start, compact: true).foregroundStyle(HermesLook.purple)
             } else {
-                Text("\(r.items.count) today").foregroundStyle(Color(white: 0.87))
+                Text(verbatim: "\(r.items.count) heute").foregroundStyle(Color(white: 0.87))
             }
         case .timetable(let t):
-            HermesLook.countdown(to: t.leaves, from: live.start).monospacedDigit()
+            HermesCountdown(to: t.leaves, from: live.start, compact: true)
                 .foregroundStyle(t.delay > 0 ? HermesLook.late : .white)
-                .frame(width: HermesLook.width(t.leaves, from: live.start, 44, 60), alignment: .trailing)
         case .card(let c):
             if c.trail == "badge", let b = c.badge { HermesBadge(text: b, tint: HermesLook.tint(c.tint)) }
             else { HermesCardValue(card: c, start: live.start, compact: true).foregroundStyle(HermesLook.tint(c.tint)) }
@@ -283,7 +296,7 @@ struct HermesLiveExpanded: View {
         HStack(spacing: 8) {
             if let leave = r.leave {
                 HermesDot(tint: HermesLook.warn, mark: "!")
-                Text("Leave at \(time(leave))").font(.subheadline.weight(.semibold))
+                Text(verbatim: "Losgehen um \(time(leave))").font(.subheadline.weight(.semibold))
             } else {
                 HermesDot()
                 Text(verbatim: r.title).font(.subheadline.weight(.semibold))
@@ -292,11 +305,11 @@ struct HermesLiveExpanded: View {
             if let at = r.at { Text(verbatim: time(at)).font(.caption).foregroundStyle(HermesLook.muted) }
         }
         if r.items.isEmpty {
-            Text(verbatim: [r.leave != nil ? r.title + (r.at.map { " at \(time($0))" } ?? "") : nil, r.place, r.note].compactMap { $0 }.joined(separator: ", "))
+            Text(verbatim: [r.leave != nil ? r.title + (r.at.map { " um \(time($0))" } ?? "") : nil, r.place, r.note].compactMap { $0 }.joined(separator: ", "))
                 .font(.subheadline).lineLimit(2)
             HStack(spacing: 8) {
-                Button(intent: HermesLiveDoneIntent(activity: activity)) { Text("Done").frame(maxWidth: .infinity) }
-                Button(intent: HermesLiveLaterIntent(activity: activity)) { Text("+10 min").frame(maxWidth: .infinity) }
+                Button(intent: HermesLiveDoneIntent(activity: activity)) { Text(verbatim: "Erledigt").frame(maxWidth: .infinity) }
+                Button(intent: HermesLiveLaterIntent(activity: activity)) { Text(verbatim: "+10 Min.").frame(maxWidth: .infinity) }
             }
             .buttonStyle(.bordered).tint(.white).font(.subheadline)
         } else {
@@ -313,19 +326,19 @@ struct HermesLiveExpanded: View {
     @ViewBuilder private func timetable(_ t: HermesTimetable) -> some View {
         HStack(spacing: 8) {
             HermesSign(text: t.line)
-            Text(verbatim: t.delay > 0 ? "+\(t.delay) min late" : "On time").font(.subheadline.weight(.semibold))
+            Text(verbatim: t.delay > 0 ? "+\(t.delay) Min. Verspätung" : "pünktlich").font(.subheadline.weight(.semibold))
                 .foregroundStyle(t.delay > 0 ? HermesLook.late : .white)
             Spacer(minLength: 0)
-            Text(verbatim: t.delay > 0 ? "now \(time(t.leaves))" : "dep \(time(t.dep))").font(.caption).foregroundStyle(HermesLook.muted)
+            Text(verbatim: t.delay > 0 ? "jetzt \(time(t.leaves))" : "ab \(time(t.dep))").font(.caption).foregroundStyle(HermesLook.muted)
         }
         HStack(spacing: 6) {
             Text(verbatim: "→ \(t.to)").font(.subheadline)
             if let p = t.platform {
-                Text("· Platform").font(.subheadline)
+                Text(verbatim: "· Gleis").font(.subheadline)
                 HermesSign(text: p)
             }
         }
-        if let c = t.change { Text(verbatim: "Change at \(c)").font(.caption).foregroundStyle(HermesLook.muted) }
+        if let c = t.change { Text(verbatim: "Umstieg in \(c)").font(.caption).foregroundStyle(HermesLook.muted) }
     }
 }
 
@@ -360,8 +373,7 @@ struct HermesCardValue: View {
     var body: some View {
         switch card.value {
         case .countdown(let to):
-            HermesLook.countdown(to: to, from: start).monospacedDigit()
-                .frame(width: HermesLook.width(to, from: start, compact ? 44 : 118, compact ? 62 : 170), alignment: compact ? .trailing : .leading)
+            HermesCountdown(to: to, from: start, compact: compact)
         case .progress(let p, _): Text(verbatim: "\(Int((p * 100).rounded())) %").monospacedDigit()
         case .steps(let n, let m): Text(verbatim: "\(n)/\(m)").monospacedDigit()
         case .number(let n): Text(verbatim: n)

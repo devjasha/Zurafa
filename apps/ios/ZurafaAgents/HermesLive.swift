@@ -210,7 +210,7 @@ extension HermesLiveCard {
 
 enum HermesLives {
     static let fence = "zurafa-live"
-    static let help = "Ask Hermes to create a scheduled task that ends with a `zurafa-live` block. While Zurafa is open between start_at and end_at, it shows on the Lock Screen:"
+    static let help = "Bitte Hermes um eine geplante Aufgabe, die mit einem `zurafa-live`-Block endet. Solange Zurafa zwischen start_at und end_at offen ist, erscheint sie auf dem Sperrbildschirm:"
     static let example = """
     ```zurafa-live
     {"id":"dentist","type":"reminder","start_at":"2026-12-31T08:00:00+01:00","end_at":"2026-12-31T10:30:00+01:00","title":"Dentist","at":"2026-12-31T10:00:00+01:00","leave_at":"2026-12-31T09:45:00+01:00","place":"Dr. Lenz","note":"Bring the insurance card"}
@@ -267,7 +267,7 @@ struct HermesLiveAttributes: ActivityAttributes {
 
 /// "Done" on a reminder: ends it on this iPhone; nothing goes to Hermes.
 struct HermesLiveDoneIntent: LiveActivityIntent {
-    static var title: LocalizedStringResource = "Done"
+    static var title: LocalizedStringResource = "Erledigt"
     @Parameter(title: "Activity") var activity: String
     init() {}
     init(activity: String) { self.activity = activity }
@@ -281,7 +281,7 @@ struct HermesLiveDoneIntent: LiveActivityIntent {
 
 /// "+10 min" on a reminder: on this iPhone only.
 struct HermesLiveLaterIntent: LiveActivityIntent {
-    static var title: LocalizedStringResource = "Remind Me in 10 Minutes"
+    static var title: LocalizedStringResource = "In 10 Minuten erinnern"
     @Parameter(title: "Activity") var activity: String
     init() {}
     init(activity: String) { self.activity = activity }

@@ -85,12 +85,14 @@ function showHermesRun(id) {
   hermes.shown = { run: id };
   const run = hermes.tasks.runs.find((r) => r.id === id);
   const fold = add(el('details', 'hwidget'), el('summary', '', 'Widget data'));
-  fold.hidden = true;
+  const liveFold = add(el('details', 'hwidget'), el('summary', '', 'Daten der Live-Aktivität'));
+  fold.hidden = liveFold.hidden = true;
   // Read once: a run is over, and a failure stays shown until it is opened again. Its widget block folds away.
   let lines = null;
   const load = () => request({ type: 'ui.hermes.run', session: id }).then((r) => {
-    const { lines: shown, widget } = Model.hermesRunLines(r.lines || []);
+    const { lines: shown, widget, live } = Model.hermesRunLines(r.lines || []);
     if (widget != null) { fold.append(el('pre', '', widget)); fold.hidden = false; }
+    if (live != null) { liveFold.append(el('pre', '', live)); liveFold.hidden = false; }
     return shown;
   });
   const view = new ZurafaChat.Chat({
@@ -104,7 +106,7 @@ function showHermesRun(id) {
   hermes.view = view;
   hermes.room.was = null;
   hermes.room.replaceChildren(add(el('div', 'hrun'), add(el('div', 'hmark'), el('b', '', '⏰ Scheduled run · read only'), el('span', '', run ? Model.hermesProvenance(run, hermes.tasks.jobs) : 'Not assigned to a task')),
-    fold, add(el('div', 'hold'), view.box)));
+    fold, liveFold, add(el('div', 'hold'), view.box)));
   drawHermes();
 }
 

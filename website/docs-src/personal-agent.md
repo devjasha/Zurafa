@@ -135,8 +135,8 @@ A scheduled task can also put a reminder or a departure on the iPhone's Lock Scr
 {"id":"newyear","type":"card","title":"Countdown 2027","symbol":"sparkles","tint":"pink","value":{"countdown_to":"2027-01-01T00:00:00+01:00"},"lines":["Chill the sparkling wine at 23:30"],"badge":"Fri","end_at":"2027-01-01T00:15:00+01:00"}
 ```
 ````
-- The same rules as widgets: only the last block of a scheduled run's last answer, and a new id asks first, "Show it on the Lock Screen?". It is shown only for the task you allowed it from, and its header always reads "Hermes · " and that task's name, drawn by the app. A Live Activity whose id and task aren't allowed shows only "Hermes · not approved", with nothing from the block. Allowed ones are listed under **ⓘ**; swipe one to remove it.
-- The iPhone app starts the Live Activity while it is open, between `start_at` and `end_at`; it can't start one by itself while closed. The countdown runs on the iPhone. Done and +10 min on a reminder change only the iPhone.
+- The same rules as widgets: only the last block of a scheduled run's last answer, and a new id asks first, "Auf dem Sperrbildschirm zeigen, solange Zurafa offen ist?" (Live Activity texts are German). It is shown only for the task you allowed it from, and its header always reads "Hermes · " and that task's name, drawn by the app. A Live Activity whose id and task aren't allowed shows only "Hermes · nicht freigegeben", with nothing from the block. Allowed ones are listed under **ⓘ**; swipe one to remove it.
+- The iPhone app starts the Live Activity while it is open, between `start_at` and `end_at`; it can't start one by itself while closed. The countdown runs on the iPhone and reads "in 13 Minuten"; clock times follow the iPhone's format. Erledigt and +10 Min. on a reminder change only the iPhone. A run's chat folds the block under "Daten der Live-Aktivität", like a widget's.
 
 ## Activity and notifications
 
