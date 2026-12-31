@@ -127,8 +127,15 @@ A scheduled task can also put a reminder or a departure on the iPhone's Lock Scr
 ```
 ````
 
-- Types: `reminder` (`title`, `at`, optional `leave_at`, `place`, `note`; or up to 5 `items` with `text` and `at` for a day list) and `timetable` (`line`, `to`, `dep`, optional `delay_min`, `platform`, up to 4 `stops`, `change_at`). All times are ISO times; `start_at` and `end_at` are required.
-- The same rules as widgets: only the last block of a scheduled run's last answer, and a new id asks first, "Show it on the Lock Screen?". It is shown only for the task you allowed it from, and its header always reads "Hermes · " and that task's name. Allowed ones are listed under **ⓘ**; swipe one to remove it.
+- Types: `reminder` (`title`, `at`, optional `leave_at`, `place`, `note`; or up to 5 `items` with `text` and `at` for a day list) and `timetable` (`line`, `to`, `dep`, optional `delay_min`, `platform`, up to 4 `stops`, `change_at`). All times are ISO times. Without `start_at` it starts with the run, without `end_at` it ends 8 hours later (the most iOS keeps one).
+- `card` lets Hermes design one from fixed parts: `title`, 1 to 3 `lines`, exactly one `value` (`countdown_to`, `progress` from 0 to 1 with a `label`, `steps` as `[done, total]`, or `number`), and optionally `symbol` (from a fixed list of generic SF Symbols), `tint` (one of the 8 widget colours), `badge` (up to 6 letters or digits, no emoji) and `island` (`lead`: `symbol` or `badge`, `trail`: `value` or `badge`). Anything else is dropped, never guessed; a block over 2 KB is refused. Example:
+
+````
+```zurafa-live
+{"id":"newyear","type":"card","title":"Countdown 2027","symbol":"sparkles","tint":"pink","value":{"countdown_to":"2027-01-01T00:00:00+01:00"},"lines":["Chill the sparkling wine at 23:30"],"badge":"Fri","end_at":"2027-01-01T00:15:00+01:00"}
+```
+````
+- The same rules as widgets: only the last block of a scheduled run's last answer, and a new id asks first, "Show it on the Lock Screen?". It is shown only for the task you allowed it from, and its header always reads "Hermes · " and that task's name, drawn by the app. A Live Activity whose id and task aren't allowed shows only "Hermes · not approved", with nothing from the block. Allowed ones are listed under **ⓘ**; swipe one to remove it.
 - The iPhone app starts the Live Activity while it is open, between `start_at` and `end_at`; it can't start one by itself while closed. The countdown runs on the iPhone. Done and +10 min on a reminder change only the iPhone.
 
 ## Activity and notifications

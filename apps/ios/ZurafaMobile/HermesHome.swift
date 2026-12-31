@@ -89,7 +89,7 @@ import SwiftUI
             guard let messages = try? await HermesDirect.shared.messages(run.id) else { continue }
             // HermesTasks.runs keeps only sessions that say source=cron.
             sightings[run.id] = HermesSighting(session: run.id, title: run.title, started: run.started, found: HermesWidgets.found(messages: messages, source: "cron"),
-                                               live: HermesLives.found(messages: messages, source: "cron"))
+                                               live: HermesLives.found(messages: messages, source: "cron", started: run.started))
         }
         // shortcut: keeps the runs Hermes still lists, or the last 60 offline; enough for eight cards.
         let listed = Set(runs.map(\.id))
@@ -445,7 +445,7 @@ struct HermesInfo: View {
                             .swipeActions { Button("Remove", role: .destructive) { home.decline(pair[0], live: true) } }
                     }
                 } header: { Text("Live Activities") } footer: {
-                    Text("Types: reminder, timetable. A new one asks before it shows. Allowed ones are listed above; swipe to remove.")
+                    Text("Types: reminder, timetable, card. A new one asks before it shows. Allowed ones are listed above; swipe to remove.")
                 }
                 if !home.declined.isEmpty || !home.liveDeclined.isEmpty {
                     Section { Button("Ask Again About Declined Widgets") { home.askAgain() } }

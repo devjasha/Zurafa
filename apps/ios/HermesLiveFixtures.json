@@ -1,0 +1,227 @@
+{
+ "note": "zurafa-live blocks every reader checks the same way (app now; relay and zurafa-live-send for variant B later). Parsed with the run's start 2026-12-31T07:00:00Z standing in for a missing start_at.",
+ "valid": [
+  {
+   "id": "dentist",
+   "type": "reminder",
+   "start_at": "2026-12-31T08:00:00+01:00",
+   "end_at": "2026-12-31T10:30:00+01:00",
+   "title": "Dentist",
+   "at": "2026-12-31T10:00+01:00"
+  },
+  {
+   "id": "day",
+   "type": "reminder",
+   "title": "Today",
+   "items": [
+    {
+     "text": "Bins"
+    },
+    {
+     "text": "Dentist",
+     "at": "2026-12-31T09:00:00Z"
+    }
+   ]
+  },
+  {
+   "id": "home",
+   "type": "timetable",
+   "start_at": "2026-12-31T17:40:00+01:00",
+   "end_at": "2026-12-31T18:40:00+01:00",
+   "line": "S3",
+   "to": "Altona",
+   "dep": "2026-12-31T17:54:00+01:00",
+   "delay_min": 0,
+   "platform": "2",
+   "stops": [
+    "Harburg",
+    "Hbf",
+    "Altona"
+   ],
+   "change_at": "Hbf"
+  },
+  {
+   "id": "newyear",
+   "type": "card",
+   "task": "ignored",
+   "title": "Countdown 2027",
+   "symbol": "sparkles",
+   "tint": "pink",
+   "value": {
+    "countdown_to": "2027-01-01T00:00+01:00"
+   },
+   "lines": [
+    "Chill the sparkling wine at 23:30"
+   ],
+   "badge": "Fri",
+   "island": {
+    "lead": "symbol",
+    "trail": "value"
+   },
+   "end_at": "2027-01-01T00:15+01:00"
+  },
+  {
+   "id": "moving",
+   "type": "card",
+   "title": "Pack boxes",
+   "symbol": "shippingbox",
+   "tint": "orange",
+   "value": {
+    "steps": [
+     6,
+     10
+    ]
+   },
+   "lines": [
+    "Kitchen done",
+    "Next: bathroom"
+   ],
+   "badge": "Sat"
+  },
+  {
+   "id": "water",
+   "type": "card",
+   "title": "Water",
+   "symbol": "drop.fill",
+   "tint": "blue",
+   "value": {
+    "progress": 0.6,
+    "label": "1.2 / 2 l"
+   },
+   "lines": [
+    "Next glass at 15:00"
+   ]
+  },
+  {
+   "id": "score",
+   "type": "card",
+   "title": "Home vs Away",
+   "value": {
+    "number": "2 : 1"
+   },
+   "lines": [
+    "67'"
+   ],
+   "symbol": "apple.logo",
+   "tint": "#ff0000",
+   "badge": "🔥"
+  }
+ ],
+ "invalid": [
+  {
+   "id": "x",
+   "type": "card",
+   "title": "Two values",
+   "value": {
+    "number": "1",
+    "progress": 0.5
+   },
+   "lines": [
+    "a"
+   ]
+  },
+  {
+   "id": "x",
+   "type": "card",
+   "title": "No value",
+   "value": {},
+   "lines": [
+    "a"
+   ]
+  },
+  {
+   "id": "x",
+   "type": "card",
+   "title": "No lines",
+   "value": {
+    "number": "1"
+   },
+   "lines": []
+  },
+  {
+   "id": "x",
+   "type": "card",
+   "value": {
+    "number": "1"
+   },
+   "lines": [
+    "no title"
+   ]
+  },
+  {
+   "id": "x",
+   "type": "card",
+   "title": "Steps out of range",
+   "value": {
+    "steps": [
+     11,
+     10
+    ]
+   },
+   "lines": [
+    "a"
+   ]
+  },
+  {
+   "id": "x",
+   "type": "card",
+   "title": "Too big",
+   "value": {
+    "number": "1"
+   },
+   "lines": [
+    "a"
+   ],
+   "pad": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  {
+   "type": "card",
+   "title": "No id",
+   "value": {
+    "number": "1"
+   },
+   "lines": [
+    "a"
+   ]
+  },
+  {
+   "id": "x",
+   "type": "reminder",
+   "title": "Neither at nor items"
+  },
+  {
+   "id": "x",
+   "type": "timetable",
+   "line": "S3",
+   "to": "Altona",
+   "dep": "17:54"
+  },
+  {
+   "id": "x",
+   "type": "reminder",
+   "title": "End before start",
+   "at": "2026-12-31T09:00:00Z",
+   "start_at": "2026-12-31T09:00:00Z",
+   "end_at": "2026-12-31T08:00:00Z"
+  }
+ ],
+ "none": [
+  {
+   "id": "x",
+   "type": "flight",
+   "title": "Unknown type"
+  },
+  {
+   "v": 2,
+   "id": "x",
+   "type": "card",
+   "title": "Newer version",
+   "value": {
+    "number": "1"
+   },
+   "lines": [
+    "a"
+   ]
+  }
+ ]
+}

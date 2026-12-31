@@ -47,7 +47,11 @@ final class HermesLiveTests: XCTestCase {
         XCTAssertEqual(HermesLives.parse(Self.reminder.replacingOccurrences(of: #"{"id""#, with: #"{"v":2,"id""#)), .none, "a newer version")
         XCTAssertEqual(HermesLives.parse(#"{"id":"x","type":"reminder""#), .unreadable)
         XCTAssertEqual(HermesLives.parse(#"{"type":"reminder","title":"T"}"#), .unreadable, "no id")
-        XCTAssertEqual(HermesLives.parse(Self.reminder.replacingOccurrences(of: #""end_at":"2026-12-31T10:30:00+01:00","#, with: "")), .unreadable, "no end")
+        XCTAssertEqual(Self.live(Self.reminder.replacingOccurrences(of: #""end_at":"2026-12-31T10:30:00+01:00","#, with: ""))?.end, Self.date("2026-12-31T15:00:00Z"), "no end: 8 hours")
+        XCTAssertEqual(HermesLives.parse(#"{"id":"x","type":"reminder","title":"T","at":"2026-12-31T09:00:00Z"}"#), .unreadable, "no start, and no run start either")
+        XCTAssertEqual(HermesLives.parse(#"{"id":"x","type":"reminder","title":"T","at":"2026-12-31T09:00:00Z"}"#, started: Self.date("2026-12-31T07:00:00Z")),
+                       .live(HermesLive(id: "x", start: Self.date("2026-12-31T07:00:00Z"), end: Self.date("2026-12-31T15:00:00Z"),
+                                        body: .reminder(HermesReminder(title: "T", at: Self.date("2026-12-31T09:00:00Z"))))), "no start: the run's")
         XCTAssertEqual(HermesLives.parse(Self.reminder.replacingOccurrences(of: "10:30:00+01:00", with: "07:30:00+01:00")), .unreadable, "end before start")
         XCTAssertEqual(HermesLives.parse(#"{"id":"x","type":"reminder","start_at":"2026-12-31T07:00:00Z","end_at":"2026-12-31T08:00:00Z","title":"T"}"#), .unreadable, "neither at nor items")
         XCTAssertEqual(HermesLives.parse(Self.timetable.replacingOccurrences(of: "2026-12-31T17:54:00+01:00", with: "17:54")), .unreadable, "dep is a time, not a clock face")
@@ -104,5 +108,43 @@ final class HermesLiveTests: XCTestCase {
         XCTAssertTrue(HermesLiveApproval.allowed("dentist", task: "Appointments", in: store))
         XCTAssertFalse(HermesLiveApproval.allowed("dentist", task: "Spam", in: store))
         XCTAssertFalse(HermesLiveApproval.allowed("dentist", task: "Appointments", in: nil), "no App Group: not approved")
+    }
+
+    // MARK: card
+
+    /// The shared fixtures (apps/ios/HermesLiveFixtures.json): what every reader of a block must accept and refuse alike.
+    func testSharedFixtures() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../ios/HermesLiveFixtures.json").standardized
+        let fx = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let started = Self.date("2026-12-31T07:00:00Z")
+        func parse(_ o: Any) throws -> HermesLiveFound {
+            HermesLives.parse(String(decoding: try JSONSerialization.data(withJSONObject: o), as: UTF8.self), started: started)
+        }
+        for o in fx["valid"] as? [Any] ?? [] { guard case .live = try parse(o) else { XCTFail("valid: \(o)"); continue } }
+        for o in fx["invalid"] as? [Any] ?? [] { XCTAssertEqual(try parse(o), .unreadable, "invalid: \(o)") }
+        for o in fx["none"] as? [Any] ?? [] { XCTAssertEqual(try parse(o), HermesLiveFound.none, "none: \(o)") }
+        XCTAssertEqual((fx["valid"] as? [Any])?.count, 7)
+    }
+
+    func testCard() throws {
+        let started = Self.date("2026-12-31T07:00:00Z")
+        func card(_ json: String) -> HermesLiveCard? { if case .live(let l) = HermesLives.parse(json, started: started), case .card(let c) = l.body { c } else { nil } }
+        let c = try XCTUnwrap(card(#"{"id":"n","type":"card","task":"Bank","title":"Countdown 2027","symbol":"sparkles","tint":"pink","value":{"countdown_to":"2027-01-01T00:00+01:00"},"lines":["Chill the wine","b","c","d"],"badge":"Fri","island":{"lead":"badge","trail":"badge"}}"#))
+        XCTAssertEqual(c.value, .countdown(Self.date("2026-12-31T23:00:00Z")))
+        XCTAssertEqual(c.lines, ["Chill the wine", "b", "c"], "at most three lines")
+        XCTAssertEqual([c.symbol, c.tint, c.badge, c.lead, c.trail], ["sparkles", "pink", "Fri", "badge", "badge"])
+
+        let odd = try XCTUnwrap(card(##"{"id":"n","type":"card","title":"\##(String(repeating: "T", count: 50))","symbol":"lock.fill","tint":"#ff0000","value":{"steps":[3,4]},"lines":["\##(String(repeating: "l", count: 70)) https://evil.example"],"badge":"🔥 hot","island":{"lead":"code"}}"##))
+        XCTAssertNil(odd.symbol, "a symbol off the list is dropped, not guessed")
+        XCTAssertNil(odd.tint, "no free colours")
+        XCTAssertNil(odd.badge, "no emoji")
+        XCTAssertEqual(odd.lead, "symbol")
+        XCTAssertEqual(odd.title.count, 40)
+        XCTAssertEqual(odd.lines[0].count, 60)
+        XCTAssertEqual(odd.value, .steps(3, of: 4))
+        XCTAssertNil(card(#"{"id":"n","type":"card","title":"T","value":{"countdown_to":"soon"},"lines":["a"]}"#))
+        XCTAssertEqual(card(#"{"id":"n","type":"card","title":"T","value":{"progress":1.7,"label":"done"},"lines":["a"]}"#)?.value, .progress(1, label: "done"))
+        XCTAssertTrue(HermesLiveCard.symbols.allSatisfy { !$0.hasPrefix("lock") && !$0.hasPrefix("creditcard") && !$0.hasPrefix("phone") && !$0.hasPrefix("faceid") && $0 != "apple.logo" })
+        XCTAssertEqual(HermesLiveCard.colors, HermesWidgets.tints, "the widgets' 8 colours")
     }
 }

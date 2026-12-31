@@ -1,4 +1,5 @@
 import ActivityKit
+import AgentChat
 import AppIntents
 import SwiftUI
 import WidgetKit
@@ -18,11 +19,11 @@ struct HermesLiveActivity: Widget {
                     if ok { HermesLiveExpanded(live: context.state, task: context.attributes.task, activity: context.activityID) } else { HermesNotApproved() }
                 }
             } compactLeading: {
-                if ok { HermesLiveLead(live: context.state) } else { HermesDot() }
+                if ok { HermesLiveLead(live: context.state) } else { HermesDot(tint: HermesLook.muted) }
             } compactTrailing: {
-                if ok { HermesLiveTrail(live: context.state) }
+                if ok { HermesLiveTrail(live: context.state) } else { Text(verbatim: "—").foregroundStyle(HermesLook.muted) }
             } minimal: {
-                if ok { HermesLiveLead(live: context.state) } else { HermesDot() }
+                if ok { HermesLiveLead(live: context.state) } else { HermesDot(tint: HermesLook.muted) }
             }
             .keylineTint(HermesLook.purple)
         }
@@ -38,6 +39,13 @@ enum HermesLook {
     static let late = Color(red: 1, green: 0.48, blue: 0.42)
     static let warn = Color(red: 1, green: 0.78, blue: 0.36)
     static let muted = Color(red: 0.6, green: 0.6, blue: 0.66)
+
+    /// A card's colour: one of the widgets' 8, else Hermes' purple.
+    static func tint(_ name: String?) -> Color {
+        guard let name, HermesLiveCard.colors.contains(name) else { return purple }
+        let v = PixelAvatar.rgb(name)
+        return Color(red: Double(v >> 16 & 0xFF) / 255, green: Double(v >> 8 & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
+    }
 
     /// A countdown that runs on the iPhone; past the time it stays at 0:00.
     static func countdown(to target: Date, from start: Date) -> Text {
@@ -88,11 +96,12 @@ struct HermesLiveLock: View {
         VStack(alignment: .leading, spacing: 6) {
             if !allowed {
                 HermesNotApproved()
-                Text("Open Zurafa to allow or remove it.").font(.caption).foregroundStyle(HermesLook.muted)
+                Text("Open Zurafa to check this source.").font(.caption).foregroundStyle(HermesLook.muted)
             } else {
                 HStack(spacing: 8) {
                     lead
                     Text(verbatim: over ? overTitle : title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    if case .card(let c) = live.body, let b = c.badge { HermesBadge(text: b, tint: HermesLook.tint(c.tint)) }
                     Spacer(minLength: 4)
                     Text(verbatim: "Hermes · \(task)").font(.caption).foregroundStyle(HermesLook.muted).lineLimit(1)
                 }
@@ -102,6 +111,7 @@ struct HermesLiveLock: View {
                     switch live.body {
                     case .reminder(let r): reminder(r)
                     case .timetable(let t): timetable(t)
+                    case .card(let c): HermesCardBody(card: c, start: live.start, big: 34)
                     }
                 }
             }
@@ -115,17 +125,23 @@ struct HermesLiveLock: View {
         switch live.body {
         case .reminder(let r): r.title
         case .timetable(let t): "→ \(t.to)"
+        case .card(let c): c.title
         }
     }
     private var overTitle: String {
         switch live.body {
         case .reminder(let r): r.title
         case .timetable(let t): t.to
+        case .card(let c): c.title
         }
     }
 
     @ViewBuilder private var lead: some View {
-        if case .timetable(let t) = live.body { HermesSign(text: t.line) } else { HermesDot() }
+        switch live.body {
+        case .timetable(let t): HermesSign(text: t.line)
+        case .card(let c): HermesCardSymbol(card: c)
+        case .reminder: HermesDot()
+        }
     }
 
     @ViewBuilder private func reminder(_ r: HermesReminder) -> some View {
@@ -208,7 +224,11 @@ struct HermesTrack: View {
 struct HermesLiveLead: View {
     let live: HermesLive
     var body: some View {
-        if case .timetable(let t) = live.body { HermesSign(text: t.line) } else { HermesDot() }
+        switch live.body {
+        case .timetable(let t): HermesSign(text: t.line)
+        case .card(let c): if c.lead == "badge", let b = c.badge { HermesBadge(text: b, tint: HermesLook.tint(c.tint)) } else { HermesCardSymbol(card: c) }
+        case .reminder: HermesDot()
+        }
     }
 }
 
@@ -227,6 +247,9 @@ struct HermesLiveTrail: View {
             HermesLook.countdown(to: t.leaves, from: live.start).monospacedDigit()
                 .foregroundStyle(t.delay > 0 ? HermesLook.late : .white)
                 .frame(width: HermesLook.width(t.leaves, from: live.start, 44, 60), alignment: .trailing)
+        case .card(let c):
+            if c.trail == "badge", let b = c.badge { HermesBadge(text: b, tint: HermesLook.tint(c.tint)) }
+            else { HermesCardValue(card: c, start: live.start, compact: true).foregroundStyle(HermesLook.tint(c.tint)) }
         }
     }
 }
@@ -242,6 +265,14 @@ struct HermesLiveExpanded: View {
             switch live.body {
             case .reminder(let r): reminder(r)
             case .timetable(let t): timetable(t)
+            case .card(let c):
+                HStack(spacing: 8) {
+                    HermesCardSymbol(card: c)
+                    Text(verbatim: c.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    if let b = c.badge { HermesBadge(text: b, tint: HermesLook.tint(c.tint)) }
+                    Spacer(minLength: 0)
+                }
+                HermesCardBody(card: c, start: live.start, big: 28)
             }
             Text(verbatim: "Hermes · \(task)").font(.caption2).foregroundStyle(HermesLook.muted).lineLimit(1)
         }
@@ -295,5 +326,84 @@ struct HermesLiveExpanded: View {
             }
         }
         if let c = t.change { Text(verbatim: "Change at \(c)").font(.caption).foregroundStyle(HermesLook.muted) }
+    }
+}
+
+// MARK: card
+
+/// The card's symbol in its colour; without an allowed one, Hermes' dot.
+struct HermesCardSymbol: View {
+    let card: HermesLiveCard
+    var body: some View {
+        if let s = card.symbol, HermesLiveCard.symbols.contains(s) {
+            Image(systemName: s).font(.system(size: 15, weight: .semibold)).foregroundStyle(HermesLook.tint(card.tint)).frame(width: 20, height: 20)
+        } else {
+            HermesDot(tint: HermesLook.tint(card.tint))
+        }
+    }
+}
+
+struct HermesBadge: View {
+    let text: String
+    let tint: Color
+    var body: some View {
+        Text(verbatim: text).font(.caption2.weight(.bold)).foregroundStyle(tint)
+            .padding(.horizontal, 6).padding(.vertical, 1).background(tint.opacity(0.2), in: Capsule()).lineLimit(1)
+    }
+}
+
+/// The card's one value: a countdown, a percentage, steps or a number.
+struct HermesCardValue: View {
+    let card: HermesLiveCard
+    let start: Date
+    var compact = false
+    var body: some View {
+        switch card.value {
+        case .countdown(let to):
+            HermesLook.countdown(to: to, from: start).monospacedDigit()
+                .frame(width: HermesLook.width(to, from: start, compact ? 44 : 118, compact ? 62 : 170), alignment: compact ? .trailing : .leading)
+        case .progress(let p, _): Text(verbatim: "\(Int((p * 100).rounded())) %").monospacedDigit()
+        case .steps(let n, let m): Text(verbatim: "\(n)/\(m)").monospacedDigit()
+        case .number(let n): Text(verbatim: n)
+        }
+    }
+}
+
+/// Value and lines, as the Lock Screen and the expanded Island show them.
+struct HermesCardBody: View {
+    let card: HermesLiveCard
+    let start: Date
+    let big: CGFloat
+    var body: some View {
+        let tint = HermesLook.tint(card.tint)
+        switch card.value {
+        case .progress(let p, let label):
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                HermesCardValue(card: card, start: start).font(.system(size: big, weight: .bold))
+                Text(verbatim: ([label].compactMap { $0 } + card.lines.prefix(1)).joined(separator: " · ")).font(.caption).foregroundStyle(HermesLook.muted).lineLimit(1)
+            }
+            Capsule().fill(Color.white.opacity(0.18)).frame(height: 5)
+                .overlay(alignment: .leading) { GeometryReader { g in Capsule().fill(tint).frame(width: g.size.width * p) } }
+            rest(1)
+        case .steps(let n, let m):
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                HermesCardValue(card: card, start: start).font(.system(size: big, weight: .bold))
+                Text(verbatim: card.lines.first ?? "").font(.caption).foregroundStyle(HermesLook.muted).lineLimit(1)
+            }
+            HStack(spacing: 3) { ForEach(0..<m, id: \.self) { i in Capsule().fill(i < n ? tint : Color.white.opacity(0.18)).frame(height: 5) } }
+            rest(1)
+        default:
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                HermesCardValue(card: card, start: start).font(.system(size: big, weight: .bold)).lineLimit(1)
+                Text(verbatim: card.lines.first ?? "").font(.caption).foregroundStyle(HermesLook.muted).lineLimit(2)
+            }
+            rest(1)
+        }
+    }
+
+    @ViewBuilder private func rest(_ from: Int) -> some View {
+        ForEach(Array(card.lines.dropFirst(from).enumerated()), id: \.offset) { _, line in
+            Text(verbatim: line).font(.caption).foregroundStyle(HermesLook.muted).lineLimit(1)
+        }
     }
 }

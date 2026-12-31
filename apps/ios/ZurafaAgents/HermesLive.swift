@@ -30,6 +30,7 @@ struct HermesLive: Codable, Hashable {
         switch body {
         case .reminder(let r): r.title
         case .timetable(let t): "\(t.line) → \(t.to)"
+        case .card(let c): c.title
         }
     }
 
@@ -48,6 +49,7 @@ struct HermesLive: Codable, Hashable {
 enum HermesLiveBody: Codable, Hashable {
     case reminder(HermesReminder)
     case timetable(HermesTimetable)
+    case card(HermesLiveCard)
 }
 
 /// A reminder with a countdown ("Dentist in 24:12"), or a day list of up to five points.
@@ -76,6 +78,40 @@ struct HermesTimetable: Codable, Hashable {
     var change: String?
 
     var leaves: Date { dep.addingTimeInterval(TimeInterval(delay * 60)) }
+}
+
+/// Hermes' own design from fixed parts: a symbol from a list, one of 8 colours, a title, 1-3 lines, one value and a badge.
+/// The header "Hermes · <task>" is the app's; nothing here can look like the system or a bank.
+struct HermesLiveCard: Codable, Hashable {
+    enum Value: Codable, Hashable {
+        case countdown(Date)
+        case progress(Double, label: String?)
+        case steps(Int, of: Int)
+        case number(String)
+    }
+    var title: String
+    var symbol: String?
+    var tint: String?
+    var lines: [String]
+    var value: Value
+    var badge: String?
+    /// The compact Island: "symbol" or "badge" in front, "value" or "badge" behind.
+    var lead = "symbol"
+    var trail = "value"
+
+    /// The widgets' 8 colours (HermesWidgets.tints), by name.
+    static let colors = ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"]
+
+    /// Generic symbols only: no apple.logo, lock, creditcard, phone, faceid or others that look like the system or a bank.
+    static let symbols: Set<String> = [
+        "sparkles", "star.fill", "heart.fill", "bell.fill", "calendar", "clock.fill", "alarm.fill", "timer", "hourglass", "stopwatch.fill",
+        "cart.fill", "bag.fill", "shippingbox.fill", "shippingbox", "gift.fill", "tag.fill", "airplane", "car.fill", "bus.fill", "tram.fill",
+        "bicycle", "figure.walk", "figure.run", "map.fill", "mappin", "house.fill", "building.2.fill", "sun.max.fill", "cloud.fill", "cloud.rain.fill",
+        "cloud.bolt.fill", "snowflake", "wind", "thermometer.medium", "umbrella.fill", "drop.fill", "flame.fill", "leaf.fill", "fork.knife", "cup.and.saucer.fill",
+        "wineglass.fill", "birthday.cake.fill", "pills.fill", "cross.case.fill", "bed.double.fill", "dumbbell.fill", "sportscourt.fill", "soccerball", "book.fill", "graduationcap.fill",
+        "pencil", "briefcase.fill", "doc.text.fill", "chart.bar.fill", "checkmark.circle.fill", "exclamationmark.triangle.fill", "target", "flag.fill", "music.note", "pawprint.fill",
+        "washer.fill", "parkingsign", "trash.fill", "server.rack",
+    ]
 }
 
 /// The user's approvals as the widget extension reads them: [id, task] pairs in the App Group, written by the app.
@@ -116,6 +152,7 @@ extension HermesLiveBody {
     static let types: [String: (HermesLiveFields) -> HermesLiveBody?] = [
         "reminder": { HermesReminder($0).map(HermesLiveBody.reminder) },
         "timetable": { HermesTimetable($0).map(HermesLiveBody.timetable) },
+        "card": { HermesLiveCard($0).map(HermesLiveBody.card) },
     ]
 }
 
@@ -139,6 +176,38 @@ extension HermesTimetable {
     }
 }
 
+extension HermesLiveCard {
+    /// title, lines (1-3), exactly one value of countdown_to, progress (+ label), steps [n, m] or number; symbol, tint,
+    /// badge and island are dropped when not allowed, never guessed. A field `task` in the block is ignored.
+    init?(_ f: HermesLiveFields) {
+        let lines = f.texts("lines", 60, count: 3)
+        guard let title = f.text("title", 40), !lines.isEmpty, let v = f.o["value"] as? [String: Any] else { return nil }
+        let kinds = ["countdown_to", "progress", "steps", "number"].filter { v[$0] != nil }
+        guard kinds.count == 1 else { return nil }
+        let value: Value
+        switch kinds[0] {
+        case "countdown_to":
+            guard let d = HermesTasks.date(v["countdown_to"]) else { return nil }
+            value = .countdown(d)
+        case "progress":
+            guard let n = (v["progress"] as? NSNumber)?.doubleValue, n.isFinite else { return nil }
+            value = .progress(min(max(n, 0), 1), label: HermesLiveFields(o: v).text("label", 16))
+        case "steps":
+            guard let s = v["steps"] as? [Int], s.count == 2, s[1] >= 1, s[1] <= 99, (0...s[1]).contains(s[0]) else { return nil }
+            value = .steps(s[0], of: s[1])
+        default:
+            guard let n = HermesLiveFields(o: v).text("number", 8) else { return nil }
+            value = .number(n)
+        }
+        let island = HermesLiveFields(o: f.o["island"] as? [String: Any] ?? [:])
+        let plain = CharacterSet.letters.union(.decimalDigits).union(.punctuationCharacters).union(.whitespaces)
+        self.init(title: title, symbol: (f.o["symbol"] as? String).flatMap { Self.symbols.contains($0) ? $0 : nil },
+                  tint: (f.o["tint"] as? String).flatMap { Self.colors.contains($0) ? $0 : nil }, lines: lines, value: value,
+                  badge: f.text("badge", 6).flatMap { $0.unicodeScalars.allSatisfy(plain.contains) ? $0 : nil },
+                  lead: island.text("lead", 8) == "badge" ? "badge" : "symbol", trail: island.text("trail", 8) == "badge" ? "badge" : "value")
+    }
+}
+
 enum HermesLives {
     static let fence = "zurafa-live"
     static let help = "Ask Hermes to create a scheduled task that ends with a `zurafa-live` block. While Zurafa is open between start_at and end_at, it shows on the Lock Screen:"
@@ -149,19 +218,27 @@ enum HermesLives {
     """
 
     /// The block of one run: only the last `zurafa-live` block of the last answer of a `source=cron` session.
-    static func found(messages: Any, source: String?) -> HermesLiveFound {
+    static func found(messages: Any, source: String?, started: Date? = nil) -> HermesLiveFound {
         guard let text = HermesWidgets.lastAnswer(messages, source: source), let block = HermesTasks.stripWidget(text, fence: fence).widget else { return .none }
-        return parse(block)
+        return parse(block, started: started)
     }
 
-    /// One block's JSON; an unknown type or version is none; broken JSON, a missing id, field or time unreadable.
-    static func parse(_ json: String) -> HermesLiveFound {
-        guard let o = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] else { return .unreadable }
+    /// The most a block may hold: well under ActivityKit's 4 KB.
+    static let most = 2048
+    /// How long one may show without an end_at: as long as iOS keeps a Live Activity.
+    static let longest: TimeInterval = 8 * 3600
+
+    /// One block's JSON; an unknown type or version is none; broken JSON, over 2 KB, a missing id, field or time unreadable.
+    /// Without start_at it starts with the run (`started`), without end_at it ends 8 hours after its start.
+    static func parse(_ json: String, started: Date? = nil) -> HermesLiveFound {
+        guard json.utf8.count <= most, let o = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] else { return .unreadable }
         let f = HermesLiveFields(o: o)
         guard let id = f.text("id", 40) else { return .unreadable }
         if let v = o["v"], (v as? Int) != 1 { return .none }
         guard let make = (o["type"] as? String).flatMap({ HermesLiveBody.types[$0] }) else { return .none }
-        guard let start = f.date("start_at"), let end = f.date("end_at"), end > start, let body = make(f) else { return .unreadable }
+        guard let start = f.date("start_at") ?? started, let body = make(f) else { return .unreadable }
+        let end = f.date("end_at") ?? start.addingTimeInterval(longest)
+        guard end > start else { return .unreadable }
         return .live(HermesLive(id: id, start: start, end: end, body: body))
     }
 
