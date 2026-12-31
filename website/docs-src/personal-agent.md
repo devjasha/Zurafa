@@ -117,6 +117,20 @@ A scheduled task can leave a card on the iPhone's start screen: it ends its answ
 - Tapping a card puts its `ask` text into the message field; you send it yourself.
 - A card older than `stale_after` (36 hours unless it says) is marked stale.
 
+## Live Activities
+
+A scheduled task can also put a reminder or a departure on the iPhone's Lock Screen and in the Dynamic Island: it ends its answer with a `zurafa-live` block. **ⓘ** shows an example:
+
+````
+```zurafa-live
+{"id":"dentist","type":"reminder","start_at":"2026-12-31T08:00:00+01:00","end_at":"2026-12-31T10:30:00+01:00","title":"Dentist","at":"2026-12-31T10:00:00+01:00","leave_at":"2026-12-31T09:45:00+01:00","place":"Dr. Lenz"}
+```
+````
+
+- Types: `reminder` (`title`, `at`, optional `leave_at`, `place`, `note`; or up to 5 `items` with `text` and `at` for a day list) and `timetable` (`line`, `to`, `dep`, optional `delay_min`, `platform`, up to 4 `stops`, `change_at`). All times are ISO times; `start_at` and `end_at` are required.
+- The same rules as widgets: only the last block of a scheduled run's last answer, and a new id asks first, "Show it on the Lock Screen?". It is shown only for the task you allowed it from, and its header always reads "Hermes · " and that task's name. Allowed ones are listed under **ⓘ**; swipe one to remove it.
+- The iPhone app starts the Live Activity while it is open, between `start_at` and `end_at`; it can't start one by itself while closed. The countdown runs on the iPhone. Done and +10 min on a reminder change only the iPhone.
+
 ## Activity and notifications
 
 Once an API key is saved, your agent's avatar sits in the Mac's top bar and in the iPhone's sessions and terminal toolbars. It bobs while Hermes is answering in any chat. Click it to open the chat Hermes is busy in, or the chat panel when it is idle.

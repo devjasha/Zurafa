@@ -83,6 +83,9 @@ final class Notifications: NSObject, UIApplicationDelegate, UNUserNotificationCe
                 } catch { print("sampleActivity: \(error)") }
             }
         }
+        #if DEBUG
+        if let file = UserDefaults.standard.string(forKey: "sampleLive") { Task { await HermesHome.sampleLive(file) } }
+        #endif
         Task {
             for activity in Agents.activities { watch(activity) }
             for await activity in Agents.activityUpdates {

@@ -5,7 +5,10 @@ import WidgetKit
 
 @main
 struct ZurafaAgentsBundle: WidgetBundle {
-    var body: some Widget { AgentsLiveActivity() }
+    var body: some Widget {
+        AgentsLiveActivity()
+        HermesLiveActivity()
+    }
 }
 
 /// "Zurafa agents": the Mac's agents at a glance, with Approve/Deny for permission prompts. Views: AgentsViews.swift.

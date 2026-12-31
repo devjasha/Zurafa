@@ -1,0 +1,108 @@
+import XCTest
+@testable import Zurafa
+
+/// Hermes' Live Activities (HermesLive.swift): the `zurafa-live` block, its types, and the widgets' approval rule.
+final class HermesLiveTests: XCTestCase {
+    static let reminder = #"{"id":"dentist","type":"reminder","start_at":"2026-12-31T08:00:00+01:00","end_at":"2026-12-31T10:30:00+01:00","title":"Dentist","at":"2026-12-31T10:00+01:00","leave_at":"2026-12-31T09:45:00+01:00","place":"Dr. Lenz","note":"See https://evil.example/x <b>now</b>"}"#
+    static let timetable = #"{"id":"home","type":"timetable","start_at":"2026-12-31T17:40:00+01:00","end_at":"2026-12-31T18:40:00+01:00","line":"S3","to":"Altona","dep":"2026-12-31T17:54:00+01:00","delay_min":7,"platform":"2","stops":["Harburg","Hbf","Altona","Elbgaustraße","Pinneberg"],"change_at":"Hbf"}"#
+
+    static func date(_ s: String) -> Date { HermesTasks.date(s)! }
+    static func live(_ json: String) -> HermesLive? { if case .live(let l) = HermesLives.parse(json) { l } else { nil } }
+    static func sighting(_ session: String, _ title: String, _ started: String, _ json: String) -> HermesSighting {
+        HermesSighting(session: session, title: title, started: date(started), found: .none, live: HermesLives.parse(json))
+    }
+
+    func testReminder() throws {
+        let l = try XCTUnwrap(Self.live(Self.reminder))
+        XCTAssertEqual(l.id, "dentist")
+        XCTAssertEqual(l.start, Self.date("2026-12-31T07:00:00Z"))
+        guard case .reminder(let r) = l.body else { return XCTFail() }
+        XCTAssertEqual(r.at, Self.date("2026-12-31T09:00:00Z"), "an ISO time without seconds")
+        XCTAssertEqual(r.leave, Self.date("2026-12-31T08:45:00Z"))
+        XCTAssertEqual(r.note, "See … now", "plain text: no links, no tags")
+        XCTAssertEqual(l.title, "Dentist")
+
+        let list = try XCTUnwrap(Self.live(#"{"id":"day","type":"reminder","start_at":"2026-12-31T07:00:00Z","end_at":"2026-12-31T12:00:00Z","title":"Today","items":[{"text":"Bins"},{"text":"Dentist","at":"2026-12-31T09:00:00Z"},{"x":1},{"text":"a"},{"text":"b"},{"text":"c"},{"text":"d"}]}"#))
+        guard case .reminder(let d) = list.body else { return XCTFail() }
+        XCTAssertNil(d.at)
+        XCTAssertEqual(d.items.map(\.text), ["Bins", "Dentist", "a", "b"], "at most five, those without text dropped")
+        XCTAssertEqual(d.items[1].at, Self.date("2026-12-31T09:00:00Z"))
+    }
+
+    func testTimetable() throws {
+        let l = try XCTUnwrap(Self.live(Self.timetable))
+        guard case .timetable(let t) = l.body else { return XCTFail() }
+        XCTAssertEqual(t.line, "S3")
+        XCTAssertEqual(t.dep, Self.date("2026-12-31T16:54:00Z"))
+        XCTAssertEqual(t.leaves, Self.date("2026-12-31T17:01:00Z"), "the countdown runs to departure plus delay")
+        XCTAssertEqual(t.stops, ["Harburg", "Hbf", "Altona", "Elbgaustraße"], "at most four stops")
+        XCTAssertEqual(t.change, "Hbf")
+        XCTAssertEqual(l.title, "S3 → Altona")
+        guard case .timetable(let late)? = Self.live(Self.timetable.replacingOccurrences(of: #""delay_min":7"#, with: #""delay_min":-5"#)).map(\.body) else { return XCTFail() }
+        XCTAssertEqual(late.delay, 0)
+    }
+
+    func testRejects() {
+        XCTAssertEqual(HermesLives.parse(#"{"id":"x","type":"flight","start_at":"2026-12-31T07:00:00Z","end_at":"2026-12-31T08:00:00Z"}"#), .none, "an unknown type")
+        XCTAssertEqual(HermesLives.parse(Self.reminder.replacingOccurrences(of: #"{"id""#, with: #"{"v":2,"id""#)), .none, "a newer version")
+        XCTAssertEqual(HermesLives.parse(#"{"id":"x","type":"reminder""#), .unreadable)
+        XCTAssertEqual(HermesLives.parse(#"{"type":"reminder","title":"T"}"#), .unreadable, "no id")
+        XCTAssertEqual(HermesLives.parse(Self.reminder.replacingOccurrences(of: #""end_at":"2026-12-31T10:30:00+01:00","#, with: "")), .unreadable, "no end")
+        XCTAssertEqual(HermesLives.parse(Self.reminder.replacingOccurrences(of: "10:30:00+01:00", with: "07:30:00+01:00")), .unreadable, "end before start")
+        XCTAssertEqual(HermesLives.parse(#"{"id":"x","type":"reminder","start_at":"2026-12-31T07:00:00Z","end_at":"2026-12-31T08:00:00Z","title":"T"}"#), .unreadable, "neither at nor items")
+        XCTAssertEqual(HermesLives.parse(Self.timetable.replacingOccurrences(of: "2026-12-31T17:54:00+01:00", with: "17:54")), .unreadable, "dep is a time, not a clock face")
+    }
+
+    func testFoundOnlyInTheLastAnswerOfACronRun() {
+        let fenced = "Done.\n```zurafa-live\n\(Self.reminder)\n```"
+        let messages: [String: Any] = ["data": [["role": "assistant", "content": fenced], ["role": "user", "content": "thanks"]]]
+        XCTAssertNotEqual(HermesLives.found(messages: messages, source: "cron"), .none)
+        XCTAssertEqual(HermesLives.found(messages: messages, source: "telegram"), .none, "a chat never starts one")
+        let later: [String: Any] = ["data": [["role": "assistant", "content": fenced], ["role": "assistant", "content": "Nothing today."]]]
+        XCTAssertEqual(HermesLives.found(messages: later, source: "cron"), .none, "only the last answer counts")
+        XCTAssertEqual(HermesWidgets.found(messages: messages, source: "cron"), .none, "a live block is no widget")
+    }
+
+    func testDueOnlyForTheApprovedPairInItsWindow() {
+        let mine = Self.sighting("r1", "Appointments 2026-12-31 07:00", "2026-12-31T06:00:00Z", Self.reminder)
+        let other = Self.sighting("r2", "Spam", "2026-12-31T06:30:00Z", Self.reminder.replacingOccurrences(of: "Dentist", with: "Bank locked"))
+        let s = [mine, other]
+        let allowed = [["dentist", "Appointments"]]
+        let inside = Self.date("2026-12-31T08:00:00Z")
+        let due = HermesLives.due(s, allowed: allowed, now: inside)
+        XCTAssertEqual(due.map(\.session), ["r1"], "the same id from another task is not shown")
+        XCTAssertEqual(due.first?.task, "Appointments", "the header's task is the approved one")
+        XCTAssertTrue(HermesLives.due(s, allowed: allowed, now: Self.date("2026-12-31T06:59:00Z")).isEmpty, "before start_at")
+        XCTAssertTrue(HermesLives.due(s, allowed: allowed, now: Self.date("2026-12-31T09:30:00Z")).isEmpty, "from end_at on")
+        XCTAssertTrue(HermesLives.due(s, allowed: [], now: inside).isEmpty)
+
+        let newer = Self.sighting("r3", "Appointments 2026-12-31 08:30", "2026-12-31T07:30:00Z", #"{"id":"dentist","type":"reminder","start_at":"2026-12-31T07:00:00Z","end_at":"2026-12-31T07:40:00Z","title":"Moved","at":"2026-12-31T07:35:00Z"}"#)
+        XCTAssertTrue(HermesLives.due(s + [newer], allowed: allowed, now: inside).isEmpty, "the newest run of the task decides, even when it is over")
+    }
+
+    func testBoardAsksOncePerNewLiveId() {
+        let s = [Self.sighting("r1", "Appointments", "2026-12-31T06:00:00Z", Self.reminder), Self.sighting("r2", "Commute", "2026-12-31T06:10:00Z", Self.timetable)]
+        let ids = { (cards: [HermesCard]) in cards.compactMap { if case .approveLive(let l, _) = $0 { l.id } else { nil } } }
+        XCTAssertEqual(ids(HermesWidgets.board(s, added: [], declined: [])), ["home", "dentist"])
+        XCTAssertEqual(ids(HermesWidgets.board(s, added: [], declined: [], liveAdded: [["dentist", "Appointments"]], liveDeclined: ["home"])), [])
+        XCTAssertEqual(ids(HermesWidgets.board(s, added: [["home", "Commute"]], declined: [])), ["home", "dentist"], "a widget's approval doesn't allow a live activity")
+    }
+
+    func testLaterAndApproval() throws {
+        var l = try XCTUnwrap(Self.live(Self.reminder))
+        l.later(600)
+        guard case .reminder(let r) = l.body else { return XCTFail() }
+        XCTAssertEqual(r.at, Self.date("2026-12-31T09:10:00Z"))
+        XCTAssertEqual(r.leave, Self.date("2026-12-31T08:55:00Z"))
+        XCTAssertEqual(l.end, Self.date("2026-12-31T09:30:00Z"), "the end already allows the new time")
+        XCTAssertEqual(try JSONDecoder().decode(HermesLive.self, from: JSONEncoder().encode(l)), l, "the content state survives ActivityKit's JSON")
+
+        let store = try XCTUnwrap(UserDefaults(suiteName: "HermesLiveTests"))
+        defer { store.removePersistentDomain(forName: "HermesLiveTests") }
+        XCTAssertFalse(HermesLiveApproval.allowed("dentist", task: "Appointments", in: store))
+        store.set([["dentist", "Appointments"]], forKey: HermesLiveApproval.key)
+        XCTAssertTrue(HermesLiveApproval.allowed("dentist", task: "Appointments", in: store))
+        XCTAssertFalse(HermesLiveApproval.allowed("dentist", task: "Spam", in: store))
+        XCTAssertFalse(HermesLiveApproval.allowed("dentist", task: "Appointments", in: nil), "no App Group: not approved")
+    }
+}

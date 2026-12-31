@@ -125,19 +125,19 @@ enum HermesTasks {
     }
 
     /// `text` without its fenced `zurafa-widget` blocks, and the last block's body; an unclosed block stays text.
-    static func stripWidget(_ text: String) -> (text: String, widget: String?) {
+    static func stripWidget(_ text: String, fence: String = "zurafa-widget") -> (text: String, widget: String?) {
         var kept: [Substring] = [], open: [Substring]?, widget: String?
         for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
             let t = line.trimmingCharacters(in: .whitespaces)
             if var body = open {
                 if t.hasPrefix("```") { (widget, open) = (body.joined(separator: "\n"), nil) } else { body.append(line); open = body }
-            } else if t.hasPrefix("```"), t.dropFirst(3).trimmingCharacters(in: .whitespaces).lowercased() == "zurafa-widget" {
+            } else if t.hasPrefix("```"), t.dropFirst(3).trimmingCharacters(in: .whitespaces).lowercased() == fence {
                 open = []
             } else {
                 kept.append(line)
             }
         }
-        if let open { kept += ["```zurafa-widget"] + open }
+        if let open { kept += ["```" + fence] + open }
         return (kept.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines), widget)
     }
 
@@ -178,6 +178,11 @@ enum HermesTasks {
             iso.formatOptions = options
             if let d = iso.date(from: s) { return d }
         }
+        // With a zone but no seconds: "2026-12-31T17:40+01:00".
+        let z = DateFormatter()
+        z.locale = Locale(identifier: "en_US_POSIX")
+        z.dateFormat = "yyyy-MM-dd'T'HH:mmXXXXX"
+        if let d = z.date(from: s) { return d }
         // No zone: Hermes' own clock, taken as UTC.
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")

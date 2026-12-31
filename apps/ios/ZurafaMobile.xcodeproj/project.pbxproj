@@ -75,6 +75,7 @@
 				AgentsViews.swift,
 				AgentsWidget.swift,
 				Assets.xcassets,
+				HermesLiveViews.swift,
 				LockScreenRows.swift,
 			);
 			target = A60000000000000000000001 /* ZurafaMobile */;
@@ -405,6 +406,7 @@
 				CURRENT_PROJECT_VERSION = 36;
 				DEVELOPMENT_TEAM = K8T3LW283A;
 				GENERATE_INFOPLIST_FILE = YES;
+				CODE_SIGN_ENTITLEMENTS = ZurafaAgents.entitlements;
 				INFOPLIST_FILE = "ZurafaAgents-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = "Zurafa agents";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -429,6 +431,7 @@
 				CURRENT_PROJECT_VERSION = 36;
 				DEVELOPMENT_TEAM = K8T3LW283A;
 				GENERATE_INFOPLIST_FILE = YES;
+				CODE_SIGN_ENTITLEMENTS = ZurafaAgents.entitlements;
 				INFOPLIST_FILE = "ZurafaAgents-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = "Zurafa agents";
 				LD_RUNPATH_SEARCH_PATHS = (

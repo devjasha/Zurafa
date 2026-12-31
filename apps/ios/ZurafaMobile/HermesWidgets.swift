@@ -46,6 +46,8 @@ struct HermesSighting: Codable, Equatable {
     var title: String
     var started: Date?
     var found: HermesFound
+    /// Its `zurafa-live` block; nil: not read for one yet (a run cached by an older version).
+    var live: HermesLiveFound? = nil
 }
 
 /// A card the start screen shows.
@@ -53,12 +55,15 @@ enum HermesCard: Equatable, Identifiable {
     case widget(HermesWidget, HermesSighting, stale: Bool)
     /// An id the user hasn't added yet: only "New widget … Add to start screen?".
     case approve(HermesWidget, HermesSighting)
+    /// A live activity id the user hasn't allowed yet: "New Live Activity … Show on the Lock Screen?".
+    case approveLive(HermesLive, HermesSighting)
     case unreadable(HermesSighting)
 
     var id: String {
         switch self {
         case .widget(let w, _, _): "w:" + w.id
         case .approve(let w, _): "a:" + w.id
+        case .approveLive(let l, _): "l:" + l.id
         case .unreadable(let s): "u:" + s.session
         }
     }
@@ -74,12 +79,17 @@ enum HermesWidgets {
     /// The widget of one run: only from the last `zurafa-widget` block of the last assistant message, and only of a
     /// `source=cron` session. Chats, earlier messages and tool output never make a widget.
     static func found(messages: Any, source: String?) -> HermesFound {
-        guard source == "cron" else { return .none }
+        guard let text = lastAnswer(messages, source: source), let block = block(in: text) else { return .none }
+        return parse(block)
+    }
+
+    /// The last non-empty assistant message of a `source=cron` session: the only text widgets and live activities come from.
+    static func lastAnswer(_ messages: Any, source: String?) -> String? {
+        guard source == "cron" else { return nil }
         let object = messages as? [String: Any]
         let list = messages as? [[String: Any]] ?? object?["data"] as? [[String: Any]] ?? object?["messages"] as? [[String: Any]] ?? []
-        guard let last = list.last(where: { $0["role"] as? String == "assistant" && !HermesRules.text($0).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }),
-              let block = block(in: HermesRules.text(last)) else { return .none }
-        return parse(block)
+        return list.last(where: { $0["role"] as? String == "assistant" && !HermesRules.text($0).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+            .map(HermesRules.text)
     }
 
     /// The body of the last fenced `zurafa-widget` block in `text`.
@@ -139,21 +149,15 @@ enum HermesWidgets {
     /// never takes its place); then an "Add?" card per new id; then blocks that couldn't be read, the newest per task,
     /// unless a newer run of it gave a widget. Declined ids, and added ids from another task, ask no more.
     /// `added` is [id, task name] as HermesHome stores them.
-    static func board(_ sightings: [HermesSighting], added: [[String]], declined: Set<String>, now: Date = Date()) -> [HermesCard] {
-        let newest = sightings.sorted { ($0.started ?? .distantPast) > ($1.started ?? .distantPast) }
-        func widget(_ s: HermesSighting) -> HermesWidget? { if case .widget(let w) = s.found { w } else { nil } }
-        let pairs = added.compactMap { $0.count == 2 ? (id: $0[0], task: $0[1]) : nil }
-        var cards: [HermesCard] = pairs.compactMap { a in
-            newest.first { widget($0)?.id == a.id && name($0.title) == a.task }.map { s in
-                .widget(widget(s)!, s, stale: s.started.map { now.timeIntervalSince($0) > widget(s)!.staleAfter } ?? true)
-            }
+    /// Live activities ask after the widgets, from their own approvals (`liveAdded`, `liveDeclined`).
+    static func board(_ sightings: [HermesSighting], added: [[String]], declined: Set<String>, liveAdded: [[String]] = [], liveDeclined: Set<String> = [],
+                      now: Date = Date()) -> [HermesCard] {
+        let newest = sorted(sightings)
+        var cards: [HermesCard] = approved(newest, added: added, widget).map { w, s in
+            .widget(w, s, stale: s.started.map { now.timeIntervalSince($0) > w.staleAfter } ?? true)
         }
-        var asked = Set(pairs.map(\.id)).union(declined)
-        for s in newest {
-            guard let w = widget(s), !asked.contains(w.id) else { continue }
-            asked.insert(w.id)
-            cards.append(.approve(w, s))
-        }
+        cards += unasked(newest, added: added, declined: declined, widget).map { .approve($0, $1) }
+        cards += unasked(newest, added: liveAdded, declined: liveDeclined, HermesLives.live).map { .approveLive($0, $1) }
         var tasks: Set<String> = []
         for s in newest {
             let task = name(s.title)
@@ -161,6 +165,27 @@ enum HermesWidgets {
             cards.append(.unreadable(s))
         }
         return Array(cards.prefix(most))
+    }
+
+    static func widget(_ s: HermesSighting) -> (id: String, value: HermesWidget)? { if case .widget(let w) = s.found { (w.id, w) } else { nil } }
+
+    static func sorted(_ sightings: [HermesSighting]) -> [HermesSighting] { sightings.sorted { ($0.started ?? .distantPast) > ($1.started ?? .distantPast) } }
+
+    /// The approval rule of widgets and live activities: for each added [id, task], in the order added, the newest run of
+    /// that task whose block has that id. The same id from another task never counts.
+    static func approved<T>(_ sightings: [HermesSighting], added: [[String]], _ block: (HermesSighting) -> (id: String, value: T)?) -> [(T, HermesSighting)] {
+        let newest = sorted(sightings)
+        return added.compactMap { a in
+            guard a.count == 2 else { return nil }
+            for s in newest { if let b = block(s), b.id == a[0], name(s.title) == a[1] { return (b.value, s) } }
+            return nil
+        }
+    }
+
+    /// The newest block of each id neither added nor declined: what the "Add?" cards ask about, newest first.
+    static func unasked<T>(_ sightings: [HermesSighting], added: [[String]], declined: Set<String>, _ block: (HermesSighting) -> (id: String, value: T)?) -> [(T, HermesSighting)] {
+        var asked = Set(added.compactMap { $0.count == 2 ? $0[0] : nil }).union(declined)
+        return sorted(sightings).compactMap { s in block(s).flatMap { asked.insert($0.id).inserted ? ($0.value, s) : nil } }
     }
 
     /// A run's title without its dates and times, which change from run to run: the task's part.

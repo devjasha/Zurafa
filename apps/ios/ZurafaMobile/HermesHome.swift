@@ -1,3 +1,4 @@
+import ActivityKit
 import AgentChat
 import Network
 import SwiftUI
@@ -9,6 +10,9 @@ import SwiftUI
     static let lastKey = "hermesHomeLast"
     static let addedKey = "hermesWidgetsAdded"
     static let declinedKey = "hermesWidgetsDeclined"
+    static let liveDeclinedKey = "hermesLiveDeclined"
+    /// "id\ttask\tsession" of each live block started once: a dismissed or changed activity isn't started again by the same run.
+    static let liveStartedKey = "hermesLiveStarted"
 
     @Published private(set) var change: HermesHomeSwitch
     /// Hermes answered its last `/health`.
@@ -19,11 +23,16 @@ import SwiftUI
     /// Ids the user added, in the order added, with the task's name then (no secrets: UserDefaults).
     @Published private(set) var added: [[String]] = UserDefaults.standard.array(forKey: addedKey) as? [[String]] ?? []
     @Published private(set) var declined: [String] = UserDefaults.standard.stringArray(forKey: declinedKey) ?? []
+    /// Live activities allowed, as [id, task]: in the App Group, where the Lock Screen's view checks them too.
+    @Published private(set) var liveAdded: [[String]] = HermesLiveApproval.store?.array(forKey: HermesLiveApproval.key) as? [[String]] ?? []
+    @Published private(set) var liveDeclined: [String] = UserDefaults.standard.stringArray(forKey: liveDeclinedKey) ?? []
     private var keyboard = false
     private var pathChanged = true
 
     var mode: HermesHomeMode { change.shown }
-    var cards: [HermesCard] { HermesWidgets.board(Array(sightings.values), added: added, declined: Set(declined)) }
+    var cards: [HermesCard] {
+        HermesWidgets.board(Array(sightings.values), added: added, declined: Set(declined), liveAdded: liveAdded, liveDeclined: Set(liveDeclined))
+    }
 
     private static var cacheURL: URL { FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("hermes-widgets.json") }
 
@@ -76,37 +85,95 @@ import SwiftUI
         if HermesDirect.shared.isSample { return }
         #endif
         guard HermesDirect.shared.configured else { return }
-        for run in runs.prefix(20) where sightings[run.id] == nil {
+        for run in runs.prefix(20) where sightings[run.id]?.live == nil {
             guard let messages = try? await HermesDirect.shared.messages(run.id) else { continue }
             // HermesTasks.runs keeps only sessions that say source=cron.
-            sightings[run.id] = HermesSighting(session: run.id, title: run.title, started: run.started, found: HermesWidgets.found(messages: messages, source: "cron"))
+            sightings[run.id] = HermesSighting(session: run.id, title: run.title, started: run.started, found: HermesWidgets.found(messages: messages, source: "cron"),
+                                               live: HermesLives.found(messages: messages, source: "cron"))
         }
         // shortcut: keeps the runs Hermes still lists, or the last 60 offline; enough for eight cards.
         let listed = Set(runs.map(\.id))
         if !listed.isEmpty { sightings = sightings.filter { listed.contains($0.key) } }
         try? JSONEncoder().encode(sightings).write(to: Self.cacheURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        await syncLive()
     }
 
-    func add(_ w: HermesWidget, from s: HermesSighting) {
-        added.removeAll { $0.first == w.id }
-        added.append([w.id, HermesWidgets.name(s.title)])
-        UserDefaults.standard.set(added, forKey: Self.addedKey)
+    /// Adds a widget (or with `live`, a live activity) for this id from this run's task.
+    func add(_ id: String, from s: HermesSighting, live: Bool = false) {
+        var list = live ? liveAdded : added
+        list.removeAll { $0.first == id }
+        list.append([id, HermesWidgets.name(s.title)])
+        save(added: list, declined: live ? liveDeclined : declined, live: live)
+        if live { Task { await syncLive() } }
     }
 
     /// Not now, and remove: both take the approval away and ask no more, until ⓘ asks again.
-    func decline(_ id: String) {
-        added.removeAll { $0.first == id }
+    func decline(_ id: String, live: Bool = false) {
+        var declined = live ? liveDeclined : self.declined
         if !declined.contains(id) { declined.append(id) }
-        UserDefaults.standard.set(added, forKey: Self.addedKey)
-        UserDefaults.standard.set(declined, forKey: Self.declinedKey)
+        save(added: (live ? liveAdded : added).filter { $0.first != id }, declined: declined, live: live)
+        if live { Task { await syncLive() } }
     }
 
-    func askAgain() {
-        declined = []
-        UserDefaults.standard.removeObject(forKey: Self.declinedKey)
+    func askAgain() { save(added: added, declined: [], live: false); save(added: liveAdded, declined: [], live: true) }
+
+    private func save(added: [[String]], declined: [String], live: Bool) {
+        if live {
+            (liveAdded, liveDeclined) = (added, declined)
+            HermesLiveApproval.store?.set(added, forKey: HermesLiveApproval.key)
+            UserDefaults.standard.set(declined, forKey: Self.liveDeclinedKey)
+        } else {
+            (self.added, self.declined) = (added, declined)
+            UserDefaults.standard.set(added, forKey: Self.addedKey)
+            UserDefaults.standard.set(declined, forKey: Self.declinedKey)
+        }
+    }
+
+    /// While the app is open (iOS starts a Live Activity only then): starts each allowed block once per run between its
+    /// start and end, moves a running one to a newer run's block, and ends what is no longer allowed or is over.
+    func syncLive(now: Date = Date()) async {
+        let due = HermesLives.due(Array(sightings.values), allowed: liveAdded, now: now)
+        var started = UserDefaults.standard.stringArray(forKey: Self.liveStartedKey) ?? []
+        for a in Activity<HermesLiveAttributes>.activities {
+            let pair = [a.attributes.id, a.attributes.task]
+            if !liveAdded.contains(pair) {
+                await a.end(nil, dismissalPolicy: .immediate)
+            } else if a.content.state.end <= now, !due.contains(where: { [$0.live.id, $0.task] == pair }) {
+                // Over: its ended look stays five minutes.
+                await a.end(ActivityContent(state: a.content.state, staleDate: a.content.state.end), dismissalPolicy: .after(max(now, a.content.state.end).addingTimeInterval(300)))
+            }
+        }
+        for d in due {
+            let key = [d.live.id, d.task, d.session].joined(separator: "\t")
+            guard !started.contains(key) else { continue }
+            let content = ActivityContent(state: d.live, staleDate: d.live.end)
+            if let running = Activity<HermesLiveAttributes>.activities.first(where: { $0.attributes.id == d.live.id && $0.attributes.task == d.task }) {
+                await running.update(content)
+            } else if (try? Activity.request(attributes: HermesLiveAttributes(id: d.live.id, task: d.task), content: content, pushType: nil)) == nil {
+                continue
+            }
+            started.append(key)
+        }
+        UserDefaults.standard.set(Array(started.suffix(100)), forKey: Self.liveStartedKey)
     }
 
     #if DEBUG
+    /// For screenshots without Hermes: `-sampleLive FILE`, a JSON list of {"task", "block", "allowed"?}, starts each block as
+    /// a Live Activity here and sets the App Group's approvals to the allowed ones.
+    static func sampleLive(_ file: String) async {
+        guard let data = FileManager.default.contents(atPath: file), let list = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else { return print("sampleLive: unreadable") }
+        for a in Activity<HermesLiveAttributes>.activities { await a.end(nil, dismissalPolicy: .immediate) }
+        var allowed: [[String]] = []
+        for item in list {
+            guard let task = item["task"] as? String, let block = item["block"], let json = try? JSONSerialization.data(withJSONObject: block),
+                  case .live(let l) = HermesLives.parse(String(decoding: json, as: UTF8.self)) else { print("sampleLive: skipped \(item)"); continue }
+            if item["allowed"] as? Bool ?? true { allowed.append([l.id, task]) }
+            do { _ = try Activity.request(attributes: HermesLiveAttributes(id: l.id, task: task), content: ActivityContent(state: l, staleDate: l.end), pushType: nil) }
+            catch { print("sampleLive: \(error)") }
+        }
+        HermesLiveApproval.store?.set(allowed, forKey: HermesLiveApproval.key)
+    }
+
     func preview(_ mode: HermesHomeMode, macBack: Bool) {
         var s = HermesHomeSwitch(last: mode, key: true)
         if macBack { s.update(mac: true, hermes: true, key: true, held: false, now: Date()) }
@@ -297,8 +364,20 @@ struct HermesCardView: View {
                 Text("New widget “\(w.title)” from \(s.title)").font(.subheadline)
                 Text("Add to start screen?").font(.footnote).foregroundStyle(.secondary)
                 HStack {
-                    Button("Add") { home.add(w, from: s) }.buttonStyle(.borderedProminent)
+                    Button("Add") { home.add(w.id, from: s) }.buttonStyle(.borderedProminent)
                     Button("Not Now") { home.decline(w.id) }.buttonStyle(.bordered)
+                }
+                .controlSize(.small)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.secondary.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
+        case .approveLive(let l, let s):
+            VStack(alignment: .leading, spacing: 8) {
+                Label { Text(verbatim: "New Live Activity “\(l.title)” from \(s.title)") } icon: { Image(systemName: "platter.filled.bottom.iphone") }.font(.subheadline)
+                Text("Show it on the Lock Screen while Zurafa is open?").font(.footnote).foregroundStyle(.secondary)
+                HStack {
+                    Button("Allow") { home.add(l.id, from: s, live: true) }.buttonStyle(.borderedProminent)
+                    Button("Not Now") { home.decline(l.id, live: true) }.buttonStyle(.bordered)
                 }
                 .controlSize(.small)
             }
@@ -357,7 +436,18 @@ struct HermesInfo: View {
                 } header: { Text("Widgets") } footer: {
                     Text("Types: stat, list, note, progress. A new widget asks before it shows; tapping one puts its question into the message box, and you send it yourself.")
                 }
-                if !home.declined.isEmpty {
+                Section {
+                    Text(HermesLives.help)
+                    Text(verbatim: HermesLives.example).font(.caption.monospaced()).textSelection(.enabled)
+                    Button("Copy Example", systemImage: "doc.on.doc") { UIPasteboard.general.string = HermesLives.example }
+                    ForEach(home.liveAdded, id: \.self) { pair in
+                        LabeledContent(pair.first ?? "", value: pair.last ?? "")
+                            .swipeActions { Button("Remove", role: .destructive) { home.decline(pair[0], live: true) } }
+                    }
+                } header: { Text("Live Activities") } footer: {
+                    Text("Types: reminder, timetable. A new one asks before it shows. Allowed ones are listed above; swipe to remove.")
+                }
+                if !home.declined.isEmpty || !home.liveDeclined.isEmpty {
                     Section { Button("Ask Again About Declined Widgets") { home.askAgain() } }
                 }
             }
