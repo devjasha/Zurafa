@@ -228,6 +228,7 @@ struct HermesScreen: View {
         }
         .navigationDestination(isPresented: $tasksOpen) { HermesTasksView() }
         .sheet(isPresented: $info) { HermesInfo() }
+        .task(id: home.liveAsksOpen) { if home.liveAsksOpen { info = true } }
         .task {
             mac.hermesShown = true
             guard !started else { return feed.start() }

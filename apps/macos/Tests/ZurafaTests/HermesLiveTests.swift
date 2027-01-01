@@ -118,6 +118,58 @@ final class HermesLiveTests: XCTestCase {
         XCTAssertFalse(HermesLiveApproval.allowed("dentist", task: "Appointments", in: nil), "no App Group: not approved")
     }
 
+    // MARK: pushed by Hermes (HermesPushed)
+
+    /// "Erlauben" on a pushed copy's card starts it again, but only that copy's own pair, not declined, not over.
+    func testCatchUpOnlyForTheApprovedPushedPair() throws {
+        let l = try XCTUnwrap(Self.live(Self.reminder))
+        let inside = Self.date("2026-12-31T08:00:00Z")
+        let pushed = HermesPushed.keep([:], l, task: "Appointments", now: Self.date("2026-12-31T07:30:00Z"))
+        let card = try XCTUnwrap(pushed["push:dentist"])
+        XCTAssertEqual(HermesPushed.catchUp(card, pushed: pushed, declined: [], now: inside), l, "its own card: started")
+
+        var other = card
+        other.title = "Spam"
+        XCTAssertNil(HermesPushed.catchUp(other, pushed: pushed, declined: [], now: inside), "the same id with another task")
+        let run = Self.sighting("r1", "Appointments", "2026-12-31T06:00:00Z", Self.reminder)
+        XCTAssertNil(HermesPushed.catchUp(run, pushed: pushed, declined: [], now: inside), "a run's card of the same id starts nothing")
+        XCTAssertNil(HermesPushed.catchUp(card, pushed: [:], declined: [], now: inside), "the copy is gone")
+
+        XCTAssertNil(HermesPushed.catchUp(card, pushed: pushed, declined: ["dentist"], now: inside), "declined")
+
+        XCTAssertNil(HermesPushed.catchUp(card, pushed: pushed, declined: [], now: l.end), "at its end")
+        XCTAssertNil(HermesPushed.catchUp(card, pushed: pushed, declined: [], now: Self.date("2026-12-31T12:00:00Z")), "after its end")
+    }
+
+    func testNoticeOncePerPairThreeADayNeverDeclined() {
+        let now = Self.date("2026-12-31T12:00:00Z")
+        XCTAssertTrue(HermesPushed.notice(["a", "T"], noticed: [], sent: [], declined: [], now: now))
+        XCTAssertFalse(HermesPushed.notice(["a", "T"], noticed: [["a", "T"]], sent: [], declined: [], now: now), "once per pair")
+        XCTAssertTrue(HermesPushed.notice(["a", "U"], noticed: [["a", "T"]], sent: [], declined: [], now: now), "another pair")
+        XCTAssertFalse(HermesPushed.notice(["a", "T"], noticed: [], sent: [], declined: ["a"], now: now), "declined")
+        let three = [1.0, 2, 3].map { now.addingTimeInterval(-$0 * 3600) }
+        XCTAssertFalse(HermesPushed.notice(["b", "T"], noticed: [], sent: three, declined: [], now: now), "new ids: at most 3 in 24 hours")
+        XCTAssertTrue(HermesPushed.notice(["b", "T"], noticed: [], sent: three.map { $0.addingTimeInterval(-86400) }, declined: [], now: now))
+    }
+
+    func testKeepDropsTheOldestCopyByTime() throws {
+        let l = try XCTUnwrap(Self.live(Self.reminder))
+        var p: [String: HermesSighting] = [:]
+        let start = Self.date("2026-12-31T07:00:00Z")
+        for (i, id) in ["z", "y", "x", "a", "b", "c", "d", "e", "f", "g"].enumerated() {
+            var c = l
+            c.id = id
+            p = HermesPushed.keep(p, c, task: "T", now: start.addingTimeInterval(Double(i) * 60))
+        }
+        var newest = l
+        newest.id = "h"
+        p = HermesPushed.keep(p, newest, task: "T", now: start.addingTimeInterval(3600))
+        XCTAssertEqual(p.count, HermesPushed.most)
+        XCTAssertNil(p["push:z"], "the first to come goes, not the first by name")
+        XCTAssertNotNil(p["push:a"])
+        XCTAssertEqual(p["push:h"]?.title, "T")
+    }
+
     // MARK: card
 
     /// The shared fixtures (apps/ios/HermesLiveFixtures.json): what every reader of a block must accept and refuse alike.

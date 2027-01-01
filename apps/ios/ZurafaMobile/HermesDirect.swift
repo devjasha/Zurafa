@@ -808,7 +808,7 @@ struct HermesSettings: View {
 
 #if DEBUG
 /// `-sampleHermes chat|offline` shows the chat as it goes direct, `settings|setup` Settings → Hermes, `home|home-offline|home-macback`
-/// the start screen, `tasks|job|run|chats|info` the rest, without Hermes or a Mac; the app's init fills HermesDirect before anything reads it.
+/// the start screen, `tasks|job|run|chats|info|allow-job` the rest, without Hermes or a Mac; the app's init fills HermesDirect before anything reads it.
 struct SampleHermes: View {
     let mode: String
     @ObservedObject private var tasks = HermesTasksFeed.shared
@@ -825,6 +825,7 @@ struct SampleHermes: View {
                                                                   HermesChatTab(id: "s-backup", title: "Why did the backup fail?", busy: false)],
                                                            current: "s-rain", pick: { _ in }, close: { _ in }) }
             case "info": HermesInfo()
+            case "allow-job": NavigationStack { HermesAllowJob() }
             default: NavigationStack { HermesScreen() }
             }
         }
@@ -834,6 +835,8 @@ struct SampleHermes: View {
             if mode.hasPrefix("home") { HermesHome.shared.preview(mode == "home-offline" ? .offline : .hermes, macBack: mode == "home-macback") }
             if let c = UserDefaults.standard.string(forKey: "sampleConnection") { HermesConnection.shared.preview(c) }
             if UserDefaults.standard.bool(forKey: "sampleHermesAsks") { HermesHome.shared.previewAsks() }
+            // `-sampleApproveLive YES`: "Erlauben" on the pushed sample's card, which starts it again (HermesPushed.catchUp).
+            if UserDefaults.standard.bool(forKey: "sampleApproveLive"), let s = HermesHome.shared.pushed["push:paket"] { HermesHome.shared.add("paket", from: s, live: true) }
         }
     }
 }

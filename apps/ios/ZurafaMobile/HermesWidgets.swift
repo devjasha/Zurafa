@@ -205,6 +205,32 @@ enum HermesWidgets {
     }
 }
 
+/// Live Activities Hermes pushed for a pair not allowed (HermesHome.checkPushed): ended at once, kept for their "Allow?" card.
+enum HermesPushed {
+    static let most = 10
+    static let noticesPerDay = 3
+
+    /// Keeps the copy with the time it came; past `most`, the oldest goes.
+    static func keep(_ pushed: [String: HermesSighting], _ l: HermesLive, task: String, now: Date) -> [String: HermesSighting] {
+        var p = pushed
+        p["push:" + l.id] = HermesSighting(session: "push:" + l.id, title: task, started: now, found: .none, live: .live(l))
+        while p.count > most, let oldest = p.min(by: { ($0.value.started ?? .distantPast) < ($1.value.started ?? .distantPast) })?.key { p[oldest] = nil }
+        return p
+    }
+
+    /// What "Erlauben" on this card starts at once: only a pushed copy's own card (the pair it came with), not declined, not over.
+    static func catchUp(_ card: HermesSighting, pushed: [String: HermesSighting], declined: Set<String>, now: Date) -> HermesLive? {
+        guard pushed[card.session] == card, case .live(let l)? = card.live, card.session == "push:" + l.id,
+              !declined.contains(l.id), l.end > now else { return nil }
+        return l
+    }
+
+    /// Whether ending this pair says so in a notification: never for a declined id, once per pair, at most 3 in 24 hours.
+    static func notice(_ pair: [String], noticed: [[String]], sent: [Date], declined: Set<String>, now: Date) -> Bool {
+        !declined.contains(pair[0]) && !noticed.contains(pair) && sent.filter { now.timeIntervalSince($0) < 86400 }.count < noticesPerDay
+    }
+}
+
 /// Which screen the iPhone shows, from two checks that run apart: its Mac (MacClient) and Hermes (`GET /health`).
 enum HermesHomeMode: String, Codable {
     /// Zurafa as usual: sessions and Zurs; Hermes behind its button.

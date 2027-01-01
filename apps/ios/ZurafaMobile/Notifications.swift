@@ -68,6 +68,10 @@ final class Notifications: NSObject, UIApplicationDelegate, UNUserNotificationCe
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let content = response.notification.request.content
         if content.categoryIdentifier.hasPrefix("hermes") { return await hermes(response) }
+        // HermesHome.noticePushed: the Hermes screen, with ⓘ open at the Live Activities.
+        if content.categoryIdentifier == "live-ask" {
+            return await MainActor.run { HermesHome.shared.liveAsksOpen = true; MacClient.shared.openHermes(chat: nil) }
+        }
         let info = content.userInfo
         guard let pane = info["pane"] as? String else { return }
         // Option 1 is Yes on every menu; the push names the always option's number.
