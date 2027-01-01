@@ -1,6 +1,7 @@
 import AgentChat
 import Security
 import SwiftUI
+import UserNotifications
 
 /// Hermes' key in this iPhone's Keychain: this device only, readable after its first unlock, never synced to iCloud.
 /// Nothing else holds it: not UserDefaults, not a log, not the cache.
@@ -38,12 +39,34 @@ enum HermesKeychain {
     static let hiddenKey = "hermesHidden"
 
     @Published private(set) var configured = false
-    /// The chats Hermes is answering in, for the toolbar's light.
+    /// The chats Hermes is answering in, for the toolbar's light: those with a run in the outbox.
     @Published private(set) var working: Set<String> = []
+    /// Prompts on their way and the runs Hermes works on, on disk so leaving or restarting the app loses none.
+    private var outbox: [HermesOutgoing] = [] { didSet { working = Set(outbox.filter { $0.state == .sent }.map(\.chat)) } }
+    /// Each run's answer so far, while this process follows it; gone after a restart, when the chat reloads at the end.
+    private var live: [String: HermesTurn] = [:]
+    private var following: [String: Task<Void, Never>] = [:]
+    /// Chats whose lines no longer match what Hermes stored: reloaded when the run ends.
+    private var stale: Set<String> = []
+    /// Chats reloaded: their next read starts from the beginning.
+    private var fresh: Set<String> = []
+    /// The app is in the background: the system follows runs (HermesRuns), not this process.
+    private var away = false
     /// Set while Hermes can't be reached; the chat shows it over the last history this iPhone kept.
     @Published private(set) var unreachable: String?
 
-    var url: String { sample ? "https://hermes.example.ts.net:8642" : UserDefaults.standard.string(forKey: Self.urlKey) ?? "" }
+    var url: String {
+        #if DEBUG
+        if let port = Self.fake { return "http://127.0.0.1:\(port)" }
+        #endif
+        return sample ? "https://hermes.example.ts.net:8642" : UserDefaults.standard.string(forKey: Self.urlKey) ?? ""
+    }
+
+    #if DEBUG
+    /// `-hermesFake PORT`: the simulator talks to a fake Hermes on this Mac (plain http to 127.0.0.1, a made-up key),
+    /// to try a run through leaving the app without a real Hermes. Debug builds only.
+    static let fake = UserDefaults.standard.string(forKey: "hermesFake").flatMap(Int.init)
+    #endif
 
     /// Hermes' list, without hidden sessions; a new chat without a session yet is `pending`.
     private var tabs: [HermesChatTab] = []
@@ -59,6 +82,9 @@ enum HermesKeychain {
 
     init() {
         configured = HermesKeychain.read() != nil && !url.isEmpty
+        #if DEBUG
+        if Self.fake != nil { configured = true }
+        #endif
         if configured { restore() }
     }
 
@@ -70,17 +96,21 @@ enum HermesKeychain {
         let chat = pick(asked)
         do { try await load(chat) } catch { throw HermesFailure(Self.describe(error)) }
         let lines = logs[chat] ?? [HermesRules.mode]
-        let start = chat == asked && (0...lines.count).contains(from) ? from : 0
+        let start = chat == asked && fresh.remove(chat) == nil && (0...lines.count).contains(from) ? from : 0
         return Msg(type: "ui.chat", lines: Array(lines[start...]), next: lines.count, busy: working.contains(chat), chat: chat, chats: shown)
     }
 
-    /// Adds the user's line and streams Hermes' answer; returns the chat, a new chat's session once it has one.
+    /// Adds the user's line and hands Hermes the prompt as a run, which goes on when the app leaves; returns the chat,
+    /// a new chat's session once it has one. Throws only before the prompt is in the outbox (the draft stays).
     func send(chat asked: String?, text: String, images: [Data]) async throws -> String {
         var chat = pick(asked)
         if let asked, chat != asked { throw HermesFailure("This chat was closed") }
         guard !working.contains(chat) else { throw HermesFailure("Hermes is still answering") }
         let input = try HermesRules.input(text: text, images: images)
         let shownText = HermesRules.shown(text, images: images.count)
+        // Leaving the app now still creates the session and hands Hermes the prompt (about 30 s).
+        let done = Self.keepAlive()
+        defer { done() }
         do {
             try await load(chat)
             if chat == pending, !sample {
@@ -98,15 +128,292 @@ enum HermesKeychain {
             throw HermesFailure(Self.describe(error))
         }
         logs[chat, default: [HermesRules.mode]].append(HermesRules.user(shownText))
-        working.insert(chat)
-        let session = chat
         if sample {
-            logs[session]?.append(HermesRules.line(["kind": "assistant", "id": HermesRules.id(), "text": "On it.", "at": HermesRules.now()]))
-            working.remove(session)
-        } else {
-            Task { await stream(session, input: input) }
+            logs[chat]?.append(HermesRules.line(["kind": "assistant", "id": HermesRules.id(), "text": "On it.", "at": HermesRules.now()]))
+            return chat
         }
+        // Without a Mac nothing else asks: the notification when Hermes is done needs it.
+        Notifications.enable()
+        let out = HermesOutgoing(id: UUID().uuidString, chat: chat, state: .sending, at: Date(), text: shownText)
+        do {
+            try FileManager.default.createDirectory(at: Self.outboxURL, withIntermediateDirectories: true)
+            try JSONSerialization.data(withJSONObject: HermesRules.runBody(input: input, session: chat))
+                .write(to: Self.body(out.id), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        } catch {
+            logs[chat]?.removeLast()
+            throw HermesFailure("This iPhone could not keep the message: \(error.localizedDescription)")
+        }
+        outbox.append(out)
+        save()
+        await post(out.id)
         return chat
+    }
+
+    /// The retry link of a line (`HermesRules.retry`): sends that prompt again. False for any other link.
+    func retry(_ url: URL) -> Bool {
+        guard url.absoluteString.hasPrefix(HermesRules.retryURL) else { return false }
+        let id = String(url.absoluteString.dropFirst(HermesRules.retryURL.count))
+        if let o = outbox.first(where: { $0.id == id }), o.state != .sent, !working.contains(o.chat) { Task { await post(id) } }
+        return true
+    }
+
+    // MARK: Runs: sent once, followed here in front, by the system while away
+
+    /// Leaving the app: each run goes on in Hermes, and a background download of its events wakes the app when it ends.
+    func leave() {
+        away = true
+        guard configured, !sample else { return }
+        following.values.forEach { $0.cancel() }
+        following = [:]
+        for o in outbox where o.state == .sent { watch(o) }
+        save()
+    }
+
+    /// Back in front: the downloads stop, runs are followed here again or their answers loaded, and prompts that didn't
+    /// go out are sent again, once.
+    func resume() async {
+        away = false
+        guard configured, !sample else { return }
+        HermesRuns.shared.stopAll()
+        for o in outbox {
+            switch HermesRules.next(o, now: Date()) {
+            case .resend:
+                update(o.id) { $0.retried = true }
+                await post(o.id)
+            case .check:
+                if let run = o.run, following[run] == nil { await check(run) }
+            case .unclear:
+                update(o.id) { $0.state = .failed; $0.retried = true }
+                logs[o.chat, default: [HermesRules.mode]].append(HermesRules.retry("Status unklar", link: "erneut senden?", id: o.id))
+            case .none: break
+            }
+        }
+        save()
+    }
+
+    /// A background download of `run`'s events ended (HermesRuns): the events it got, none when it broke off.
+    func woke(_ run: String, events: [(name: String, data: [String: Any])]) async {
+        guard let o = outbox.first(where: { $0.run == run }) else { return }
+        // The system may hand the download to the app before suspending it, without a wake of its own to wait for.
+        let done = Self.keepAlive()
+        defer { done() }
+        if let end = apply(run, events) { return await ended(o, end) }
+        // No end in it: an idle timeout, the tailnet gone or Hermes restarted. Hermes says how the run stands.
+        switch await status(run) {
+        case .some(nil), nil:
+            // Still running, or Hermes out of reach: follow it again, a few times.
+            guard o.restarts < 5 else { return }
+            update(o.id) { $0.restarts += 1 }
+            if let again = outbox.first(where: { $0.id == o.id }) { watch(again) }
+            save()
+        case .some(.some(let end)):
+            await ended(o, await settle(run, end))
+        }
+    }
+
+    /// Hands Hermes the prompt `id` of the outbox (POST /v1/runs), with the id as Idempotency-Key: sending again never
+    /// starts a second run. Out of reach, it stays in the outbox for the next opening or the line's link.
+    private func post(_ id: String) async {
+        guard let o = outbox.first(where: { $0.id == id }) else { return }
+        let done = Self.keepAlive()
+        defer { done() }
+        update(id) { $0.state = .sending }
+        do {
+            var r = try request("POST", "/v1/runs")
+            r.httpBody = try Data(contentsOf: Self.body(id))
+            r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            r.setValue(id, forHTTPHeaderField: "Idempotency-Key")
+            let (data, response) = try await session.data(for: r)
+            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+            // Busy or down for a moment: worth sending again.
+            if code == 429 || code >= 500 { throw URLError(.cannotConnectToHost) }
+            do {
+                try await checked(response) { data }
+                guard let run = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["run_id"] as? String else {
+                    throw HermesFailure("Hermes started a run without an id")
+                }
+                update(id) { $0.state = .sent; $0.run = run; $0.text = nil }
+                reached()
+                if let sent = outbox.first(where: { $0.id == id }) { away ? watch(sent) : follow(run) }
+            } catch {
+                // Hermes said no: the same request again won't help.
+                drop(id)
+                logs[o.chat]?.append(HermesRules.failed(Self.describe(error)))
+            }
+        } catch {
+            failed(error)
+            update(id) { $0.state = .failed }
+            // Away, the next opening sends it again on its own; a line only when that doesn't help.
+            if !away { logs[o.chat, default: [HermesRules.mode]].append(HermesRules.retry("Nicht gesendet", link: "tippen zum Wiederholen", id: id)) }
+        }
+        save()
+    }
+
+    /// Follows `run` here, from the last event shown; a break while the app is in front asks Hermes how it stands.
+    private func follow(_ run: String) {
+        guard following[run] == nil, let o = outbox.first(where: { $0.run == run }) else { return }
+        following[run] = Task {
+            var sse = HermesSSE()
+            do {
+                var r = try request("GET", "/v1/runs/\(Self.path(run))/events", stream: true)
+                if let seq = o.seq { r.setValue(String(seq), forHTTPHeaderField: "Last-Event-ID") }
+                let (bytes, response) = try await session.bytes(for: r)
+                try await checked(response) { Data() }
+                for try await line in bytes.lines {
+                    guard let (name, v) = sse.line(line) else { continue }
+                    if let end = apply(run, [(name, v)]) { following[run] = nil; return await ended(o, end) }
+                }
+            } catch {
+                // Cancelled by leave(): the system follows on. Not an error.
+                if Task.isCancelled || away { return }
+                // Out of reach, or the events are gone while the run goes on: ask again at most every 3 s.
+                try? await Task.sleep(for: .seconds(3))
+                if Task.isCancelled || away { return }
+            }
+            following[run] = nil
+            await check(run)
+        }
+    }
+
+    /// The run's events into the chat's lines; the run's end when one of them says it.
+    private func apply(_ run: String, _ events: [(name: String, data: [String: Any])]) -> HermesRunEnd? {
+        guard let i = outbox.firstIndex(where: { $0.run == run }) else { return nil }
+        let chat = outbox[i].chat
+        // Events shown by a process that is gone: their half of the answer is lost here, so the chat reloads at the end.
+        if live[run] == nil, outbox[i].seq != nil { stale.insert(chat) }
+        var turn = live[run] ?? HermesTurn()
+        var end: HermesRunEnd?
+        for (name, v) in events {
+            if let seq = v["seq"] as? Int {
+                guard seq > outbox[i].seq ?? -1 else { continue }
+                outbox[i].seq = seq
+            }
+            if name == "replay.truncated" { stale.insert(chat) }
+            logs[chat, default: [HermesRules.mode]] += turn.event(name, v)
+            end = end ?? (name.hasPrefix("run.") ? HermesRules.runEnd(v) : nil)
+        }
+        live[run] = turn
+        return end
+    }
+
+    /// `GET /v1/runs/{id}`: nil when Hermes can't be reached, `.some(nil)` while the run goes on, else its end. A run
+    /// Hermes no longer knows (404, restarted without its store) reads as interrupted.
+    private func status(_ run: String) async -> HermesRunEnd?? {
+        do {
+            let (data, response) = try await session.data(for: request("GET", "/v1/runs/\(Self.path(run))"))
+            if (response as? HTTPURLResponse)?.statusCode == 404 { return .some(.interrupted) }
+            try await checked(response) { data }
+            reached()
+            return .some(HermesRules.runEnd(((try? JSONSerialization.jsonObject(with: data)) as? [String: Any]) ?? [:]))
+        } catch {
+            failed(error)
+            return nil
+        }
+    }
+
+    /// Opening the app, or a broken stream in front: follow the run on, or load what it left.
+    private func check(_ run: String) async {
+        guard !away, let o = outbox.first(where: { $0.run == run }) else { return }
+        switch await status(run) {
+        case nil: break
+        case .some(nil): follow(run)
+        case .some(.some(let end)):
+            await ended(o, await settle(run, end))
+        }
+    }
+
+    /// A run that ended without its events here: the chat loads what Hermes stored. An interrupted run (or one Hermes
+    /// forgot) whose answer is stored counts as done.
+    private func settle(_ run: String, _ end: HermesRunEnd) async -> HermesRunEnd {
+        guard let o = outbox.first(where: { $0.run == run }) else { return end }
+        stale.remove(o.chat)
+        await reload(o.chat)
+        if case .failed(let why) = end { logs[o.chat]?.append(HermesRules.failed(why)) }
+        let answered = (logs[o.chat]?.last).map { $0.contains(#""kind":"assistant""#) } ?? false
+        return end == .interrupted && answered ? .completed("") : end
+    }
+
+    /// After the run's lines: done runs leave the outbox; an interrupted one stays as a new prompt to send again.
+    /// Away, a local notification says it, under one identifier per run.
+    private func ended(_ o: HermesOutgoing, _ end: HermesRunEnd) async {
+        let run = o.run ?? ""
+        live[run] = nil
+        following.removeValue(forKey: run)?.cancel()
+        if stale.remove(o.chat) != nil { await reload(o.chat) }
+        var end = end
+        // Stopped before it finished (Hermes restarted or someone stopped it): the prompt can go again.
+        if end == .interrupted {
+            let again = UUID().uuidString
+            try? FileManager.default.moveItem(at: Self.body(o.id), to: Self.body(again))
+            update(o.id) { $0 = HermesOutgoing(id: again, chat: o.chat, state: .failed, at: Date(), retried: true) }
+            logs[o.chat, default: [HermesRules.mode]].append(HermesRules.retry("Hermes wurde unterbrochen", link: "erneut senden", id: again))
+        } else {
+            drop(o.id)
+        }
+        if case .completed(let t) = end, t.isEmpty { end = .completed(Self.lastAnswer(logs[o.chat] ?? [])) }
+        listedAt = nil // Hermes may have titled it by now
+        save()
+        guard away || UIApplication.shared.applicationState != .active else { return }
+        let c = UNMutableNotificationContent()
+        let said = HermesRules.notice(end, name: UserDefaults.standard.string(forKey: HermesButton.nameKey) ?? "Hermes")
+        (c.title, c.body, c.sound) = (said.title, said.body, .default)
+        c.subtitle = tabs.first { $0.id == o.chat }?.title ?? ""
+        // Opens the chat as the Mac's notifications do.
+        c.userInfo = ["pane": "hermes:\(o.chat)"]
+        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "hermes:\(o.chat):\(run)", content: c, trigger: nil))
+    }
+
+    private static func lastAnswer(_ lines: [String]) -> String {
+        for l in lines.reversed() {
+            guard let v = (try? JSONSerialization.jsonObject(with: Data(l.utf8))) as? [String: Any] else { continue }
+            if v["kind"] as? String == "user" { break }
+            if v["kind"] as? String == "assistant", let t = v["text"] as? String { return t }
+        }
+        return ""
+    }
+
+    private func watch(_ o: HermesOutgoing) {
+        guard let run = o.run, var r = try? request("GET", "/v1/runs/\(Self.path(run))/events", stream: true) else { return }
+        if let seq = o.seq { r.setValue(String(seq), forHTTPHeaderField: "Last-Event-ID") }
+        HermesRuns.shared.watch(r, run: run)
+    }
+
+    /// Loads the chat afresh from Hermes; its next read starts over.
+    private func reload(_ chat: String) async {
+        loaded.remove(chat)
+        tried[chat] = nil
+        try? await load(chat)
+        fresh.insert(chat)
+    }
+
+    /// The chat's prompts Hermes doesn't have: their lines stay when the chat loads from Hermes (`history`). One that
+    /// is Hermes' last user turn already did arrive, its answer lost: no second line.
+    private func unsent(_ chat: String, after history: [String]) -> [String] {
+        let last = history.last { $0.contains(#""kind":"user""#) }.flatMap { (try? JSONSerialization.jsonObject(with: Data($0.utf8))) as? [String: Any] }?["text"] as? String
+        return outbox.filter { $0.chat == chat && $0.state != .sent }.flatMap { o -> [String] in
+            guard let text = o.text else { return [HermesRules.retry("Hermes wurde unterbrochen", link: "erneut senden", id: o.id)] }
+            let line = text == last ? [] : [HermesRules.user(text)]
+            return line + (o.state == .failed && o.retried ? [HermesRules.retry("Nicht gesendet", link: "tippen zum Wiederholen", id: o.id)] : [])
+        }
+    }
+
+    private func update(_ id: String, _ change: (inout HermesOutgoing) -> Void) {
+        guard let i = outbox.firstIndex(where: { $0.id == id }) else { return }
+        change(&outbox[i])
+    }
+
+    private func drop(_ id: String) {
+        outbox.removeAll { $0.id == id }
+        try? FileManager.default.removeItem(at: Self.body(id))
+    }
+
+    /// Up to ~30 s more when the app leaves; ended, not the app killed, when they run out.
+    private static func keepAlive() -> () -> Void {
+        let app = UIApplication.shared
+        var task = UIBackgroundTaskIdentifier.invalid
+        let end = { if task != .invalid { app.endBackgroundTask(task); task = .invalid } }
+        task = app.beginBackgroundTask(withName: "Hermes", expirationHandler: end)
+        return end
     }
 
     /// An empty chat; the first message makes it a session.
@@ -245,8 +552,13 @@ enum HermesKeychain {
         return shown.first?.id ?? newChat()
     }
 
+    /// A new key or none: the runs of the old one are no longer this iPhone's to follow, and their downloads stop.
     private func reset() {
         (tabs, pending, logs, loaded, listedAt, tried, unreachable) = ([], nil, [:], [], nil, [:], nil)
+        following.values.forEach { $0.cancel() }
+        (outbox, live, following, stale, fresh) = ([], [:], [:], [], [])
+        HermesRuns.shared.stopAll()
+        try? FileManager.default.removeItem(at: Self.outboxURL)
     }
 
     /// Hermes' list of sessions, at most every 10 s; a failure keeps the list there was.
@@ -271,7 +583,8 @@ enum HermesKeychain {
         do {
             let history = try await call("GET", "/api/sessions/\(Self.path(chat))/messages")
             guard !loaded.contains(chat) else { return }
-            logs[chat] = [HermesRules.mode] + HermesRules.history(history)
+            let lines = HermesRules.history(history)
+            logs[chat] = [HermesRules.mode] + lines + unsent(chat, after: lines)
             loaded.insert(chat)
             reached()
             save()
@@ -281,36 +594,14 @@ enum HermesKeychain {
         }
     }
 
-    /// One turn's stream of events into lines; a failure ends it with a line that says so.
-    private func stream(_ chat: String, input: Any) async {
-        var turn = HermesTurn(), sse = HermesSSE()
-        do {
-            let (bytes, response) = try await session.bytes(for: request("POST", "/api/sessions/\(Self.path(chat))/chat/stream", body: ["input": input], stream: true))
-            try await checked(response) {
-                var data = Data()
-                for try await b in bytes where data.count < 65536 { data.append(b) }
-                return data
-            }
-            for try await line in bytes.lines {
-                guard let (name, v) = sse.line(line) else { continue }
-                logs[chat, default: [HermesRules.mode]] += turn.event(name, v)
-            }
-            logs[chat]? += turn.flush()
-            if !turn.ended { throw HermesFailure("the answer stopped before it finished") }
-            reached()
-        } catch {
-            logs[chat]? += turn.flush() + [HermesRules.failed(Self.describe(error))]
-            failed(error)
-        }
-        working.remove(chat)
-        listedAt = nil // Hermes may have titled it by now
-        save()
-    }
-
     private func request(_ method: String, _ path: String, body: Any? = nil, stream: Bool = false) throws -> URLRequest {
+        var key = HermesKeychain.read(), fake = false
+        #if DEBUG
+        if Self.fake != nil { (key, fake) = ("fake-key", true) }
+        #endif
         // The same check on every request, not only when saved.
-        if let why = HermesRules.refusal(url) { throw HermesFailure(why) }
-        guard let key = HermesKeychain.read(), let target = URL(string: url + path) else { throw HermesFailure("Hermes is not set up on this iPhone.") }
+        if !fake, let why = HermesRules.refusal(url) { throw HermesFailure(why) }
+        guard let key, let target = URL(string: url + path) else { throw HermesFailure("Hermes is not set up on this iPhone.") }
         var r = URLRequest(url: target, timeoutInterval: stream ? 1800 : 20)
         r.httpMethod = method
         r.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
@@ -362,15 +653,25 @@ enum HermesKeychain {
 
     private static var cacheURL: URL { FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("hermes-direct.json") }
 
+    /// The outbox and the prompts' bodies: not in Caches, which iOS may empty.
+    private static var outboxURL: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("hermes-outbox") }
+    private static func body(_ id: String) -> URL { outboxURL.appendingPathComponent(id + ".json") }
+
     private func save() {
         guard !sample else { return }
-        let keep = Set(tabs.prefix(30).map(\.id))
+        let keep = Set(tabs.prefix(30).map(\.id)).union(outbox.map(\.chat))
         let cache = Cache(tabs: tabs, logs: logs.filter { keep.contains($0.key) })
         try? JSONEncoder().encode(cache).write(to: Self.cacheURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        if outbox.isEmpty, !FileManager.default.fileExists(atPath: Self.outboxURL.path) { return }
+        try? FileManager.default.createDirectory(at: Self.outboxURL, withIntermediateDirectories: true)
+        try? JSONEncoder().encode(outbox).write(to: Self.outboxURL.appendingPathComponent("outbox.json"),
+                                                options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
     /// Not marked loaded: a read loads afresh when Hermes can be reached.
     private func restore() {
+        if let data = try? Data(contentsOf: Self.outboxURL.appendingPathComponent("outbox.json")),
+           let kept = try? JSONDecoder().decode([HermesOutgoing].self, from: data) { outbox = kept }
         guard let data = try? Data(contentsOf: Self.cacheURL), let cache = try? JSONDecoder().decode(Cache.self, from: data) else { return }
         (tabs, logs) = (cache.tabs, cache.logs)
     }

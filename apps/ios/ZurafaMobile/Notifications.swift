@@ -41,6 +41,13 @@ final class Notifications: NSObject, UIApplicationDelegate, UNUserNotificationCe
         }
     }
 
+    /// A Hermes run ended while the app was away (HermesRuns): iOS woke the app for it.
+    func application(_ app: UIApplication, handleEventsForBackgroundURLSession identifier: String, completionHandler: @escaping () -> Void) {
+        guard identifier == HermesRuns.id else { return completionHandler() }
+        HermesRuns.shared.finished = completionHandler
+        _ = HermesRuns.shared.session // joins the system's session again; its events follow
+    }
+
     func application(_ app: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken token: Data) {
         Task { @MainActor in
             MacClient.shared.pushToken = token.hex
@@ -106,9 +113,8 @@ final class Notifications: NSObject, UIApplicationDelegate, UNUserNotificationCe
         let task = await app.beginBackgroundTask()
         do {
             let direct = await HermesDirect.shared
-            let session = try await direct.send(chat: await direct.newChat(), text: message, images: [])
-            // The answer streams in the background; wait a little so the message surely reached Hermes.
-            for _ in 0..<40 where await direct.working.contains(session) { try? await Task.sleep(for: .milliseconds(500)) }
+            // Returns once Hermes took it as a run, or it waits in the outbox for the next opening.
+            _ = try await direct.send(chat: await direct.newChat(), text: message, images: [])
         } catch {
             await MainActor.run { UserDefaults.standard.set(message, forKey: "draft.hermes") }
             let note = UNMutableNotificationContent()

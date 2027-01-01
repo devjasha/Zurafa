@@ -140,6 +140,59 @@ enum HermesRules {
     static func user(_ text: String) -> String { line(["kind": "user", "id": id(), "text": text, "at": now()]) }
     static func failed(_ why: String) -> String { line(["kind": "assistant", "id": id(), "text": "Hermes failed: \(why)", "at": now()]) }
 
+    // MARK: Runs (POST /v1/runs): the prompt outlives the app in front
+
+    /// `/v1/runs`' body for one message in `session`. Images go as one user message, whose content Hermes takes as is.
+    static func runBody(input: Any, session: String) -> [String: Any] {
+        ["input": input is String ? input : [["role": "user", "content": input]], "session_id": session]
+    }
+
+    /// A chat line whose link (`zurafa://hermes/retry?id=`) sends the outgoing prompt `id` again; HermesScreen catches the tap.
+    static func retry(_ text: String, link: String, id: String) -> String {
+        line(["kind": "assistant", "id": self.id(), "text": "\(text) · [\(link)](\(retryURL)\(id))", "at": now()])
+    }
+    static let retryURL = "zurafa://hermes/retry?id="
+
+    /// What opening the app does with a prompt of the outbox. Hermes keeps an Idempotency-Key 24 h (durably, in
+    /// `runs_idempotency.db`): within 20 h a resend under the same key cannot start a second run, so it goes once on
+    /// its own. Older, or resent once already, the user decides.
+    static func next(_ o: HermesOutgoing, now: Date) -> HermesNext {
+        switch o.state {
+        case .sent: return .check
+        case .sending, .failed:
+            if !o.retried, now.timeIntervalSince(o.at) < 20 * 3600 { return .resend }
+            return o.state == .sending ? .unclear : .none
+        }
+    }
+
+    /// How a run stands, from `GET /v1/runs/{id}` (`status`) or from its last event (`event`: run.*); nil while it runs.
+    static func runEnd(_ v: [String: Any]) -> HermesRunEnd? {
+        let event = (v["event"] as? String).map { $0.hasPrefix("run.") ? String($0.dropFirst(4)) : "" }
+        switch v["status"] as? String ?? event ?? "" {
+        case "completed": return .completed(v["output"] as? String ?? "")
+        case "failed": let e = preview(v, ["error"]); return .failed(e.isEmpty ? "unknown error" : e)
+        case "cancelled", "interrupted": return .interrupted
+        default: return nil
+        }
+    }
+
+    /// A finished download of `/v1/runs/{id}/events`: the events, in order.
+    static func events(_ text: String) -> [(name: String, data: [String: Any])] {
+        var sse = HermesSSE()
+        return text.split(whereSeparator: \.isNewline).compactMap { sse.line(String($0)) }
+    }
+
+    /// The local notification for a run that ended while the app was away: title and text.
+    static func notice(_ end: HermesRunEnd, name: String) -> (title: String, body: String) {
+        switch end {
+        case .completed(let output):
+            let t = output.trimmingCharacters(in: .whitespacesAndNewlines)
+            return (name, t.isEmpty ? "Fertig." : t.count > 180 ? String(t.prefix(180)) + "…" : t)
+        case .failed(let why): return ("\(name) · fehlgeschlagen", why)
+        case .interrupted: return (name, "Hermes wurde unterbrochen.")
+        }
+    }
+
     /// Text in `delta`, `text` or `content`, which may be OpenAI-style parts.
     static func text(_ v: [String: Any]) -> String {
         for k in ["delta", "text", "content"] {
@@ -181,6 +234,32 @@ struct HermesListed: Equatable, Codable {
     let title: String
 }
 
+/// A prompt on its way to Hermes, on disk from before the first byte goes out (HermesDirect's outbox). Its body
+/// lies beside it in a file of its own: a resend under the same `id` (Hermes' Idempotency-Key) must be the same request.
+struct HermesOutgoing: Codable, Equatable {
+    enum State: String, Codable { case sending, sent, failed }
+    var id: String
+    var chat: String
+    var state: State
+    var at: Date
+    /// The user's line as shown; nil for a prompt whose run Hermes started (its line is in Hermes' history).
+    var text: String?
+    /// Hermes' run, once it took the prompt.
+    var run: String?
+    /// The last event shown, for `Last-Event-ID`.
+    var seq: Int?
+    /// Sent again once on its own already.
+    var retried = false
+    /// Background downloads of the run started again after they broke off.
+    var restarts = 0
+}
+
+enum HermesNext: Equatable { case resend, check, unclear, none }
+
+enum HermesRunEnd: Equatable {
+    case completed(String), failed(String), interrupted
+}
+
 struct HermesFailure: LocalizedError, Equatable {
     let errorDescription: String?
     init(_ message: String) { errorDescription = message }
@@ -195,8 +274,12 @@ struct HermesTurn {
     private(set) var ended = false
 
     mutating func event(_ name: String, _ v: [String: Any]) -> [String] {
-        if name.hasPrefix("run.") { ended = true }
+        // run.started and run.queued say it goes on.
+        if name.hasPrefix("run."), !["run.started", "run.queued"].contains(name) { ended = true }
         switch name {
+        // /v1/runs names them message.*, /chat/stream assistant.*.
+        case "message.delta": return event("assistant.delta", v)
+        case "message.interim": return event("assistant.commentary", v)
         case "assistant.delta":
             text += HermesRules.text(v)
             return []
@@ -216,8 +299,8 @@ struct HermesTurn {
         case "tool.completed", "tool.failed":
             guard let mine = Self.theirs(v).flatMap({ tools[$0] }) ?? lastTool else { return [] }
             return [HermesRules.line(["kind": "result", "for": mine, "text": HermesRules.preview(v, ["preview", "result", "output", "error"]),
-                                      "ok": name == "tool.completed", "at": HermesRules.now()])]
-        case "run.completed", "run.cancelled":
+                                      "ok": name == "tool.completed" && v["error"] as? Bool != true, "at": HermesRules.now()])]
+        case "run.completed", "run.cancelled", "run.interrupted":
             if text.isEmpty { text = ["output", "text", "content"].lazy.compactMap { v[$0] as? String }.first ?? "" }
             return flush()
         case "run.failed":

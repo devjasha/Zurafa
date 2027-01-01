@@ -18,15 +18,27 @@ struct ZurafaMobileApp: App {
 
     var body: some Scene {
         WindowGroup {
-            #if DEBUG
-            if let mode = UserDefaults.standard.string(forKey: "sampleHermes") { SampleHermes(mode: mode) } else if UserDefaults.standard.string(forKey: "sampleComposer") != nil { SampleComposer() } else if UserDefaults.standard.bool(forKey: "sampleNotes") { SampleNotes() } else if UserDefaults.standard.bool(forKey: "sampleZurs") { SampleZurs() } else if UserDefaults.standard.bool(forKey: "sampleSettings") {
-                // `-sampleIcon ZurafaChristmas` switches the icon as a tap in the picker would; once launched, or iOS cancels it.
-                SettingsView().task { if let name = UserDefaults.standard.string(forKey: "sampleIcon") { try? await Task.sleep(for: .seconds(1)); try? await UIApplication.shared.setAlternateIconName(name) } }
-            } else { app }
-            #else
-            app
-            #endif
+            Group { root }
+                // Hermes' runs go on while the app is away; the system follows them then (HermesRuns). Initial too: a
+                // launch straight into the front sends what the outbox kept.
+                .onChange(of: phase, initial: true) { _, phase in
+                    if phase == .active { Task { await HermesDirect.shared.resume() } } else if phase == .background { HermesDirect.shared.leave() }
+                }
         }
+    }
+
+    @ViewBuilder private var root: some View {
+        #if DEBUG
+        if let mode = UserDefaults.standard.string(forKey: "sampleHermes") { SampleHermes(mode: mode) } else if HermesDirect.fake != nil {
+            // With `-draft.hermes TEXT` sends it at once, in a new chat.
+            NavigationStack { HermesScreen(sendDraft: !((UserDefaults.standard.string(forKey: "draft.hermes") ?? "").isEmpty)) }
+        } else if UserDefaults.standard.string(forKey: "sampleComposer") != nil { SampleComposer() } else if UserDefaults.standard.bool(forKey: "sampleNotes") { SampleNotes() } else if UserDefaults.standard.bool(forKey: "sampleZurs") { SampleZurs() } else if UserDefaults.standard.bool(forKey: "sampleSettings") {
+            // `-sampleIcon ZurafaChristmas` switches the icon as a tap in the picker would; once launched, or iOS cancels it.
+            SettingsView().task { if let name = UserDefaults.standard.string(forKey: "sampleIcon") { try? await Task.sleep(for: .seconds(1)); try? await UIApplication.shared.setAlternateIconName(name) } }
+        } else { app }
+        #else
+        app
+        #endif
     }
 
     private var app: some View {

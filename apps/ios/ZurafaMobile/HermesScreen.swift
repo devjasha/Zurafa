@@ -146,6 +146,8 @@ struct HermesScreen: View {
             }
             .padding(.horizontal, 16).padding(.vertical, 12)
             .environment(\.pixelAvatar, (avatar, color))
+            // "Nicht gesendet · tippen zum Wiederholen" and the like: their link sends the prompt again.
+            .environment(\.openURL, OpenURLAction { HermesDirect.shared.retry($0) ? .handled : .systemAction })
         }
         .defaultScrollAnchor(.bottom)
         .scrollDismissesKeyboard(.interactively)
@@ -175,6 +177,11 @@ struct HermesScreen: View {
                 PhoneComposer(draft: $draft, focus: $composing, placeholder: "Message \(name)…", pane: direct.configured ? HermesDirect.pane : nil,
                               caption: tasks.route, send: send, images: $images) { EmptyView() }
                     .disabled(feed.busy)
+                // Without the guard on the server nothing follows the run once the app is swiped away: said openly.
+                if feed.busy, direct.configured {
+                    Text("Du kannst die App verlassen: Hermes arbeitet weiter und meldet sich, wenn er fertig ist. Wischst du Zurafa weg, siehst du die Antwort erst beim nächsten Öffnen.")
+                        .font(.caption2).foregroundStyle(.secondary).padding(.horizontal, 10)
+                }
             }
             .padding(.horizontal, 12).padding(.bottom, 8)
         }

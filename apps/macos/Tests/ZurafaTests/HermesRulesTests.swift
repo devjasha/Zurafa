@@ -92,6 +92,128 @@ final class HermesRulesTests: XCTestCase {
         XCTAssertEqual(decode(failing.event("run.failed", ["error": "out of tokens"]))[0]["text"] as? String, "Hermes failed: out of tokens")
     }
 
+    /// A run's events as `/v1/runs/{id}/events` sends them (Hermes v0.23.1): `id:` lines, the name inside `data`,
+    /// keepalives; a background download hands the whole stream over as one file.
+    func testTheEndOfARunComesFromItsEventFile() {
+        let file = """
+        : open
+
+        id: 0
+        data: {"event": "tool.started", "run_id": "run_1", "tool": "web_search", "preview": "weather", "tool_call_id": "t1", "seq": 0}
+
+        : keepalive
+
+        id: 1
+        data: {"event": "tool.completed", "run_id": "run_1", "tool": "web_search", "error": true, "tool_call_id": "t1", "preview": "offline", "seq": 1}
+
+        id: 2
+        data: {"event": "message.delta", "run_id": "run_1", "delta": "Rain, ", "seq": 2}
+
+        id: 3
+        data: {"event": "run.queued", "run_id": "run_1", "seq": 3}
+
+        id: 4
+        data: {"event": "message.delta", "run_id": "run_1", "delta": "9 °C.", "seq": 4}
+
+        id: 5
+        data: {"event": "run.completed", "run_id": "run_1", "output": "Rain, 9 °C.", "completed": true, "seq": 5}
+
+        : stream closed
+        """
+        let events = HermesRules.events(file)
+        XCTAssertEqual(events.map(\.name), ["tool.started", "tool.completed", "message.delta", "run.queued", "message.delta", "run.completed"])
+        XCTAssertEqual(events.last?.data["seq"] as? Int, 5)
+        var turn = HermesTurn()
+        var lines: [String] = []
+        for (i, e) in events.enumerated() {
+            lines += turn.event(e.name, e.data)
+            XCTAssertEqual(turn.ended, i == events.count - 1, "only the run's end ends it, not \(e.name)")
+        }
+        let v = decode(lines)
+        XCTAssertEqual(v.map { $0["kind"] as? String }, ["tool", "result", "assistant"])
+        XCTAssertEqual(v[1]["ok"] as? Bool, false, "error: true is a failed tool")
+        XCTAssertEqual(v[2]["text"] as? String, "Rain, 9 °C.")
+        XCTAssertEqual(events.compactMap { HermesRules.runEnd($0.data) }, [.completed("Rain, 9 °C.")])
+        // A download cut off before the end has none: HermesDirect asks GET /v1/runs/{id} then.
+        XCTAssertTrue(HermesRules.events(String(file.prefix(300))).allSatisfy { HermesRules.runEnd($0.data) == nil })
+        XCTAssertTrue(HermesRules.events("").isEmpty)
+    }
+
+    func testARunStandsAsGetRunSaysIt() {
+        XCTAssertNil(HermesRules.runEnd(["status": "running"]))
+        XCTAssertNil(HermesRules.runEnd(["status": "queued"]))
+        XCTAssertNil(HermesRules.runEnd(["status": "waiting_for_approval"]))
+        XCTAssertEqual(HermesRules.runEnd(["status": "completed", "output": "Done."]), .completed("Done."))
+        XCTAssertEqual(HermesRules.runEnd(["status": "failed", "error": "out of tokens"]), .failed("out of tokens"))
+        XCTAssertEqual(HermesRules.runEnd(["status": "interrupted", "error": "The gateway restarted before this run settled."]), .interrupted)
+        XCTAssertEqual(HermesRules.runEnd(["event": "run.cancelled"]), .interrupted)
+        XCTAssertEqual(HermesRules.runEnd(["event": "run.failed"]), .failed("unknown error"))
+        XCTAssertNil(HermesRules.runEnd(["event": "message.delta"]))
+    }
+
+    /// The outbox: every prompt goes out once on its own (same id, so Hermes replays instead of running it twice);
+    /// after that, or once Hermes' 24 h for the key may be over, the user decides.
+    func testTheOutboxSendsAgainOnceUnderTheSameID() {
+        let now = Date()
+        let sending = HermesOutgoing(id: "a", chat: "s1", state: .sending, at: now.addingTimeInterval(-60))
+        XCTAssertEqual(HermesRules.next(sending, now: now), .resend)
+        var again = sending
+        again.retried = true
+        XCTAssertEqual(HermesRules.next(again, now: now), .unclear, "a second time: Status unklar · erneut senden?")
+        XCTAssertEqual(HermesRules.next(HermesOutgoing(id: "b", chat: "s1", state: .sending, at: now.addingTimeInterval(-21 * 3600)), now: now), .unclear,
+                       "older than Hermes keeps the key: never on its own")
+        let failed = HermesOutgoing(id: "c", chat: "s1", state: .failed, at: now)
+        XCTAssertEqual(HermesRules.next(failed, now: now), .resend)
+        var failedTwice = failed
+        failedTwice.retried = true
+        XCTAssertEqual(HermesRules.next(failedTwice, now: now), .none, "its line's link sends it")
+        XCTAssertEqual(HermesRules.next(HermesOutgoing(id: "d", chat: "s1", state: .sent, at: now, run: "run_1"), now: now), .check)
+        // Kept on disk as JSON and read back the same.
+        var full = HermesOutgoing(id: "e", chat: "s1", state: .sent, at: Date(timeIntervalSince1970: 1_800_000_000), run: "run_2", seq: 7)
+        full.restarts = 2
+        XCTAssertEqual(try JSONDecoder().decode(HermesOutgoing.self, from: JSONEncoder().encode(full)), full)
+    }
+
+    /// `/v1/runs` takes a message list whose last item's content it uses as is: images go as one user message.
+    func testARunsBodyBindsTheSessionAndKeepsImages() throws {
+        let text = HermesRules.runBody(input: "Hallo", session: "s1")
+        XCTAssertEqual(text["input"] as? String, "Hallo")
+        XCTAssertEqual(text["session_id"] as? String, "s1")
+        let parts = try HermesRules.input(text: "What is this?", images: [Data([0x89, 0x50, 0x4E, 0x47, 0, 0, 0, 0, 0, 0, 0, 0])])
+        let body = HermesRules.runBody(input: parts, session: "s2")
+        let messages = try XCTUnwrap(body["input"] as? [[String: Any]])
+        XCTAssertEqual(messages.count, 1)
+        XCTAssertEqual(messages[0]["role"] as? String, "user")
+        let content = try XCTUnwrap(messages[0]["content"] as? [[String: Any]])
+        XCTAssertEqual(content.map { $0["type"] as? String }, ["text", "image_url"])
+        XCTAssertTrue(JSONSerialization.isValidJSONObject(body))
+    }
+
+    func testARetryLineLinksItsPrompt() {
+        let v = decode([HermesRules.retry("Nicht gesendet", link: "tippen zum Wiederholen", id: "A-1")])[0]
+        XCTAssertEqual(v["kind"] as? String, "assistant")
+        XCTAssertEqual(v["text"] as? String, "Nicht gesendet · [tippen zum Wiederholen](zurafa://hermes/retry?id=A-1)")
+        XCTAssertEqual(HermesRules.notice(.completed(String(repeating: "x", count: 300)), name: "Hermes").body.count, 181)
+        XCTAssertEqual(HermesRules.notice(.completed(""), name: "Hermes").body, "Fertig.")
+        XCTAssertEqual(HermesRules.notice(.failed("out of tokens"), name: "Hermes").title, "Hermes · fehlgeschlagen")
+        XCTAssertEqual(HermesRules.notice(.interrupted, name: "Hermes").body, "Hermes wurde unterbrochen.")
+    }
+
+    /// Victini's shoulds on the key: never in a URL, the background downloads stop when it goes, runs go with an
+    /// Idempotency-Key, and /chat/stream (which Hermes interrupts when the app leaves) is gone.
+    func testRunsKeepTheKeyInTheHeaderAndStopWithIt() throws {
+        let direct = try source("HermesDirect.swift"), runs = try source("HermesRuns.swift")
+        XCTAssertFalse(direct.contains("/chat/stream"))
+        XCTAssertTrue(direct.contains(#"r.setValue(id, forHTTPHeaderField: "Idempotency-Key")"#))
+        XCTAssertTrue(direct.contains("r.httpBody = try Data(contentsOf: Self.body(id))"), "a resend sends the same body")
+        XCTAssertEqual(direct.components(separatedBy: #"forHTTPHeaderField: "Authorization""#).count, 2, "the key goes in one place")
+        XCTAssertFalse((direct + runs).contains("api_key="), "never as a query")
+        let reset = try XCTUnwrap(direct.range(of: "private func reset()"))
+        XCTAssertTrue(direct[reset.upperBound...].prefix(600).contains("HermesRuns.shared.stopAll()"), "forget and configure stop the downloads")
+        XCTAssertTrue(runs.contains("completionHandler(nil)"), "no redirects in the background either")
+        XCTAssertTrue(runs.contains("try? FileManager.default.removeItem(at: location)"), "the events file goes at once")
+    }
+
     func testHistoryBecomesTheDaemonsLines() {
         let history: [String: Any] = ["messages": [
             ["role": "user", "content": "hi"],
@@ -160,7 +282,7 @@ final class HermesRulesTests: XCTestCase {
         let direct = try source("HermesDirect.swift")
         XCTAssertTrue(direct.contains("kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly"))
         XCTAssertTrue(direct.contains("kSecAttrSynchronizable as String: false"), "never synced to iCloud")
-        for name in ["HermesDirect.swift", "HermesRules.swift", "HermesScreen.swift"] {
+        for name in ["HermesDirect.swift", "HermesRules.swift", "HermesScreen.swift", "HermesRuns.swift"] {
             let text = try source(name)
             for logger in ["print(", "NSLog(", "os_log(", "Logger(", "debugPrint(", "dump("] {
                 XCTAssertFalse(text.contains(logger), "\(name) logs with \(logger)")
