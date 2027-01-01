@@ -2,6 +2,14 @@
 
 What changed in each Zurafa release. On the Mac, Zurafa installs updates itself through Sparkle, so you get these without downloading again. Downloads for every version are on [GitHub releases](https://github.com/devjasha/Zurafa/releases).
 
+## 0.1.72
+
+**January 1, 2027**
+
+- **Approve Hermes asks with a Mac connected.** On the iPhone, ⓘ now lists pending "Neue Live-Aktivität" and "Neues Widget" asks in its Live-Aktivitäten and Widgets sections, with Erlauben and Nicht jetzt. Before, they only showed on the Hermes start screen, which is hidden while a Mac is connected.
+- **Hint in the Hermes chat.** The Hermes chat shows "N Anfragen warten auf Freigabe" when asks are pending; tapping it opens ⓘ.
+- **Widgets section in German.** ⓘ's widget section is now "Widgets für den Startscreen", with a "Beispiel kopieren" button.
+
 ## 0.1.71
 
 **December 31, 2026**

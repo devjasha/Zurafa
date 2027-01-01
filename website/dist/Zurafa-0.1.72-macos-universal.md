@@ -1,0 +1,3 @@
+- **Approve Hermes asks with a Mac connected.** On the iPhone, ⓘ now lists pending "Neue Live-Aktivität" and "Neues Widget" asks in its Live-Aktivitäten and Widgets sections, with Erlauben and Nicht jetzt. Before, they only showed on the Hermes start screen, which is hidden while a Mac is connected.
+- **Hint in the Hermes chat.** The Hermes chat shows "N Anfragen warten auf Freigabe" when asks are pending; tapping it opens ⓘ.
+- **Widgets section in German.** ⓘ's widget section is now "Widgets für den Startscreen", with a "Beispiel kopieren" button.

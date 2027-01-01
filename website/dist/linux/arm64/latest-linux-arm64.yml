@@ -1,12 +1,12 @@
-version: 0.1.71
+version: 0.1.72
 files:
-  - url: https://github.com/devjasha/Zurafa/releases/download/v0.1.71-linux-preview.7/Zurafa-0.1.71-linux-arm64.AppImage
-    sha512: CV1JnyPY5KLE+1gfBNuPw1Auc3HxSCV1pQgklvEngyump3txu1Fd3ImikEaWg/VAUFfhZG4GKRdQV7gykS1tMQ==
-    size: 133213721
-  - url: https://github.com/devjasha/Zurafa/releases/download/v0.1.71-linux-preview.7/Zurafa-0.1.71-linux-arm64.deb
-    sha512: FvO06AThlPaFAZpk3FT2E+tyfiZm5MIc+QjFoCSbFxq2AHuXoe9Z2Uu/dUCgULj7ui9MAESiAfT9EbPtGSheow==
-    size: 113258264
-path: https://github.com/devjasha/Zurafa/releases/download/v0.1.71-linux-preview.7/Zurafa-0.1.71-linux-arm64.AppImage
-sha512: CV1JnyPY5KLE+1gfBNuPw1Auc3HxSCV1pQgklvEngyump3txu1Fd3ImikEaWg/VAUFfhZG4GKRdQV7gykS1tMQ==
-releaseDate: '2026-12-31T10:04:57.000Z'
-signature: +iftbhhiGRBts4FCBDNModjy/F3eIaUDKoRUFj9xUl+7GwXjQLkojk5RuWVrz4t/buoF/Y7nNM+0b9h9TqMLDQ==
+  - url: https://github.com/devjasha/Zurafa/releases/download/v0.1.72-linux-preview.8/Zurafa-0.1.72-linux-arm64.AppImage
+    sha512: W5C6gEeBEYBANl9cM4S1d0vjSuXRFq/JlL+5BcBTPo4nAOQm6B14cmhbDfk5mNuyWLPnD9Q/0U8dicxph2hkCA==
+    size: 133213749
+  - url: https://github.com/devjasha/Zurafa/releases/download/v0.1.72-linux-preview.8/Zurafa-0.1.72-linux-arm64.deb
+    sha512: YYhEV/RQ0SfbD9qrcrpml7bMBUaWIgqqtMEaJTmlGjPjTFXfg6Qf8/PkSw5pRIpjmGLqtXLNYm0SkaOmAihH9Q==
+    size: 113258292
+path: https://github.com/devjasha/Zurafa/releases/download/v0.1.72-linux-preview.8/Zurafa-0.1.72-linux-arm64.AppImage
+sha512: W5C6gEeBEYBANl9cM4S1d0vjSuXRFq/JlL+5BcBTPo4nAOQm6B14cmhbDfk5mNuyWLPnD9Q/0U8dicxph2hkCA==
+releaseDate: '2027-01-01T15:41:44.000Z'
+signature: ZuhrbilaZkaJ5ubYFBIPjetpKivpwruuZIU6ffUExPPjkFSmRpK1V0RWh1OVbBxH21+WYnS+DlJFIWB/mIoyCA==
