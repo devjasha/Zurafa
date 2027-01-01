@@ -244,7 +244,7 @@ import SwiftUI
         notify("losgehen", task: "Termine", allow: true)
         let l = HermesLive(id: "paket", start: Date(), end: Date().addingTimeInterval(3600),
                            body: .card(HermesLiveCard(title: "Paket kommt", symbol: "shippingbox.fill", tint: "orange", lines: ["Zustellung 14–16 Uhr"], value: .steps(3, of: 4))))
-        pushed = ["push:paket": HermesSighting(session: "push:paket", title: "Pakete", started: nil, found: .none, live: .live(l))]
+        pushed = ["push:paket": HermesSighting(session: "push:paket", title: "Sendungsverfolgung", started: nil, found: .none, live: .live(l))]
     }
 
     func preview(_ mode: HermesHomeMode, macBack: Bool) {
@@ -547,9 +547,9 @@ struct HermesInfo: View {
                     ForEach(home.asks.filter { if case .approve = $0 { true } else { false } }) { HermesCardView(card: $0, ask: { _ in }) }
                     Text(HermesTasks.widgetHelp)
                     Text(verbatim: HermesTasks.widgetExample).font(.caption.monospaced()).textSelection(.enabled)
-                    Button("Copy Example", systemImage: "doc.on.doc") { UIPasteboard.general.string = HermesTasks.widgetExample }
-                } header: { Text("Widgets").id("widgets") } footer: {
-                    Text("Types: stat, list, note, progress. A new widget asks before it shows; tapping one puts its question into the message box, and you send it yourself.")
+                    Button { UIPasteboard.general.string = HermesTasks.widgetExample } label: { Label { Text(verbatim: "Beispiel kopieren") } icon: { Image(systemName: "doc.on.doc") } }
+                } header: { Text(verbatim: "Widgets für den Startscreen").id("widgets") } footer: {
+                    Text(verbatim: "Typen: stat, list, note, progress. Ein neues Widget fragt, bevor es erscheint; ein Tipp darauf setzt seine Frage ins Eingabefeld, senden tust du selbst.")
                 }
                 Section {
                     ForEach(home.asks.filter { if case .approveLive = $0 { true } else { false } }) { HermesCardView(card: $0, ask: { _ in }) }
