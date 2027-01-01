@@ -250,6 +250,9 @@ struct HermesOutgoing: Codable, Equatable {
     var seq: Int?
     /// Sent again once on its own already.
     var retried = false
+    /// Its retry line is in the chat: one per prompt, however often sending fails. Optional, so outboxes written
+    /// before it still read.
+    var shown: Bool?
     /// Background downloads of the run started again after they broke off.
     var restarts = 0
 }

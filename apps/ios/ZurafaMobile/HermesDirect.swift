@@ -183,7 +183,7 @@ enum HermesKeychain {
             case .check:
                 if let run = o.run, following[run] == nil { await check(run) }
             case .unclear:
-                update(o.id) { $0.state = .failed; $0.retried = true }
+                update(o.id) { $0.state = .failed; $0.retried = true; $0.shown = true }
                 logs[o.chat, default: [HermesRules.mode]].append(HermesRules.retry("Status unklar", link: "erneut senden?", id: o.id))
             case .none: break
             }
@@ -226,7 +226,7 @@ enum HermesKeychain {
             let (data, response) = try await session.data(for: r)
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0
             // Busy or down for a moment: worth sending again.
-            if code == 429 || code >= 500 { throw URLError(.cannotConnectToHost) }
+            if code == 429 || code >= 500 { throw URLError(.badServerResponse) }
             do {
                 try await checked(response) { data }
                 guard let run = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["run_id"] as? String else {
@@ -243,8 +243,11 @@ enum HermesKeychain {
         } catch {
             failed(error)
             update(id) { $0.state = .failed }
-            // Away, the next opening sends it again on its own; a line only when that doesn't help.
-            if !away { logs[o.chat, default: [HermesRules.mode]].append(HermesRules.retry("Nicht gesendet", link: "tippen zum Wiederholen", id: id)) }
+            // Away, the next opening sends it again on its own; a line only when that doesn't help, and only one.
+            if !away, o.shown != true {
+                update(id) { $0.shown = true }
+                logs[o.chat, default: [HermesRules.mode]].append(HermesRules.retry("Nicht gesendet", link: "tippen zum Wiederholen", id: id))
+            }
         }
         save()
     }
@@ -393,7 +396,7 @@ enum HermesKeychain {
         return outbox.filter { $0.chat == chat && $0.state != .sent }.flatMap { o -> [String] in
             guard let text = o.text else { return [HermesRules.retry("Hermes wurde unterbrochen", link: "erneut senden", id: o.id)] }
             let line = text == last ? [] : [HermesRules.user(text)]
-            return line + (o.state == .failed && o.retried ? [HermesRules.retry("Nicht gesendet", link: "tippen zum Wiederholen", id: o.id)] : [])
+            return line + (o.shown == true ? [HermesRules.retry("Nicht gesendet", link: "tippen zum Wiederholen", id: o.id)] : [])
         }
     }
 

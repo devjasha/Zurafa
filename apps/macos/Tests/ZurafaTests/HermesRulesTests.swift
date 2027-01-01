@@ -172,6 +172,9 @@ final class HermesRulesTests: XCTestCase {
         var full = HermesOutgoing(id: "e", chat: "s1", state: .sent, at: Date(timeIntervalSince1970: 1_800_000_000), run: "run_2", seq: 7)
         full.restarts = 2
         XCTAssertEqual(try JSONDecoder().decode(HermesOutgoing.self, from: JSONEncoder().encode(full)), full)
+        // An entry written before `shown` existed still reads: an outbox is never dropped for a new field.
+        let old = #"{"id":"f","chat":"s1","state":"failed","at":0,"retried":true,"restarts":0}"#
+        XCTAssertNil(try JSONDecoder().decode(HermesOutgoing.self, from: Data(old.utf8)).shown)
     }
 
     /// `/v1/runs` takes a message list whose last item's content it uses as is: images go as one user message.

@@ -1013,6 +1013,8 @@ struct PhoneTurn: View {
         let after = live ? .none : FoldAfter.phase(answered, still: still)
         let shown = open ?? opened ?? (live || after == .held)
         let steps = turn.steps, title = turn.foldTitle(name)
+        // Hermes' "Nicht gesendet · tippen zum Wiederholen" and the like: no run, so no "worked for" header over it.
+        let unsent = steps.isEmpty && turn.answer?.text.contains(HermesRules.retryURL) == true
         VStack(alignment: .leading, spacing: 8) {
             ForEach(Array(turn.notes.enumerated()), id: \.offset) { _, note in
                 switch note.kind {
@@ -1046,7 +1048,7 @@ struct PhoneTurn: View {
                 }
             }
             // With an avatar (Hermes) or a picture (a Zur) every answer shows it, work or not.
-            if live || !steps.isEmpty || ((avatar != nil || photo != nil) && turn.answer != nil) {
+            if live || !steps.isEmpty || ((avatar != nil || photo != nil) && turn.answer != nil && !unsent) {
                 // The work hangs under its line, spacing included, so a fold leaves nothing behind.
                 VStack(alignment: .leading, spacing: 0) {
                     Button { withAnimation(.snappy) { open = !shown } } label: {
@@ -1104,7 +1106,7 @@ struct PhoneTurn: View {
             if let answer = turn.answer {
                 // No box: the answer hangs off the fold line's thread, which ends in a dot at its actions (B3); a new one
                 // is uncovered block by block as the line grows with it (A1). A long press reacts, replies, copies.
-                AnswerThread(id: answer.id, since: shownSince(answer.arrived, answered), color: color, indent: 18, lineHeight: 22, top: shown || !(live || !steps.isEmpty || ((avatar != nil || photo != nil) && turn.answer != nil)) ? 0 : 4) {
+                AnswerThread(id: answer.id, since: shownSince(answer.arrived, answered), color: color, indent: 18, lineHeight: 22, top: shown || !(live || !steps.isEmpty || ((avatar != nil || photo != nil) && turn.answer != nil && !unsent)) ? 0 : 4) {
                     PhoneMarkdown(text: answer.text, thread: true).equatable()
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } bar: {
@@ -1130,7 +1132,7 @@ struct PhoneTurn: View {
             else if live {
                 // Where the answer will be, so the chat doesn't jump when it comes: the dot breathes while the agent works,
                 // and turns to a hollow yellow ring while it waits on the user.
-                ThreadPending(color: color, waiting: record?.state == "blocked", top: shown || !(live || !steps.isEmpty || ((avatar != nil || photo != nil) && turn.answer != nil)) ? 0 : 4)
+                ThreadPending(color: color, waiting: record?.state == "blocked", top: shown || !(live || !steps.isEmpty || ((avatar != nil || photo != nil) && turn.answer != nil && !unsent)) ? 0 : 4)
                     .transition(.opacity.animation(ChatMotion.ease(ChatMotion.step)))
             }
             let changed = turn.changedFiles
