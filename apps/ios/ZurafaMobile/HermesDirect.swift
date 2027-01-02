@@ -102,9 +102,16 @@ enum HermesKeychain {
 
     /// Adds the user's line and hands Hermes the prompt as a run, which goes on when the app leaves; returns the chat,
     /// a new chat's session once it has one. Throws only before the prompt is in the outbox (the draft stays).
-    func send(chat asked: String?, text: String, images: [Data]) async throws -> String {
-        var chat = pick(asked)
-        if let asked, chat != asked { throw HermesFailure("Dieser Chat wurde geschlossen") }
+    /// `new`: a session of its own, made now, for the start screen: never the newest chat, and never the `pending` one
+    /// another send may be making a session for, so two quick sends make two chats.
+    func send(chat asked: String?, new: Bool = false, text: String, images: [Data]) async throws -> String {
+        var chat: String
+        switch target(asked, new: new) {
+        case .fresh: chat = "new-" + UUID().uuidString.prefix(8).lowercased()
+        case .chat(let c): chat = c
+        case .closed: throw HermesFailure("Dieser Chat wurde geschlossen")
+        case .newest: chat = pick(nil)
+        }
         guard !working.contains(chat) else { throw HermesFailure("Hermes antwortet noch") }
         let input = try HermesRules.input(text: text, images: images)
         let shownText = HermesRules.shown(text, images: images)
@@ -112,14 +119,13 @@ enum HermesKeychain {
         let done = Self.keepAlive()
         defer { done() }
         do {
-            try await load(chat)
-            if chat == pending, !sample {
-                guard let made = Self.sessionID(try await call("POST", "/api/sessions", body: [String: Any]())) else {
-                    throw HermesFailure("Hermes hat eine Sitzung ohne ID angelegt")
-                }
+            if !new { try await load(chat) }
+            if new || (chat == pending && !sample) {
+                let made = sample ? "s-" + chat : Self.sessionID(try await call("POST", "/api/sessions", body: [String: Any]()))
+                guard let made else { throw HermesFailure("Hermes hat eine Sitzung ohne ID angelegt") }
                 logs[made] = logs.removeValue(forKey: chat) ?? [HermesRules.mode]
                 loaded.insert(made)
-                pending = nil
+                if chat == pending { pending = nil }
                 tabs.insert(HermesChatTab(id: made, title: HermesRules.short(text.isEmpty ? "🖼 Bild" : text), busy: false), at: 0)
                 chat = made
             }
@@ -360,11 +366,21 @@ enum HermesKeychain {
         if case .completed(let t) = end, t.isEmpty { end = .completed(Self.lastAnswer(logs[o.chat] ?? [])) }
         listedAt = nil // Hermes may have titled it by now
         save()
-        guard away || UIApplication.shared.applicationState != .active else { return }
-        let c = UNMutableNotificationContent()
         let said = HermesRules.notice(end, name: UserDefaults.standard.string(forKey: HermesButton.nameKey) ?? "Hermes")
+        let title = tabs.first { $0.id == o.chat }?.title ?? ""
+        let onScreen = MacClient.shared.hermesShown && MacClient.shared.hermesChat == o.chat
+        var failed = true
+        if case .completed = end { failed = false }
+        HermesHome.shared.ended(o.chat, failed: failed, onScreen: onScreen)
+        switch HermesRecent.notice(active: !away && UIApplication.shared.applicationState == .active, onScreen: onScreen) {
+        case .none: return
+        // In front, the start screen says it; anywhere else, nothing, as before.
+        case .toast: return HermesHome.shared.toast(HermesFinished(chat: o.chat, title: title, text: said.body, failed: failed))
+        case .notification: break
+        }
+        let c = UNMutableNotificationContent()
         (c.title, c.body, c.sound) = (said.title, said.body, .default)
-        c.subtitle = tabs.first { $0.id == o.chat }?.title ?? ""
+        c.subtitle = title
         // Opens the chat as the Mac's notifications do.
         c.userInfo = ["pane": "hermes:\(o.chat)"]
         try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "hermes:\(o.chat):\(run)", content: c, trigger: nil))
@@ -454,11 +470,24 @@ enum HermesKeychain {
         objectWillChange.send()
     }
 
-    /// The chat list on its own, for the start screen's ☰.
+    /// The chat list on its own, for the start screen's ☰ and its "Letzte Chats".
     func chatList() async -> [HermesChatTab] {
         await refresh()
         return shown
     }
+
+    /// Loads the histories "Letzte Chats" shows the last answer of (GET, once each, as a read would).
+    func preload(_ chats: [String]) async {
+        guard chats.contains(where: { !loaded.contains($0) }) else { return }
+        for chat in chats { try? await load(chat) }
+        objectWillChange.send()
+    }
+
+    /// The chat's last answer this iPhone has, for "Letzte Chats"; nil before its history loaded or while it answers.
+    func lastAnswer(in chat: String) -> String? { logs[chat].map(Self.lastAnswer).flatMap { $0.isEmpty ? nil : $0 } }
+
+    /// Since when Hermes works on the chat's run, for "arbeitet · 0:08".
+    func started(_ chat: String) -> Date? { outbox.first { $0.chat == chat && $0.state == .sent }?.at }
 
     // MARK: Tasks, runs and health: GET only, nothing in Hermes changes
 
@@ -555,9 +584,15 @@ enum HermesKeychain {
         return fresh + tabs.filter { !hidden.contains($0.id) }.map { HermesChatTab(id: $0.id, title: $0.title, busy: working.contains($0.id)) }
     }
 
+    /// The chat asked for (HermesRules.target), else the newest: a read of a closed chat shows the newest.
     private func pick(_ asked: String?) -> String {
-        if let asked, asked == pending || shown.contains(where: { $0.id == asked }) { return asked }
+        if case .chat(let c) = target(asked, new: false) { return c }
         return shown.first?.id ?? newChat()
+    }
+
+    private func target(_ asked: String?, new: Bool) -> HermesRules.Target {
+        HermesRules.target(asked: asked, new: new, pending: pending, shown: shown.map(\.id),
+                           known: Set(logs.keys).union(outbox.map(\.chat)), hidden: Set(hidden))
     }
 
     /// A new key or none: the runs of the old one are no longer this iPhone's to follow, and their downloads stop.
@@ -575,7 +610,10 @@ enum HermesKeychain {
         listedAt = Date()
         do {
             let all = try await HermesRules.pages { try await call("GET", "/api/sessions?source=api_server&limit=50&offset=\($0)") }
-            tabs = HermesRules.visible(all, hidden: Set(hidden)).map { HermesChatTab(id: $0.session, title: $0.title.isEmpty ? "New Chat" : $0.title, busy: false) }
+            let listed = HermesRules.visible(all, hidden: Set(hidden)).map { HermesChatTab(id: $0.session, title: $0.title.isEmpty ? "New Chat" : $0.title, busy: false) }
+            // A session made here whose run Hermes doesn't list yet stays, first: it is where that message went.
+            let ids = Set(listed.map(\.id))
+            tabs = tabs.filter { t in !ids.contains(t.id) && outbox.contains { $0.chat == t.id } } + listed
             reached()
             save()
         } catch {

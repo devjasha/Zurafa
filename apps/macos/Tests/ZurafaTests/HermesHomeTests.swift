@@ -276,6 +276,98 @@ final class HermesHomeTests: XCTestCase {
         XCTAssertTrue(S.showsHermes(.offline, side: .mac, key: true))
     }
 
+    // MARK: "Letzte Chats" and "Senden an"
+
+    static let tabs = (1...7).map { HermesChatTab(id: "s\($0)", title: "Chat \($0)", busy: false) }
+
+    func testTheBarShowsFiveChatsWithASessionNotTakenOff() {
+        let all = [HermesChatTab(id: "new-ab12", title: "New Chat", busy: false)] + Self.tabs
+        XCTAssertEqual(HermesRecent.bar(all, hidden: []).map(\.id), ["s1", "s2", "s3", "s4", "s5"], "the pending new chat has nothing to show")
+        XCTAssertEqual(HermesRecent.bar(all, hidden: ["s2"]).map(\.id), ["s1", "s3", "s4", "s5", "s6"])
+        XCTAssertEqual(HermesRecent.bar([], hidden: []), [])
+    }
+
+    /// "Neu" and "Fehler" are marks kept per chat until it is opened, not line counts: a reload or trim of the history moves nothing.
+    func testWorkingBeatsFailedBeatsNew() {
+        typealias R = HermesRecent
+        XCTAssertEqual(R.status(busy: true, mark: .new), .working)
+        XCTAssertEqual(R.status(busy: true, mark: .failed), .working)
+        XCTAssertEqual(R.status(busy: false, mark: .failed), .failed)
+        XCTAssertEqual(R.status(busy: false, mark: .new), .new)
+        XCTAssertEqual(R.status(busy: false, mark: nil), .none)
+        XCTAssertEqual(R.Mark(rawValue: "failed"), .failed, "kept as its raw value")
+        XCTAssertNil(R.Mark(rawValue: "junk"))
+    }
+
+    func testAPickedChatLapsesAfterTenMinutesOrOnceClosed() {
+        typealias R = HermesRecent
+        let t0 = Self.now
+        XCTAssertNil(R.target(nil, at: nil, now: t0, chats: Self.tabs), "Neuer Chat by default")
+        XCTAssertEqual(R.target("s3", at: t0, now: t0.addingTimeInterval(599), chats: Self.tabs), "s3")
+        XCTAssertNil(R.target("s3", at: t0, now: t0.addingTimeInterval(600), chats: Self.tabs), "back to Neuer Chat after 10 min")
+        XCTAssertNil(R.target("s3", at: t0, now: t0, chats: Self.tabs.filter { $0.id != "s3" }), "its chat was closed")
+        XCTAssertNil(R.target("s3", at: nil, now: t0, chats: Self.tabs))
+    }
+
+    func testTheChipsAreTheTwoNewestAndTheTarget() {
+        let bar = HermesRecent.bar(Self.tabs, hidden: [])
+        XCTAssertEqual(HermesRecent.chips(bar, target: nil).map(\.id), ["s1", "s2"])
+        XCTAssertEqual(HermesRecent.chips(bar, target: "s2").map(\.id), ["s1", "s2"])
+        XCTAssertEqual(HermesRecent.chips(bar, target: "s4").map(\.id), ["s1", "s2", "s4"], "picked from the bar's long press")
+        XCTAssertEqual(HermesRecent.chips(Array(bar.prefix(1)), target: nil).map(\.id), ["s1"])
+    }
+
+    /// Victini's must (the user's bug of 2027-01-02): a message from the start screen lands in the chat picked, a
+    /// "Neuer Chat" one in a chat of its own, never in the newest other chat; and that is the chat that opens.
+    func testAMessageLandsInItsTargetNeverInTheNewestOtherChat() {
+        let shown = ["s-newest", "s-old", "s-older"]
+        let t = { (asked: String?, new: Bool, known: Set<String>, hidden: Set<String>) in
+            HermesRules.target(asked: asked, new: new, pending: "new-ab12", shown: shown, known: known, hidden: hidden)
+        }
+        XCTAssertEqual(t(nil, true, [], []), .fresh, "Neuer Chat: its own session, not the newest, not the pending one")
+        XCTAssertEqual(t("s-old", false, [], []), .chat("s-old"), "a picked older chat gets exactly this message")
+        XCTAssertEqual(t("s-older", false, [], []), .chat("s-older"))
+        XCTAssertEqual(t("sess-9", false, ["sess-9"], []), .chat("sess-9"), "made here, not in Hermes' list yet: still that chat, not the newest")
+        XCTAssertEqual(t("sess-9", false, ["sess-9"], ["sess-9"]), .closed, "closed: refused, the text stays")
+        XCTAssertEqual(t("gone", false, [], []), .closed, "unknown: never redirected to the newest")
+        XCTAssertEqual(t("new-ab12", false, [], []), .chat("new-ab12"))
+        XCTAssertEqual(t(nil, false, [], []), .newest, "only the chat screen opened without a chat reads the newest")
+        for asked in ["s-old", "s-older", "sess-9", "gone", "new-ab12"] {
+            XCTAssertNotEqual(t(asked, false, ["sess-9"], []), HermesRules.Target.chat("s-newest"), "\(asked) never becomes the newest chat")
+        }
+    }
+
+    func testARunsEndIsAToastOnlyInFront() {
+        typealias R = HermesRecent
+        XCTAssertEqual(R.notice(active: true, onScreen: false), .toast)
+        XCTAssertEqual(R.notice(active: true, onScreen: true), .none, "its chat shows the answer")
+        XCTAssertEqual(R.notice(active: false, onScreen: false), .notification, "away: the notification as before")
+        XCTAssertEqual(R.notice(active: false, onScreen: true), .notification)
+    }
+
+    /// The start screen's composer sends in the background and opens no chat; "Neuer Chat" gets a session of its own,
+    /// never the newest chat nor the one another send is making; failed and interrupted runs reach the bar and toast too.
+    func testTheStartScreenSendsInTheBackground() throws {
+        let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../ios/ZurafaMobile").standardized
+        let read = { try String(contentsOf: dir.appendingPathComponent($0), encoding: .utf8) }
+        let home = try read("HermesHome.swift")
+        XCTAssertTrue(home.contains("send: send) { EmptyView() }"))
+        XCTAssertFalse(home.contains(".chat(nil"), "no chat is pushed to send")
+        let sender = try XCTUnwrap(home.components(separatedBy: "private func send() {").dropFirst().first?.components(separatedBy: "\n    }\n").first)
+        XCTAssertFalse(sender.contains("path"), "sending never navigates")
+        XCTAssertTrue(sender.contains("await before?.value"), "one send after the other")
+        XCTAssertTrue(sender.contains("draft = draft.isEmpty ? text"), "a failed send puts its text back")
+        XCTAssertTrue(sender.contains("(hot, problem) = (try await HermesFeed.post(text, to: to), nil)"), "the bar marks the chat it went to")
+        XCTAssertTrue(home.contains("path = [.chat(f.chat)]"), "the toast opens the chat the run was in")
+        XCTAssertTrue(home.contains("Button { open(c.id) }"), "a tap on the bar opens that chat")
+        XCTAssertTrue(try read("HermesScreen.swift").contains("HermesDirect.shared.send(chat: chat, new: chat == nil"))
+        let direct = try read("HermesDirect.swift")
+        XCTAssertTrue(direct.contains(#"case .fresh: chat = "new-" + UUID()"#), "its own id, not pending or pick(nil)")
+        XCTAssertTrue(direct.contains("case .closed: throw"), "a chat asked for is never swapped for another")
+        XCTAssertTrue(direct.contains("HermesHome.shared.ended(o.chat, failed: failed, onScreen: onScreen)"), "every end marks, failed ones as Fehler")
+        XCTAssertTrue(try read("MacClient.swift").contains("HermesHome.shared.ended(done.chat, failed: done.failed, onScreen: onScreen)"), "the Mac's way too")
+    }
+
     // MARK: The iPhone's sources
 
     /// A widget's `ask` only ever fills the draft: the grid's one callback sets the draft, and no line that reads `ask`

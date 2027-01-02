@@ -29,7 +29,10 @@ struct ZurafaMobileApp: App {
 
     @ViewBuilder private var root: some View {
         #if DEBUG
-        if let mode = UserDefaults.standard.string(forKey: "sampleHermes") { SampleHermes(mode: mode) } else if HermesDirect.fake != nil {
+        if let mode = UserDefaults.standard.string(forKey: "sampleHermes") { SampleHermes(mode: mode) } else if HermesDirect.fake != nil, UserDefaults.standard.bool(forKey: "hermesFakeHome") {
+            // `-hermesFakeHome YES`: the start screen against the fake Hermes, with the sample cards.
+            HermesHomeScreen().onAppear { HermesHome.shared.preview(.hermes, macBack: false) }
+        } else if HermesDirect.fake != nil {
             // With `-draft.hermes TEXT` sends it at once, in a new chat.
             NavigationStack { HermesScreen(sendDraft: !((UserDefaults.standard.string(forKey: "draft.hermes") ?? "").isEmpty)) }
         } else if UserDefaults.standard.string(forKey: "sampleComposer") != nil { SampleComposer() } else if UserDefaults.standard.bool(forKey: "sampleNotes") { SampleNotes() } else if UserDefaults.standard.bool(forKey: "sampleZurs") { SampleZurs() } else if UserDefaults.standard.bool(forKey: "sampleSettings") {

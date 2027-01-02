@@ -76,6 +76,17 @@ import SwiftUI
         busy = true
     }
 
+    /// The start screen's send, in the background: into `chat`, or a chat of its own when nil (never the newest one).
+    /// Returns the chat. Throws before anything went, so the caller puts the text back.
+    static func post(_ text: String, to chat: String?) async throws -> String {
+        if HermesDirect.shared.configured { return try await HermesDirect.shared.send(chat: chat, new: chat == nil, text: text, images: []) }
+        var id = chat
+        if id == nil { id = try await MacClient.shared.request(["type": .string("ui.hermes.new")]).chat }
+        guard let id else { throw HermesFailure("Der Mac hat keinen neuen Chat angelegt") }
+        _ = try await MacClient.shared.request(["type": .string("ui.hermes.send"), "chat": .string(id), "text": .string(text)])
+        return id
+    }
+
     func newChat() async throws {
         if direct { return show(HermesDirect.shared.newChat()) }
         let reply = try await MacClient.shared.request(["type": .string("ui.hermes.new")])
@@ -265,7 +276,7 @@ struct HermesScreen: View {
         }
         .onDisappear { feed.stop(); mac.hermesShown = false }
         // The busy light and notifications open a chat through `mac.hermesChat`, and read it to know which one shows.
-        .onChange(of: feed.chat) { _, chat in mac.hermesChat = chat }
+        .onChange(of: feed.chat) { _, chat in mac.hermesChat = chat; home.seen(chat) }
         .onChange(of: mac.hermesChat) { _, chat in if let chat, chat != feed.chat { feed.show(chat) } }
     }
 

@@ -5,6 +5,18 @@ import Foundation
 /// sessions are tabs, and Hermes' answers as the same chat lines the Mac's daemon serves (hermes.rs), so the chat
 /// screen reads both alike. Linked into the Mac's tests (apps/macos/Tests/ZurafaTests/HermesRules.swift).
 enum HermesRules {
+    enum Target: Equatable { case fresh, chat(String), closed, newest }
+
+    /// Where a message (or a read) goes, so it never lands in another chat than the one meant. `new`: a chat of its
+    /// own. A chat asked for: exactly that one while this iPhone knows it (listed, the pending one, or with lines or a
+    /// run here though Hermes' list doesn't have it yet), `closed` once it was hidden or is unknown. Nothing asked: the newest.
+    static func target(asked: String?, new: Bool, pending: String?, shown: [String], known: Set<String>, hidden: Set<String>) -> Target {
+        if new { return .fresh }
+        guard let asked else { return .newest }
+        if asked == pending || shown.contains(asked) || (known.contains(asked) && !hidden.contains(asked)) { return .chat(asked) }
+        return .closed
+    }
+
     /// A chat's first line, as `zurafa-orch follow` starts one.
     static let mode = #"{"kind":"mode","mode":"full"}"#
     static let unreachableText = "Hermes ist nicht erreichbar. Ist Tailscale an?"

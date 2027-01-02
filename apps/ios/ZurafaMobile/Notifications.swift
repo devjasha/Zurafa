@@ -37,6 +37,10 @@ final class Notifications: NSObject, UIApplicationDelegate, UNUserNotificationCe
 
     /// Asks once, after the first connection to a Mac, when the notifications make sense.
     static func enable() {
+        #if DEBUG
+        // Against the fake Hermes (`-hermesFake`): its alert would hold the simulator's shots.
+        if HermesDirect.fake != nil { return }
+        #endif
         Task {
             guard (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) == true else { return }
             await UIApplication.shared.registerForRemoteNotifications()

@@ -254,3 +254,42 @@ enum HomeSide: String {
     static let key = "homeSide"
     case mac, hermes
 }
+
+/// The start screen's "Letzte Chats" bar and "Senden an" chips (HermesHomeScreen). A message sent there goes in the
+/// background and opens no chat; a mark says what came while the chat wasn't on screen, until it is opened.
+enum HermesRecent {
+    /// What a chat holds that the user hasn't seen: an answer, or a run that failed or was interrupted (its retry link is in the chat).
+    enum Mark: String { case new, failed }
+    enum Status: Equatable { case working, failed, new, none }
+    /// How a run's end is told: a notification with the app away, a toast in front, nothing for the chat on screen.
+    enum Notice: Equatable { case notification, toast, none }
+
+    static let count = 5
+    /// A picked chat stays the target this long, then "Neuer Chat" again.
+    static let targetFor: TimeInterval = 600
+
+    /// The bar: the newest chats with a session, without those taken off it here (nothing changes in Hermes).
+    static func bar(_ chats: [HermesChatTab], hidden: Set<String>) -> [HermesChatTab] {
+        Array(chats.filter { !$0.id.hasPrefix("new-") && !hidden.contains($0.id) }.prefix(count))
+    }
+
+    static func status(busy: Bool, mark: Mark?) -> Status {
+        busy ? .working : mark == .failed ? .failed : mark == .new ? .new : .none
+    }
+
+    /// Where the next message goes; nil is a chat of its own (never the newest one). A pick lapses after `targetFor`,
+    /// or once its chat left the list (closed: sending there would fail).
+    static func target(_ picked: String?, at: Date?, now: Date, chats: [HermesChatTab]) -> String? {
+        guard let picked, let at, now.timeIntervalSince(at) < targetFor, chats.contains(where: { $0.id == picked }) else { return nil }
+        return picked
+    }
+
+    /// The chips after "Neuer Chat": the two newest of the bar, and the target when it is older.
+    static func chips(_ bar: [HermesChatTab], target: String?) -> [HermesChatTab] {
+        let two = Array(bar.prefix(2))
+        guard let target, !two.contains(where: { $0.id == target }), let t = bar.first(where: { $0.id == target }) else { return two }
+        return two + [t]
+    }
+
+    static func notice(active: Bool, onScreen: Bool) -> Notice { !active ? .notification : onScreen ? .none : .toast }
+}

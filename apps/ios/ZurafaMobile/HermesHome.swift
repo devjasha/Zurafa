@@ -26,6 +26,15 @@ import UserNotifications
     /// false after "Push-Verbindung trennen" (HermesTrust.connected).
     @Published private(set) var connected = HermesTrust.connected()
     @Published private(set) var notice = UserDefaults.standard.bool(forKey: noticeKey)
+    /// "Letzte Chats": chat → HermesRecent.Mark, until the chat is opened; and the chats taken off the bar. This iPhone only.
+    static let marksKey = "hermesMarks"
+    static let barHiddenKey = "hermesBarHidden"
+    @Published private(set) var marks = UserDefaults.standard.dictionary(forKey: marksKey) as? [String: String] ?? [:]
+    @Published private(set) var barHidden = UserDefaults.standard.stringArray(forKey: barHiddenKey) ?? []
+    /// The run that just ended, while the start screen shows (its toast).
+    @Published var finished: HermesFinished?
+    /// The start screen is up: a run's end in front is its toast, not a banner.
+    var dashboard = false
     private var keyboard = false
     private var pathChanged = true
 
@@ -195,6 +204,39 @@ import UserNotifications
         UserDefaults.standard.set(Array(started.suffix(100)), forKey: Self.liveStartedKey)
     }
 
+    // MARK: "Letzte Chats"
+
+    /// A run ended in `chat`: marked until opened, unless it is on screen; back on the bar if it was taken off.
+    func ended(_ chat: String, failed: Bool, onScreen: Bool) {
+        guard !onScreen else { return seen(chat) }
+        marks[chat] = (failed ? HermesRecent.Mark.failed : .new).rawValue
+        barHidden.removeAll { $0 == chat }
+        saveRecent()
+    }
+
+    func toast(_ f: HermesFinished) { if dashboard { finished = f } }
+
+    /// Opened, or "Als gelesen".
+    func seen(_ chat: String?) {
+        guard let chat, marks[chat] != nil else { return }
+        marks[chat] = nil
+        saveRecent()
+    }
+
+    func hideFromBar(_ chat: String) {
+        barHidden = Array((barHidden + [chat]).suffix(100))
+        saveRecent()
+    }
+
+    func mark(_ chat: String) -> HermesRecent.Mark? { marks[chat].flatMap(HermesRecent.Mark.init) }
+
+    private func saveRecent() {
+        // shortcut: marks of chats closed elsewhere stay; a few bytes each, cut at 200.
+        if marks.count > 200 { marks = Dictionary(uniqueKeysWithValues: marks.prefix(200).map { ($0.key, $0.value) }) }
+        UserDefaults.standard.set(marks, forKey: Self.marksKey)
+        UserDefaults.standard.set(barHidden, forKey: Self.barHiddenKey)
+    }
+
     #if DEBUG
     /// For screenshots without Hermes: `-sampleLive FILE`, a JSON list of {"task", "block", "allowed"?}, starts each block as
     /// a Live Activity here and mutes the tasks with "allowed": false.
@@ -226,14 +268,24 @@ import UserNotifications
     #endif
 }
 
+/// A run that ended, for the start screen's toast.
+struct HermesFinished: Equatable {
+    let chat: String
+    let title: String
+    let text: String
+    let failed: Bool
+    var id = UUID()
+}
+
 /// The Hermes start screen: the app when only Hermes answers (greyed out from the cache when nothing does). Title, the
 /// two connections, the task pill, Hermes' widgets and a composer; Zurs, panes and the team are left out, not listed as errors.
 struct HermesHomeScreen: View {
-    enum Route: Hashable { case chat(String?, send: Bool), chats, tasks }
+    enum Route: Hashable { case chat(String?), chats, tasks }
     @ObservedObject private var home = HermesHome.shared
     @ObservedObject private var tasks = HermesTasksFeed.shared
     @ObservedObject private var mac = MacClient.shared
     @ObservedObject private var connection = HermesConnection.shared
+    @ObservedObject private var direct = HermesDirect.shared
     @AppStorage(HermesButton.nameKey) private var name = "Hermes"
     @AppStorage(HermesButton.avatarKey) private var avatar = ""
     @AppStorage(HermesButton.colorKey) private var color = ""
@@ -244,6 +296,14 @@ struct HermesHomeScreen: View {
     @State private var chats: [HermesChatTab] = []
     @State private var info = false
     @State private var settings = false
+    /// "Senden an": the chat picked and when (HermesRecent.target); none is a chat of its own.
+    @State private var pickedChat: String?
+    @State private var pickedAt: Date?
+    /// The last background send: the next waits for it.
+    @State private var sending: Task<Void, Never>?
+    /// The chat last sent to, outlined in the bar.
+    @State private var hot: String?
+    @State private var problem: String?
     @Environment(\.scenePhase) private var phase
 
     private var offline: Bool { home.mode == .offline }
@@ -265,6 +325,7 @@ struct HermesHomeScreen: View {
                         Spacer(minLength: 0)
                     }
                     HermesTaskPill { path.append(.tasks) }
+                    recent
                     if connection.status == .recopy {
                         Button { info = true } label: {
                             Label("Token geändert · Hermes-Verbindung neu kopieren", systemImage: "exclamationmark.arrow.circlepath").font(.footnote)
@@ -278,8 +339,8 @@ struct HermesHomeScreen: View {
                     }
                 }
                 .padding(.horizontal, 16).padding(.top, 8)
-                // Room under the last card: its Erlauben stays clear of the composer.
-                .padding(.bottom, 80)
+                // Room under the last card: its Erlauben stays clear of the composer and "Senden an".
+                .padding(.bottom, bar.isEmpty ? 80 : 120)
                 .saturation(offline ? 0 : 1).opacity(offline ? 0.55 : 1)
             }
             // `-sampleBottom YES`: shots of the last cards.
@@ -288,10 +349,15 @@ struct HermesHomeScreen: View {
             .refreshable { await reload() }
             .safeAreaInset(edge: .top) { banner }
             .safeAreaInset(edge: .bottom) {
-                PhoneComposer(draft: $draft, focus: $composing, placeholder: "Message \(name)…", pane: HermesDirect.pane, caption: tasks.route,
-                              send: { path.append(.chat(nil, send: true)) }) { EmptyView() }
-                    .disabled(offline)
-                    .padding(.horizontal, 12).padding(.bottom, 8)
+                VStack(alignment: .leading, spacing: 6) {
+                    if let problem { Text(problem).font(.footnote).foregroundStyle(.red).padding(.horizontal, 10) }
+                    if !bar.isEmpty { targets }
+                    // Sends in the background: no chat opens (send()).
+                    PhoneComposer(draft: $draft, focus: $composing, placeholder: "Message \(name)…", pane: HermesDirect.pane, caption: tasks.route,
+                                  send: send) { EmptyView() }
+                }
+                .disabled(offline)
+                .padding(.horizontal, 12).padding(.bottom, 8)
             }
             .toolbar {
                 // Opened from the sessions' Hermes button (the Mac in reach): the way back to them.
@@ -307,8 +373,8 @@ struct HermesHomeScreen: View {
             }
             .navigationDestination(for: Route.self) { route in
                 switch route {
-                case .chat(let chat, let send): HermesScreen(chat: chat, sendDraft: send)
-                case .chats: HermesChatList(chats: chats, current: nil, pick: { path.append(.chat($0, send: false)) }, close: nil)
+                case .chat(let chat): HermesScreen(chat: chat)
+                case .chats: HermesChatList(chats: chats, current: nil, pick: { path.append(.chat($0)) }, close: nil)
                     .task { chats = await HermesDirect.shared.chatList() }
                 case .tasks: HermesTasksView()
                 }
@@ -316,19 +382,190 @@ struct HermesHomeScreen: View {
             .sheet(isPresented: $info) { HermesInfo() }
             .sheet(isPresented: $settings) { SettingsView() }
         }
+        .overlay(alignment: .top) {
+            if let f = home.finished { toast(f).transition(.move(edge: .top).combined(with: .opacity)) }
+        }
+        .animation(.snappy, value: home.finished)
+        // Gone after 4 s (longer with VoiceOver, which reads it out); the bar keeps the mark.
+        .task(id: home.finished?.id) {
+            guard let f = home.finished else { return }
+            AccessibilityNotification.Announcement("\(f.title.isEmpty ? name : f.title): \(f.text)").post()
+            try? await Task.sleep(for: .seconds(UIAccessibility.isVoiceOverRunning ? 10 : 4))
+            if home.finished?.id == f.id { home.finished = nil }
+        }
+        #if DEBUG
+        // `-hermesFakeSend "a|chat>b"`: types and sends each right after the other, as quick taps would (shots against
+        // `-hermesFake`); "chat>" picks that chat first, as its chip or "Hier antworten" does.
+        .task {
+            guard let all = UserDefaults.standard.string(forKey: "hermesFakeSend") else { return }
+            try? await Task.sleep(for: .seconds(3))
+            for item in all.split(separator: "|").map(String.init) {
+                let parts = item.split(separator: ">", maxSplits: 1).map(String.init)
+                if parts.count == 2 { pick(parts[0]) }
+                draft = parts.last ?? ""
+                send()
+            }
+            // `-hermesFakeOpen YES`: then opens the chat the last one went to, as a tap on the bar does.
+            await sending?.value
+            if UserDefaults.standard.bool(forKey: "hermesFakeOpen"), let hot { open(hot) }
+        }
+        #endif
+        .onAppear { home.dashboard = true }
+        .onDisappear { home.dashboard = false; home.finished = nil }
         .task(id: phase) { if phase == .active { await reload() } }
+        // A run started or ended: the bar's status, and the title Hermes may have given it.
+        .task(id: direct.working) { chats = await direct.chatList() }
         // From the "wartet auf Freigabe" notification: ⓘ at the Live Activities, right here.
         // A notification or the busy light opens a chat here too.
         .task(id: mac.hermesOpen) {
             guard mac.hermesOpen else { return }
             mac.hermesOpen = false
-            path = [.chat(mac.hermesChat, send: false)]
+            path = [.chat(mac.hermesChat)]
         }
     }
 
     private func reload() async {
+        chats = await direct.chatList()
+        await direct.preload(bar.map(\.id))
         await tasks.load()
         await home.refreshWidgets(tasks.runs)
+    }
+
+    // MARK: Sent in the background, and "Letzte Chats"
+
+    private var bar: [HermesChatTab] { HermesRecent.bar(chats, hidden: Set(home.barHidden)) }
+    private var target: String? { HermesRecent.target(pickedChat, at: pickedAt, now: .now, chats: chats) }
+    private func busy(_ c: HermesChatTab) -> Bool { c.busy || direct.working.contains(c.id) || mac.hermes?.working?.contains(c.id) == true }
+
+    private func open(_ chat: String) {
+        if hot == chat { hot = nil }
+        path.append(.chat(chat))
+    }
+
+    /// The field empties and no chat opens: Hermes answers in the background, the bar shows it. Sends go one after the
+    /// other (two quick "Neuer Chat" make two chats); one that fails puts its text back, with the line why.
+    private func send() {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        let to = target
+        draft = ""
+        (pickedChat, pickedAt) = (nil, nil)
+        let before = sending
+        sending = Task {
+            await before?.value
+            do {
+                (hot, problem) = (try await HermesFeed.post(text, to: to), nil)
+            } catch {
+                problem = error.localizedDescription
+                // Typed on meanwhile: that stays, after the text that didn't go.
+                draft = draft.isEmpty ? text : text + "\n\n" + draft
+                if let to { (pickedChat, pickedAt) = (to, .now) }
+            }
+            chats = await direct.chatList()
+        }
+    }
+
+    private func pick(_ chat: String?) { (pickedChat, pickedAt) = (chat, chat == nil ? nil : .now) }
+
+    /// "Senden an": Neuer Chat or one of the newest; a chat Hermes still answers in can't take another message yet.
+    private var targets: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                Text("Senden an").font(.caption).foregroundStyle(.secondary)
+                targetChip("Neuer Chat", id: nil, busy: false)
+                ForEach(HermesRecent.chips(bar, target: target)) { targetChip($0.title, id: $0.id, busy: busy($0)) }
+            }
+            .padding(.horizontal, 10).padding(.vertical, 5)
+        }
+        // Cards scroll under it, as under the composer.
+        .background(.regularMaterial, in: Capsule())
+    }
+
+    private func targetChip(_ title: String, id: String?, busy: Bool) -> some View {
+        let on = target == id
+        return Button { pick(id) } label: {
+            HStack(spacing: 4) {
+                if on { Image(systemName: "checkmark") } else if busy { ProgressView().controlSize(.mini) }
+                Text(verbatim: title).lineLimit(1)
+            }
+            .font(.caption).frame(maxWidth: 150)
+        }
+        .buttonStyle(.bordered).controlSize(.mini).buttonBorderShape(.capsule)
+        .tint(on ? .accentColor : .secondary)
+        .disabled(busy)
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityHint(busy ? "Hermes antwortet dort noch" : "")
+    }
+
+    @ViewBuilder private var recent: some View {
+        let bar = bar
+        if !bar.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Letzte Chats").font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Button("Alle") { path.append(.chats) }.font(.subheadline)
+                }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) { ForEach(bar) { recentCard($0) } }
+                }
+                .scrollClipDisabled()
+            }
+        }
+    }
+
+    private func recentCard(_ c: HermesChatTab) -> some View {
+        let busy = busy(c), mark = home.mark(c.id)
+        let said = direct.lastAnswer(in: c.id)?.split(whereSeparator: \.isNewline).first.map(String.init)
+        return Button { open(c.id) } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(verbatim: c.title).font(.footnote.weight(.semibold)).lineLimit(1)
+                Text(verbatim: said ?? " ").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                status(HermesRecent.status(busy: busy, mark: mark), chat: c.id).font(.caption2)
+            }
+            .frame(width: 132, alignment: .leading).padding(10)
+            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay { if c.id == hot { RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.tint, lineWidth: 1.5) } }
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button("Öffnen", systemImage: "bubble.left") { open(c.id) }
+            Button("Hier antworten", systemImage: "arrowshape.turn.up.left") { pick(c.id); composing = true }.disabled(busy)
+            if mark != nil { Button("Als gelesen", systemImage: "checkmark") { home.seen(c.id) } }
+            Button("Aus Leiste entfernen", systemImage: "xmark") { home.hideFromBar(c.id) }
+        }
+        .accessibilityHint("Öffnet den Chat")
+    }
+
+    @ViewBuilder private func status(_ s: HermesRecent.Status, chat: String) -> some View {
+        switch s {
+        case .working:
+            HStack(spacing: 4) {
+                ProgressView().controlSize(.mini)
+                Text("arbeitet")
+                if let at = direct.started(chat) { Text(at, style: .timer).monospacedDigit() }
+            }
+            .foregroundStyle(.tint)
+        case .new: Label("Neu", systemImage: "circle.fill").foregroundStyle(.green)
+        case .failed: Label("Fehler", systemImage: "exclamationmark.circle.fill").foregroundStyle(.red)
+        case .none: Text(verbatim: " ")
+        }
+    }
+
+    private func toast(_ f: HermesFinished) -> some View {
+        HStack(spacing: 10) {
+            PixelAvatarView(avatar: avatar, color: color).frame(width: 28, height: 28)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(verbatim: f.title.isEmpty ? name : f.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                Text(verbatim: f.text).font(.caption).foregroundStyle(f.failed ? Color.red : .secondary).lineLimit(2)
+            }
+            Spacer(minLength: 0)
+            Button("Öffnen") { home.finished = nil; path = [.chat(f.chat)] }.font(.subheadline.weight(.semibold))
+        }
+        .padding(12)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .shadow(color: .black.opacity(0.2), radius: 10, y: 4)
+        .padding(.horizontal, 12).padding(.top, 4)
     }
 
     @ViewBuilder private var banner: some View {

@@ -373,7 +373,12 @@ extension MacClient {
         for (key, value) in [(HermesButton.nameKey, m.name), (HermesButton.avatarKey, m.avatar), (HermesButton.colorKey, m.color)] {
             if let value, value != UserDefaults.standard.string(forKey: key) { UserDefaults.standard.set(value, forKey: key) }
         }
-        guard let done = m.done, UIApplication.shared.applicationState == .active, !(hermesShown && hermesChat == done.chat) else { return }
+        guard let done = m.done else { return }
+        let onScreen = hermesShown && hermesChat == done.chat
+        HermesHome.shared.ended(done.chat, failed: done.failed, onScreen: onScreen)
+        guard UIApplication.shared.applicationState == .active, !onScreen else { return }
+        // The Hermes start screen says it itself, with "Öffnen".
+        if HermesHome.shared.dashboard { return HermesHome.shared.toast(HermesFinished(chat: done.chat, title: done.title, text: done.text, failed: done.failed)) }
         let content = UNMutableNotificationContent()
         content.title = m.name ?? "Hermes"
         content.subtitle = done.failed ? "Failed · \(done.title)" : done.title
