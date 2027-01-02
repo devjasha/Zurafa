@@ -16,7 +16,9 @@ import UserNotifications
     static let liveStartedKey = "hermesLiveStarted"
     /// Live Activities Hermes started through the relay for a pair not allowed (ended at once): their "Allow?" cards.
     static let pushedKey = "hermesLivePushed"
-    static let notifyDeclinedKey = "hermesNotifyDeclined"
+    /// Tasks declined. The ids declined before approvals were per task (`hermesNotifyDeclined`) expire: they name no task,
+    /// and asking again shows nothing until allowed.
+    static let notifyDeclinedKey = "hermesNotifyDeclinedTasks"
     /// Pairs whose ending said so in a notification, and when (HermesPushed.notice).
     static let noticedKey = "hermesLiveNoticed"
     static let noticeTimesKey = "hermesLiveNoticeTimes"
@@ -35,19 +37,21 @@ import UserNotifications
     @Published private(set) var liveDeclined: [String] = UserDefaults.standard.stringArray(forKey: liveDeclinedKey) ?? []
     @Published private(set) var pushed: [String: HermesSighting] =
         (UserDefaults.standard.data(forKey: pushedKey)).flatMap { try? JSONDecoder().decode([String: HermesSighting].self, from: $0) } ?? [:]
-    /// Notifications allowed, as [id, task]: in the App Group, where the notification service extension checks them.
-    @Published private(set) var notifyAdded: [[String]] = HermesNotify.added()
+    /// Tasks whose notifications are allowed: in the App Group, where the notification service extension checks them.
+    @Published private(set) var notifyTasks: [String] = HermesNotify.tasks()
     @Published private(set) var notifyDeclined: [String] = UserDefaults.standard.stringArray(forKey: notifyDeclinedKey) ?? []
     /// [id, task, title] the extension met without an approval; read again whenever the start screen shows.
     @Published private(set) var notifyUnasked: [[String]] = HermesNotify.unasked()
     /// The "wartet auf Freigabe" notification was tapped: the Hermes screen opens ⓘ at the Live Activities.
     @Published var liveAsksOpen = false
+    /// A "nicht freigegeben" notification was tapped: its [id, task, title], asked in a sheet over whatever shows.
+    @Published var notifyAsk: [String]?
     private var keyboard = false
     private var pathChanged = true
 
     var mode: HermesHomeMode { change.shown }
     var cards: [HermesCard] {
-        notifyAsks.map { .approveNotify(id: $0[0], task: $0[1], title: $0[2]) }
+        notifyAsks.map { .approveNotify(task: $0[1], title: $0[2]) }
             + HermesWidgets.board(Array(sightings.values) + pushed.values, added: added, declined: Set(declined), liveAdded: liveAdded, liveDeclined: Set(liveDeclined))
     }
 
@@ -56,10 +60,10 @@ import UserNotifications
         HermesWidgets.asks(Array(sightings.values) + pushed.values, added: added, declined: Set(declined), liveAdded: liveAdded, liveDeclined: Set(liveDeclined))
     }
 
-    /// The notification asks still open, newest first.
+    /// The notification asks still open, newest first, one per task.
     var notifyAsks: [[String]] {
-        let asked = Set(notifyAdded.compactMap(\.first)).union(notifyDeclined)
-        return notifyUnasked.reversed().filter { $0.count == 3 && !asked.contains($0[0]) }
+        let asked = Set(notifyTasks).union(notifyDeclined)
+        return notifyUnasked.reversed().filter { $0.count == 3 && !asked.contains($0[1]) }
     }
 
     private static var cacheURL: URL { FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("hermes-widgets.json") }
@@ -67,6 +71,12 @@ import UserNotifications
     init() {
         let last = HermesHomeMode(rawValue: UserDefaults.standard.string(forKey: Self.lastKey) ?? "") ?? .normal
         change = HermesHomeSwitch(last: last, key: HermesDirect.shared.configured)
+        // Once: the [id, task] approvals become tasks (HermesNotify.tasks already reads both), the old id declines expire.
+        if HermesNotify.store?.object(forKey: HermesNotify.addedKey) != nil {
+            HermesNotify.store?.set(notifyTasks, forKey: HermesNotify.tasksKey)
+            HermesNotify.store?.removeObject(forKey: HermesNotify.addedKey)
+        }
+        UserDefaults.standard.removeObject(forKey: "hermesNotifyDeclined")
         if let data = try? Data(contentsOf: Self.cacheURL), let s = try? JSONDecoder().decode([String: HermesSighting].self, from: data) { sightings = s }
         let center = NotificationCenter.default
         center.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main) { _ in MainActor.assumeIsolated { HermesHome.shared.keyboard = true } }
@@ -203,13 +213,34 @@ import UserNotifications
 
     func readNotifyAsks() { notifyUnasked = HermesNotify.unasked() }
 
-    /// Allows (or with `allow` false, declines) Hermes' notifications of this id from this task.
-    func notify(_ id: String, task: String, allow: Bool) {
-        notifyAdded.removeAll { $0.first == id }
-        if allow { notifyAdded.append([id, task]) } else if !notifyDeclined.contains(id) { notifyDeclined.append(id) }
-        if allow { notifyDeclined.removeAll { $0 == id } }
-        HermesNotify.store?.set(notifyAdded, forKey: HermesNotify.addedKey)
+    /// Allows (or with `allow` false, declines) Hermes' notifications from this task.
+    func notify(_ task: String, allow: Bool) {
+        notifyTasks.removeAll { $0 == task }
+        notifyDeclined.removeAll { $0 == task }
+        if allow { notifyTasks.append(task) } else { notifyDeclined.append(task) }
+        HermesNotify.store?.set(notifyTasks, forKey: HermesNotify.tasksKey)
         UserDefaults.standard.set(notifyDeclined, forKey: Self.notifyDeclinedKey)
+    }
+
+    /// Erlauben in the sheet of a tapped "nicht freigegeben": allows the task, and shows again what its grey notifications
+    /// held (the newest 3, exactly this task, as the extension draws them now) in place of the grey ones.
+    func allowAsked(_ task: String) async {
+        notify(task, allow: true)
+        let center = UNUserNotificationCenter.current()
+        let delivered = await center.deliveredNotifications().map { (id: $0.request.identifier, date: $0.date, info: $0.request.content.userInfo) }
+        for (id, shown) in HermesNotify.catchUp(delivered, task: task) {
+            guard let old = delivered.first(where: { $0.id == id }) else { continue }
+            let note = UNMutableNotificationContent()
+            (note.title, note.subtitle, note.body, note.categoryIdentifier) = (shown.title, shown.subtitle, shown.body, shown.category)
+            note.userInfo = old.info.filter { $0.key as? String != HermesNotify.askKey }
+            center.removeDeliveredNotifications(withIdentifiers: [id])
+            try? await center.add(UNNotificationRequest(identifier: id + "-allowed", content: note, trigger: nil))
+        }
+    }
+
+    /// A tap on a Hermes notification: the Hermes start screen from now on, when it can show anything (a key here).
+    func showHermes() {
+        if HermesDirect.shared.configured { UserDefaults.standard.set(HomeSide.hermes.rawValue, forKey: HomeSide.key) }
     }
 
     private func save(added: [[String]], declined: [String], live: Bool) {
@@ -274,7 +305,7 @@ import UserNotifications
         if sightings.isEmpty { (sightings, added) = (HermesSamples.sightings, HermesSamples.added) }
         HermesNotify.remember(["mails", "Mails heute", "3 wichtige Mails"])
         notifyUnasked = HermesNotify.unasked()
-        notify("losgehen", task: "Termine", allow: true)
+        notify("Termine", allow: true)
         let l = HermesLive(id: "paket", start: Date(), end: Date().addingTimeInterval(3600),
                            body: .card(HermesLiveCard(title: "Paket kommt", symbol: "shippingbox.fill", tint: "orange", lines: ["Zustellung 14–16 Uhr"], value: .steps(3, of: 4))))
         pushed = ["push:paket": HermesSighting(session: "push:paket", title: "Sendungsverfolgung", started: nil, found: .none, live: .live(l))]
@@ -313,6 +344,7 @@ struct HermesHomeScreen: View {
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    HomeSidePicker()
                     HStack(spacing: 12) {
                         PixelAvatarView(avatar: avatar, color: color).frame(width: 44, height: 44)
                         Text(name).font(.largeTitle.bold()).lineLimit(1)
@@ -366,6 +398,8 @@ struct HermesHomeScreen: View {
             .sheet(isPresented: $settings) { SettingsView() }
         }
         .task(id: phase) { if phase == .active { await reload() } }
+        // From the "wartet auf Freigabe" notification: ⓘ at the Live Activities, right here.
+        .task(id: home.liveAsksOpen) { if home.liveAsksOpen { info = true } }
         // A notification or the busy light opens a chat here too.
         .task(id: mac.hermesOpen) {
             guard mac.hermesOpen else { return }
@@ -499,14 +533,14 @@ struct HermesCardView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding(12)
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.secondary.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
-        case .approveNotify(let id, let task, let title):
+        case .approveNotify(let task, let title):
             VStack(alignment: .leading, spacing: 8) {
                 // The title comes from the push: quoted and grey, never as the app's own words.
                 Label { Text(verbatim: "Neue Mitteilung ") + Text(verbatim: "„\(title)“").foregroundStyle(.secondary) + Text(verbatim: " von \(task)") } icon: { Image(systemName: "bell.badge") }.font(.subheadline)
-                Text(verbatim: "Mitteilungen dieser Art von Hermes zeigen?").font(.footnote).foregroundStyle(.secondary)
+                Text(verbatim: "Mitteilungen dieser Aufgabe von Hermes zeigen?").font(.footnote).foregroundStyle(.secondary)
                 HStack {
-                    Button("Erlauben") { home.notify(id, task: task, allow: true) }.buttonStyle(.borderedProminent)
-                    Button("Nicht jetzt") { home.notify(id, task: task, allow: false) }.buttonStyle(.bordered)
+                    Button("Erlauben") { home.notify(task, allow: true) }.buttonStyle(.borderedProminent)
+                    Button("Nicht jetzt") { home.notify(task, allow: false) }.buttonStyle(.bordered)
                 }
                 .controlSize(.small)
             }
@@ -564,18 +598,18 @@ struct HermesInfo: View {
                         VStack(alignment: .leading, spacing: 6) {
                             (Text(verbatim: "„\(ask[2])“").foregroundStyle(.secondary) + Text(verbatim: " von \(ask[1])")).font(.subheadline)
                             HStack {
-                                Button("Erlauben") { home.notify(ask[0], task: ask[1], allow: true) }.buttonStyle(.borderedProminent)
-                                Button("Nicht jetzt") { home.notify(ask[0], task: ask[1], allow: false) }.buttonStyle(.bordered)
+                                Button("Erlauben") { home.notify(ask[1], allow: true) }.buttonStyle(.borderedProminent)
+                                Button("Nicht jetzt") { home.notify(ask[1], allow: false) }.buttonStyle(.bordered)
                             }
                             .controlSize(.small)
                         }
                     }
-                    ForEach(home.notifyAdded, id: \.self) { pair in
-                        LabeledContent(pair.first ?? "", value: pair.last ?? "")
-                            .swipeActions { Button("Entfernen", role: .destructive) { home.notify(pair[0], task: pair[1], allow: false) } }
+                    ForEach(home.notifyTasks, id: \.self) { task in
+                        Label { Text(verbatim: task) } icon: { Image(systemName: "bell") }
+                            .swipeActions { Button("Entfernen", role: .destructive) { home.notify(task, allow: false) } }
                     }
                 } header: { Text("Mitteilungen von Hermes") } footer: {
-                    Text("Eine Aufgabe schickt sie mit `zurafa-live-send notify`. Eine neue fragt erst; bis dahin zeigt das iPhone nur „Hermes · nicht freigegeben“. Erlaubte stehen hier; zum Entfernen wischen.")
+                    Text("Eine Aufgabe schickt sie mit `zurafa-live-send notify`. Eine neue fragt erst; bis dahin zeigt das iPhone nur „Hermes · nicht freigegeben“. Die Freigabe gilt für die ganze Aufgabe: Erlaubte Aufgaben dürfen dir beliebige Texte schicken. Erlaubte stehen hier; zum Entfernen wischen.")
                 }
                 .onAppear { home.readNotifyAsks() }
                 Section {
@@ -617,6 +651,59 @@ struct HermesInfo: View {
                 if let to { try? await Task.sleep(for: .seconds(1)); scroll.scrollTo(to, anchor: .top) }
             }
         } }
+    }
+}
+
+/// The sheet a tap on "Hermes · nicht freigegeben" opens, over whatever shows: the task and the first title, in the app
+/// only (quoted and grey: both come from the push), Erlauben or Nicht jetzt.
+struct HermesNotifyAsk: View {
+    let ask: [String]
+    @ObservedObject private var home = HermesHome.shared
+    @Environment(\.dismiss) private var dismiss
+    @State private var declined = false
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 12) {
+                Label { Text(verbatim: "Neue Mitteilungen von der Aufgabe ") + Text(verbatim: "„\(ask[1])“").foregroundStyle(.secondary) } icon: { Image(systemName: "bell.badge") }
+                    .font(.headline)
+                if !ask[2].isEmpty { Text(verbatim: "Erste: „\(ask[2])“").foregroundStyle(.secondary) }
+                Text(verbatim: "Mitteilungen dieser Aufgabe von Hermes zeigen? Die Freigabe gilt für die ganze Aufgabe: Sie darf dir dann beliebige Texte schicken.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                if declined {
+                    Label { Text(verbatim: "Nicht erlaubt. In ⓘ wieder erlaubbar.") } icon: { Image(systemName: "info.circle") }.font(.footnote)
+                } else {
+                    HStack {
+                        Button { Task { await home.allowAsked(ask[1]); dismiss() } } label: { Text(verbatim: "Erlauben") }.buttonStyle(.borderedProminent)
+                        Button { home.notify(ask[1], allow: false); declined = true } label: { Text(verbatim: "Nicht jetzt") }.buttonStyle(.bordered)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(20)
+            .navigationTitle(Text(verbatim: "Hermes · nicht freigegeben"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+        .presentationDetents([.medium])
+    }
+}
+
+/// The "Mac | Hermes" switch. With only Hermes in reach the Mac side says so (⚠︎) and tapping it tries the Mac again.
+struct HomeSidePicker: View {
+    @AppStorage(HomeSide.key) private var side = HomeSide.mac
+    @ObservedObject private var home = HermesHome.shared
+    @AppStorage(HermesButton.nameKey) private var name = "Hermes"
+
+    var body: some View {
+        Picker(selection: Binding(get: { home.mode != .normal ? .hermes : side }, set: { picked in
+            side = picked
+            if picked == .mac, home.mode != .normal { home.openZurafa() }
+        })) {
+            Text(verbatim: home.mode != .normal ? "Mac ⚠︎" : "Mac").tag(HomeSide.mac)
+            Text(verbatim: name).tag(HomeSide.hermes)
+        } label: { Text(verbatim: "Start screen") }
+        .pickerStyle(.segmented)
     }
 }
 

@@ -817,6 +817,8 @@ struct SampleHermes: View {
             switch mode {
             case "settings", "setup": NavigationStack { HermesSettings() }
             case "home", "home-offline", "home-macback": HermesHomeScreen()
+            // The app's own root, no Mac connection made: the "Mac | Hermes" switch and a notification tap's sheet.
+            case "root": RootView()
             case "tasks": NavigationStack { HermesTasksView() }
             case "job": NavigationStack { if let job = tasks.jobs.first(where: { $0.id == "j1" }) { HermesJobDetail(job: job) } }
             case "run": NavigationStack { if let run = tasks.runs.first { HermesRunScreen(run: run) } }
@@ -835,6 +837,9 @@ struct SampleHermes: View {
             if mode.hasPrefix("home") { HermesHome.shared.preview(mode == "home-offline" ? .offline : .hermes, macBack: mode == "home-macback") }
             if let c = UserDefaults.standard.string(forKey: "sampleConnection") { HermesConnection.shared.preview(c) }
             if UserDefaults.standard.bool(forKey: "sampleHermesAsks") { HermesHome.shared.previewAsks() }
+            // `-sampleNotifyTap FILE`: a push's JSON (the relay's notifyPush), tapped as Notifications does it.
+            if let file = UserDefaults.standard.string(forKey: "sampleNotifyTap"), let data = FileManager.default.contents(atPath: file),
+               let info = (try? JSONSerialization.jsonObject(with: data)) as? [AnyHashable: Any] { Notifications.openHermes(info) }
             // `-sampleApproveLive YES`: "Erlauben" on the pushed sample's card, which starts it again (HermesPushed.catchUp).
             if UserDefaults.standard.bool(forKey: "sampleApproveLive"), let s = HermesHome.shared.pushed["push:paket"] { HermesHome.shared.add("paket", from: s, live: true) }
         }

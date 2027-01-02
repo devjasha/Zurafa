@@ -279,6 +279,16 @@ final class HermesHomeTests: XCTestCase {
         XCTAssertEqual(k.shown, .normal)
     }
 
+    /// "Mac | Hermes": Hermes only when picked and the direct connection is set up; only Hermes in reach always shows it.
+    func testHomeSidePicksTheStartScreen() {
+        typealias S = HermesHomeSwitch
+        XCTAssertFalse(S.showsHermes(.normal, side: .mac, key: true))
+        XCTAssertTrue(S.showsHermes(.normal, side: .hermes, key: true), "Mac connected, Hermes picked")
+        XCTAssertFalse(S.showsHermes(.normal, side: .hermes, key: false), "no key here: the start screen would stay empty")
+        XCTAssertTrue(S.showsHermes(.hermes, side: .mac, key: true), "only Hermes in reach")
+        XCTAssertTrue(S.showsHermes(.offline, side: .mac, key: true))
+    }
+
     // MARK: The iPhone's sources
 
     /// A widget's `ask` only ever fills the draft: the grid's one callback sets the draft, and no line that reads `ask`

@@ -67,13 +67,19 @@ struct RootView: View {
     @AppStorage("macAddress") private var address = ""
     @ObservedObject private var mac = MacClient.shared
     @ObservedObject private var home = HermesHome.shared
+    @ObservedObject private var direct = HermesDirect.shared
+    @AppStorage(HomeSide.key) private var side = HomeSide.mac
     @Environment(\.colorScheme) private var scheme
     @State private var pairing: String?
 
     var body: some View {
         Group {
-            // Only Hermes in reach (or nothing, with Hermes set up here): the Hermes start screen.
-            if home.mode != .normal { HermesHomeScreen() } else if address.isEmpty { ConnectView() } else { SessionsView() }
+            // Only Hermes in reach (or nothing, with Hermes set up here), or Hermes picked in "Mac | Hermes": its start screen.
+            if HermesHomeSwitch.showsHermes(home.mode, side: side, key: direct.configured) { HermesHomeScreen() } else if address.isEmpty { ConnectView() } else { SessionsView() }
+        }
+        // A tapped "Hermes · nicht freigegeben": its approval, over whatever shows.
+        .sheet(isPresented: Binding(get: { home.notifyAsk != nil }, set: { if !$0 { home.notifyAsk = nil } })) {
+            if let ask = home.notifyAsk { HermesNotifyAsk(ask: ask) }
         }
         .onOpenURL { url in
             guard let pair = Self.pairAddress(url), pair != address else { return }

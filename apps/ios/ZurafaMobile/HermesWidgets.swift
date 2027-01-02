@@ -57,8 +57,8 @@ enum HermesCard: Equatable, Identifiable {
     case approve(HermesWidget, HermesSighting)
     /// A live activity id the user hasn't allowed yet: "New Live Activity … Show on the Lock Screen?".
     case approveLive(HermesLive, HermesSighting)
-    /// A notification Hermes sent for an id the user hasn't allowed (HermesNotify): "Neue Mitteilung … erlauben?".
-    case approveNotify(id: String, task: String, title: String)
+    /// A notification Hermes sent from a task the user hasn't allowed (HermesNotify): "Neue Mitteilung … erlauben?".
+    case approveNotify(task: String, title: String)
     case unreadable(HermesSighting)
 
     var id: String {
@@ -66,7 +66,7 @@ enum HermesCard: Equatable, Identifiable {
         case .widget(let w, _, _): "w:" + w.id
         case .approve(let w, _): "a:" + w.id
         case .approveLive(let l, _): "l:" + l.id
-        case .approveNotify(let id, _, _): "n:" + id
+        case .approveNotify(let task, _): "n:" + task
         case .unreadable(let s): "u:" + s.session
         }
     }
@@ -274,4 +274,16 @@ struct HermesHomeSwitch: Equatable {
 
     /// The banner's "Open Zurafa".
     mutating func openZurafa() { (shown, macBack, candidate, since) = (.normal, false, nil, nil) }
+
+    /// Whether the app shows the Hermes start screen: always when only Hermes is in reach, and with the Mac in reach when
+    /// the "Mac | Hermes" switch says Hermes. The switch needs the direct connection (a key here): without it the start
+    /// screen reads no runs and would stay empty.
+    static func showsHermes(_ mode: HermesHomeMode, side: HomeSide, key: Bool) -> Bool { mode != .normal || (key && side == .hermes) }
+}
+
+/// The "Mac | Hermes" switch at the top of the sessions and the Hermes start screen. A tap on a Hermes notification sets
+/// Hermes, and it stays until switched back.
+enum HomeSide: String {
+    static let key = "homeSide"
+    case mac, hermes
 }

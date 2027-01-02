@@ -70,7 +70,13 @@ final class Notifications: NSObject, UIApplicationDelegate, UNUserNotificationCe
         if content.categoryIdentifier.hasPrefix("hermes") { return await hermes(response) }
         // HermesHome.noticePushed: the Hermes screen, with ⓘ open at the Live Activities.
         if content.categoryIdentifier == "live-ask" {
-            return await MainActor.run { HermesHome.shared.liveAsksOpen = true; MacClient.shared.openHermes(chat: nil) }
+            return await MainActor.run {
+                let home = HermesHome.shared
+                home.liveAsksOpen = true
+                home.showHermes()
+                // Without the direct connection the start screen isn't there: ⓘ over the Hermes chat, as before.
+                if !HermesDirect.shared.configured { MacClient.shared.openHermes(chat: nil) }
+            }
         }
         let info = content.userInfo
         guard let pane = info["pane"] as? String else { return }
@@ -104,8 +110,17 @@ final class Notifications: NSObject, UIApplicationDelegate, UNUserNotificationCe
         case UNNotificationDismissActionIdentifier:
             break
         default:
-            await MainActor.run { MacClient.shared.openHermes(chat: nil) }
+            let info = request.content.userInfo
+            await MainActor.run { Self.openHermes(info) }
         }
+    }
+
+    /// A tap on Hermes' own notification: the Hermes start screen, and for a task not allowed (shown grey, or the fallback
+    /// when the extension ran late) its approval instead of the chat.
+    @MainActor static func openHermes(_ info: [AnyHashable: Any]) {
+        let home = HermesHome.shared
+        home.showHermes()
+        if let ask = HermesNotify.shown(info, tasks: home.notifyTasks)?.unasked { home.notifyAsk = ask } else { MacClient.shared.openHermes(chat: nil) }
     }
 
     /// The reply field: a new Hermes chat "Antwort auf „<title>“" with the notification as context. When it can't be

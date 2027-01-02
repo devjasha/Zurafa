@@ -4,6 +4,7 @@ import SwiftUI
 struct SessionsView: View {
     @ObservedObject private var mac = MacClient.shared
     @ObservedObject private var captains = PhoneCaptains.shared
+    @ObservedObject private var direct = HermesDirect.shared
     @AppStorage("macAddress") private var address = ""
     @State private var path: [String] = []
     @State private var error: String?
@@ -27,6 +28,8 @@ struct SessionsView: View {
             }
             .navigationTitle(zursOnly ? "Zurs" : title)
             .navigationBarTitleDisplayMode(.inline)
+            // "Mac | Hermes": only with the direct connection, without which the Hermes start screen stays empty.
+            .safeAreaInset(edge: .top) { if direct.configured { HomeSidePicker().padding(.horizontal, 16).padding(.bottom, 6) } }
             .navigationDestination(for: String.self) { id in
                 if id.hasPrefix("zur:") { CaptainDetail(id: String(id.dropFirst(4))) } else if id == Self.hermes { HermesScreen() } else { TerminalScreen(id: id) }
             }
