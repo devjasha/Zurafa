@@ -305,7 +305,7 @@ async function answerPermission(id, key, prompt) {
   if (x) reveal(x, id);
 }
 
-ZurafaChat.setup({ icon, glyph, spinner, tool, pop, popRow, title: (a) => Model.program(a).title, branch: zurafa.branch, models: zurafa.models, copy: zurafa.copy, open: zurafa.open });
+ZurafaChat.setup({ icon, glyph, spinner, tool, pop, popRow, title: (a) => Model.program(a).title, branch: zurafa.branch, models: zurafa.models, copy: zurafa.copy, open: zurafa.open, image: zurafa.image });
 /** What a pane's chat does in this window: zurafa-chat's host. */
 const chatHost = (id) => {
   // The chat's last lines first, once zurafa-chat's Chat can page back to older ones (`earlier`); else the whole chat.

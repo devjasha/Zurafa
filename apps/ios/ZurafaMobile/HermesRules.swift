@@ -88,24 +88,37 @@ enum HermesRules {
         guard !images.isEmpty else { return text }
         var total = 0
         let parts: [[String: Any]] = try images.map { data in
-            let mime: String
-            switch [UInt8](data.prefix(12)) {
-            case let b where b.starts(with: [0x89, 0x50, 0x4E, 0x47]): mime = "image/png"
-            case let b where b.starts(with: [0xFF, 0xD8, 0xFF]): mime = "image/jpeg"
-            case let b where b.starts(with: [0x47, 0x49, 0x46, 0x38]): mime = "image/gif"
-            case let b where b.count == 12 && b.starts(with: [0x52, 0x49, 0x46, 0x46]) && Array(b[8...]) == [0x57, 0x45, 0x42, 0x50]: mime = "image/webp"
-            default: throw HermesFailure("Hermes takes images only (PNG, JPEG, GIF or WebP).")
-            }
+            guard let url = dataURL(data) else { throw HermesFailure("Hermes takes images only (PNG, JPEG, GIF or WebP).") }
             total += data.count
             guard total <= 7 << 20 else { throw HermesFailure("The images are too large for Hermes, which takes up to 7 MB of images per message.") }
-            return ["type": "image_url", "image_url": ["url": "data:\(mime);base64,\(data.base64EncodedString())"]]
+            return ["type": "image_url", "image_url": ["url": url]]
         }
         return (text.isEmpty ? [] : [["type": "text", "text": text]]) + parts
     }
 
-    /// The user's line as the chat shows it: an image as its own line.
-    static func shown(_ text: String, images: Int) -> String {
-        (0..<images).reduce(text) { t, _ in t.isEmpty ? "🖼 image" : t + "\n🖼 image" }
+    /// A PNG, JPEG, GIF or WebP (by its first bytes) as a data URL.
+    static func dataURL(_ data: Data) -> String? {
+        let mime: String
+        switch [UInt8](data.prefix(12)) {
+        case let b where b.starts(with: [0x89, 0x50, 0x4E, 0x47]): mime = "image/png"
+        case let b where b.starts(with: [0xFF, 0xD8, 0xFF]): mime = "image/jpeg"
+        case let b where b.starts(with: [0x47, 0x49, 0x46, 0x38]): mime = "image/gif"
+        case let b where b.count == 12 && b.starts(with: [0x52, 0x49, 0x46, 0x46]) && Array(b[8...]) == [0x57, 0x45, 0x42, 0x50]: mime = "image/webp"
+        default: return nil
+        }
+        return "data:\(mime);base64,\(data.base64EncodedString())"
+    }
+
+    /// The user's line as the chat shows it: an image as its own block, as `text` reads Hermes' history of it.
+    static func shown(_ text: String, images: [Data]) -> String {
+        (text + images.map { image(dataURL($0)) }.joined()).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// An `image_url` part in the chat: a data URL as a Markdown image (the chat checks its bytes and shows at most 5 MB,
+    /// AgentChat's ChatImageSource), anything larger or else as a line.
+    static func image(_ url: String?) -> String {
+        guard let url, url.hasPrefix("data:image/"), url.utf8.count <= (5 << 20) / 3 * 4 + 200 else { return "\n🖼 image\n" }
+        return "\n![image](\(url))\n"
     }
 
     /// A session's stored messages (`GET /api/sessions/{id}/messages`) as chat lines.
@@ -200,7 +213,8 @@ enum HermesRules {
             if let parts = v[k] as? [Any] {
                 return parts.compactMap { p in
                     let part = p as? [String: Any]
-                    return part?["text"] as? String ?? p as? String ?? (part?["image_url"] != nil ? "\n🖼 image\n" : nil)
+                    guard let image = part?["image_url"] else { return part?["text"] as? String ?? p as? String }
+                    return Self.image((image as? [String: Any])?["url"] as? String ?? image as? String)
                 }.joined().trimmingCharacters(in: .whitespacesAndNewlines)
             }
         }

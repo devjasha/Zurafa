@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { encode, decoder } = require('./frames');
-const { piModels } = require('./model');
+const { piModels, webImage } = require('./model');
 const { trusted, feedURL } = require('./update');
 const { copyOut } = require('./appimage');
 const { kinds, paneId, captainName, orchRefusal, appIcons, appIconId } = require('./guard');
@@ -222,6 +222,7 @@ ipcMain.handle('attach-clipboard', attaching(async (pane) => {
 }));
 
 /** Pi's models: what its logins and providers offer now. */
+ipcMain.handle('image', (e, url) => (own(e) ? webImage(url) : null));
 ipcMain.handle('models', (e, agent) => {
   if (!own(e) || agent !== 'pi') return null;
   // pi is pi.cmd on Windows, which runs only through a shell. By full path, from PATH's absolute folders:

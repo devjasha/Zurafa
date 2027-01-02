@@ -674,6 +674,27 @@
     return [...new Uint8Array(digest).slice(0, 6)].map((b) => b.toString(16).padStart(2, '0')).join('');
   }
 
-  root.Model = { optionsHash, answerFor, toastItems, approvalNote, unnamedTabs, paneNote, cardFocus, isAutoMode, pressOption, approvalKey, cardGone, alwaysOption, alwaysWarning, CODEX_RULES_WARNING, chatPages, pagesQuery, pagesEarlier, pagesTake, pagesPrepend, asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, hermesHost, hermesWidgetHelp, hermesWidgetExample, hermesDate, hermesJobs, hermesHealth, hermesTarget, hermesStatusText, hermesRuns, hermesPill, hermesGroups, hermesOrigin, hermesEarlier, hermesProvenance, hermesStripWidget, hermesRunLines, hermesClock, zurId, zurNews, remoteTab, crewNews, zurLead, zurTree, zurTeam, zurBar, zurBarStatus, paneActions, ended, zurHome, zurWorkspace, zurSplit, zurRow, zurGoTo, zurClosing, zurCloseTab, zurInView, zurOpening, zurRail, zurDashboard, zurRequests, teamGroups, zurTeamGroups, teamPillText, teamAnswer, plainYes, noOption, dashboardLead, zurAge, zurHistory, typing, theme, shells, base, staleChats };
+  /** A web image in an answer, fetched in the main process when the user clicks Load (zurafa-chat's image()): Node's fetch,
+   * so no cookies or cache of the window's session; redirects only to http(s) (fetch's own rule); at most 10 MB; a PNG, JPEG,
+   * GIF or WebP by its bytes (never SVG). Resolves `{ mime, data }` in base64, or rejects with a line for the chat. */
+  async function webImage(url, get = fetch) {
+    if (typeof url !== 'string' || !/^https?:\/\/[^/\s]+/i.test(url)) throw new Error("Image can't be loaded: its address is not valid.");
+    const r = await get(url, { redirect: 'follow', credentials: 'omit', signal: AbortSignal.timeout(20000) });
+    if (r.status === 404 || r.status === 410) throw new Error('Image is gone.');
+    if (!r.ok) throw new Error(`Image couldn't be loaded (${r.status}).`);
+    const chunks = []; let size = 0;
+    for await (const c of r.body) {
+      size += c.length;
+      if (size > 10 << 20) throw new Error('Image is larger than 10 MB.');
+      chunks.push(c);
+    }
+    const b = Buffer.concat(chunks), at = (i, ...v) => v.every((x, k) => b[i + k] === x);
+    const mime = at(0, 0x89, 0x50, 0x4E, 0x47) ? 'image/png' : at(0, 0xFF, 0xD8, 0xFF) ? 'image/jpeg' : at(0, 0x47, 0x49, 0x46, 0x38) ? 'image/gif'
+      : at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50) ? 'image/webp' : null;
+    if (!mime) throw new Error('That address is not a PNG, JPEG, GIF or WebP image.');
+    return { mime, data: b.toString('base64') };
+  }
+
+  root.Model = { webImage, optionsHash, answerFor, toastItems, approvalNote, unnamedTabs, paneNote, cardFocus, isAutoMode, pressOption, approvalKey, cardGone, alwaysOption, alwaysWarning, CODEX_RULES_WARNING, chatPages, pagesQuery, pagesEarlier, pagesTake, pagesPrepend, asks, leaves, panes, status, worst, title, folder, frames, splits, fit, program, detect, appProgram, meta, short, label, stateLabel, spawned, nested, startFlags, piModels, unencrypted, hermesHost, hermesWidgetHelp, hermesWidgetExample, hermesDate, hermesJobs, hermesHealth, hermesTarget, hermesStatusText, hermesRuns, hermesPill, hermesGroups, hermesOrigin, hermesEarlier, hermesProvenance, hermesStripWidget, hermesRunLines, hermesClock, zurId, zurNews, remoteTab, crewNews, zurLead, zurTree, zurTeam, zurBar, zurBarStatus, paneActions, ended, zurHome, zurWorkspace, zurSplit, zurRow, zurGoTo, zurClosing, zurCloseTab, zurInView, zurOpening, zurRail, zurDashboard, zurRequests, teamGroups, zurTeamGroups, teamPillText, teamAnswer, plainYes, noOption, dashboardLead, zurAge, zurHistory, typing, theme, shells, base, staleChats };
   if (typeof module !== 'undefined') module.exports = root.Model;
 })(globalThis);

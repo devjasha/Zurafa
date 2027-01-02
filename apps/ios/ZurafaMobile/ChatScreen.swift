@@ -1570,6 +1570,8 @@ struct PhoneMarkdown: View, Equatable {
                         .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     case .rule:
                         Divider()
+                    case .image(let src, let alt):
+                        ChatImage(src: src, alt: alt)
                     }
                 }
                 .revealBlock(thread ? i : nil)

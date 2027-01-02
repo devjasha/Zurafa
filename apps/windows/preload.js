@@ -18,6 +18,7 @@ contextBridge.exposeInMainWorld('zurafa', {
   appIcon: (id) => ipcRenderer.send('app-icon', id),
   branch: (dir) => ipcRenderer.invoke('branch', dir),
   models: (agent) => ipcRenderer.invoke('models', agent),
+  image: (url) => ipcRenderer.invoke('image', url),
   type: (pane, text, enter) => ipcRenderer.invoke('type', pane, text, enter),
   attach: {
     pick: (pane) => ipcRenderer.invoke('attach-pick', pane),

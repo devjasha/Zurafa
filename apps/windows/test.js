@@ -842,3 +842,15 @@ test('a team row\'s buttons match the Mac and iPhone: only blocked, Review witho
   assert.deepEqual(M.teamAnswer('blocked', { ...plain, options: null }, true), ['open'], 'menu not confirmed yet');
   assert.deepEqual(M.teamAnswer('blocked', rec(['Yes', 'Always']), true), ['open'], 'no No to answer');
 });
+
+test('a web image in an answer: fetched only as an image of at most 10 MB, no cookies', async () => {
+  const png = Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4]);
+  const reply = (status, ...chunks) => async (url, opts) => { reply.opts = opts; return { status, ok: status === 200, body: (async function* () { yield* chunks; })() }; };
+  assert.deepEqual(await M.webImage('https://x.org/a.png', reply(200, png.subarray(0, 5), png.subarray(5))), { mime: 'image/png', data: png.toString('base64') });
+  assert.deepEqual([reply.opts.redirect, reply.opts.credentials], ['follow', 'omit']);
+  await assert.rejects(M.webImage('https://x.org/a.png', reply(404)), /Image is gone/);
+  await assert.rejects(M.webImage('https://x.org/a.png', reply(500)), /\(500\)/);
+  await assert.rejects(M.webImage('https://x.org/a.svg', reply(200, Buffer.from('<svg onload=alert(1)/>'))), /not a PNG/);
+  await assert.rejects(M.webImage('https://x.org/big', reply(200, png, Buffer.alloc(10 << 20))), /larger than 10 MB/);
+  for (const bad of ['file:///etc/passwd', '/Users/me/a.png', 'javascript:alert(1)', 42]) await assert.rejects(M.webImage(bad, reply(200, png)), /not valid/);
+});

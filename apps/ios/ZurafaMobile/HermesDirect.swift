@@ -107,7 +107,7 @@ enum HermesKeychain {
         if let asked, chat != asked { throw HermesFailure("This chat was closed") }
         guard !working.contains(chat) else { throw HermesFailure("Hermes is still answering") }
         let input = try HermesRules.input(text: text, images: images)
-        let shownText = HermesRules.shown(text, images: images.count)
+        let shownText = HermesRules.shown(text, images: images)
         // Leaving the app now still creates the session and hands Hermes the prompt (about 30 s).
         let done = Self.keepAlive()
         defer { done() }
@@ -120,7 +120,7 @@ enum HermesKeychain {
                 logs[made] = logs.removeValue(forKey: chat) ?? [HermesRules.mode]
                 loaded.insert(made)
                 pending = nil
-                tabs.insert(HermesChatTab(id: made, title: HermesRules.short(shownText), busy: false), at: 0)
+                tabs.insert(HermesChatTab(id: made, title: HermesRules.short(text.isEmpty ? "🖼 image" : text), busy: false), at: 0)
                 chat = made
             }
         } catch {
@@ -702,6 +702,19 @@ enum HermesKeychain {
                           line(["kind": "result", "for": "t1", "text": "Rain all day, 9 °C, wind from the west", "ok": true]),
                           line(["kind": "assistant", "text": "Rain all day, so stay indoors:\n\n1. **Miniatur Wunderland** in the morning, before the queues.\n2. Lunch at the **Fischmarkt halls**.\n3. **Kunsthalle** in the afternoon.\n4. A concert at the **Elbphilharmonie** to finish."])]
         loaded = ["s-rain", "s-mail", "s-backup"]
+        if mode == "images" {
+            // A chart as Hermes inlines a MEDIA: image, a tag it did not, a web image and a broken one.
+            let chart = UIGraphicsImageRenderer(size: CGSize(width: 640, height: 400)).pngData { c in
+                UIColor(red: 0.96, green: 0.95, blue: 1, alpha: 1).setFill(); c.fill(CGRect(x: 0, y: 0, width: 640, height: 400))
+                for (i, h) in [120, 210, 160, 300, 250].enumerated() {
+                    UIColor(red: 0.45, green: 0.35, blue: 0.85, alpha: 1).setFill()
+                    c.fill(CGRect(x: 60 + i * 110, y: 360 - h, width: 70, height: h))
+                }
+            }
+            logs["s-rain"] = [HermesRules.mode,
+                              line(["kind": "user", "text": "Show me this week's steps as a chart"]),
+                              line(["kind": "assistant", "text": "Here is your week:\n\n![Steps this week](data:image/png;base64,\(chart.base64EncodedString()))\n\nThursday was your best day. I also saved a screenshot: MEDIA:/home/hermes/.hermes/shots/steps.png\n\n![Map](https://example.org/route.png)"])]
+        }
     }
     #endif
 }

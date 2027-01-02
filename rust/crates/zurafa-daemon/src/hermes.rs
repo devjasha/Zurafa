@@ -600,11 +600,13 @@ fn send_in(s: &Shared, chat: Option<&str>, text: String, images: &[String]) -> R
     load(s, &chat)?;
     let parts = image_parts(images)?;
     // Hermes takes text and images as parts, like OpenAI's chat content; text alone as a string.
-    let input = if parts.is_empty() { json!(text) } else { Value::Array([json!({"type":"text","text":text})].into_iter().filter(|_| !text.is_empty()).chain(parts).collect()) };
-    let shown = images.iter().fold(text.clone(), |t, p| {
+    let input = if parts.is_empty() { json!(text) } else { Value::Array([json!({"type":"text","text":text})].into_iter().filter(|_| !text.is_empty()).chain(parts.iter().cloned()).collect()) };
+    // The tab's title names the images; the line shows them, as Hermes' history of the message reads (`text`).
+    let label = images.iter().fold(text.clone(), |t, p| {
         let name = Path::new(p).file_name().map_or(p.clone(), |n| n.to_string_lossy().into_owned());
         if t.is_empty() { format!("🖼 {name}") } else { format!("{t}\n🖼 {name}") }
     });
+    let shown = parts.iter().fold(text.clone(), |t, p| t + &image_line(p["image_url"]["url"].as_str())).trim().to_owned();
     {
         let mut st = s.lock().unwrap();
         if st.live(&chat).busy {
@@ -615,7 +617,7 @@ fn send_in(s: &Shared, chat: Option<&str>, text: String, images: &[String]) -> R
         live.busy = true;
         live.lines.push(line);
         if let Some(c) = st.chat(&chat).filter(|c| c.title.is_empty()) {
-            c.title = short(&shown);
+            c.title = short(&label);
             st.save()?;
         }
         st.emit(None);
@@ -846,6 +848,15 @@ impl Turn {
                 }
                 self.flush(st)
             }
+            // Hermes' final text with its MEDIA: images inlined as data URLs (api_server._resolve_media_to_data_urls):
+            // the deltas carried the bare tags, which name files on the Hermes machine.
+            "assistant.completed" => {
+                let t = text(v);
+                if t.contains("](data:image/") {
+                    self.text = t;
+                }
+                vec![]
+            }
             "tool.started" => {
                 let mut out = self.flush(st);
                 let id = st.id();
@@ -897,12 +908,27 @@ fn text(v: &Value) -> String {
         match &v[k] {
             Value::String(s) => return s.clone(),
             Value::Array(parts) => {
-                return parts.iter().filter_map(|p| p["text"].as_str().or(p.as_str()).or(p.get("image_url").map(|_| "\n🖼 image\n"))).collect::<Vec<_>>().join("").trim().to_owned()
+                return parts
+                    .iter()
+                    .filter_map(|p| p["text"].as_str().or(p.as_str()).map(str::to_owned).or(p.get("image_url").map(|i| image_line(i["url"].as_str().or(i.as_str())))))
+                    .collect::<Vec<_>>()
+                    .join("")
+                    .trim()
+                    .to_owned()
             }
             _ => {}
         }
     }
     String::new()
+}
+
+/// An `image_url` part in the chat: a data URL as a Markdown image (the chat checks its bytes and shows at most 5 MB,
+/// zurafa-chat's ChatImageSource), anything larger or else as a line.
+fn image_line(url: Option<&str>) -> String {
+    match url {
+        Some(u) if u.starts_with("data:image/") && u.len() <= (5 << 20) / 3 * 4 + 200 => format!("\n![image]({u})\n"),
+        _ => "\n🖼 image\n".into(),
+    }
 }
 
 /// The first of `keys` present, as text, cut short: previews go to the phone.
@@ -1132,6 +1158,10 @@ class H(http.server.BaseHTTPRequestHandler):
             ev("tool.started", {"tool_call_id": "t1", "tool": "terminal", "preview": "ls"})
             ev("tool.completed", {"tool_call_id": "t1", "preview": "a.txt"})
             i = body["input"]
+            if i == "chart":
+                ev("assistant.delta", {"delta": "Here: MEDIA:/tmp/x.png"})
+                ev("assistant.completed", {"content": "Here: ![image](data:image/png;base64,iVBORw0KGgo=)"})
+                ev("run.completed", {}); return
             ev("assistant.delta", {"delta": "You said: " + (i if isinstance(i, str) else " + ".join(p.get("text") or p["image_url"]["url"][:22] for p in i))})
             ev("run.completed", {})
         else: self.send_error(404)
@@ -1335,9 +1365,30 @@ s.serve_forever()
         send_in(&s, None, "look".into(), &[png.display().to_string()]).unwrap();
         let (lines, _) = settle(&s, None);
         let v: Vec<Value> = lines.iter().map(|l| serde_json::from_str(l).unwrap()).collect();
-        assert_eq!(v[1]["text"], "look\n🖼 shot.png");
+        let url = format!("data:image/png;base64,{}", B64.encode(b"\x89PNG\r\n\x1a\nrest"));
+        assert_eq!(v[1]["text"], format!("look\n![image]({url})"), "the line shows the image, as Hermes' history reads it");
         assert_eq!(v.last().unwrap()["text"], "You said: look + data:image/png;base64,");
+        assert!(s.lock().unwrap().cfg.chats.iter().all(|c| !c.title.contains("data:")), "a title names no data URL");
+        let big = dir.join("big.jpg");
+        fs::write(&big, [&[0xFF, 0xD8, 0xFF][..], &vec![0; 6 << 20]].concat()).unwrap();
+        send_in(&s, None, "".into(), &[big.display().to_string()]).unwrap();
+        let (lines, _) = settle(&s, None);
+        assert!(lines.iter().any(|l| l.contains(r#""text":"🖼 image""#)), "over 5 MB: a line");
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn history_keeps_data_url_images_and_a_finished_answer_brings_hermes_media() {
+        let m = json!({"role":"user","content":[{"type":"text","text":"look"},{"type":"image_url","image_url":{"url":"data:image/png;base64,iVBORw0KGgo="}},{"type":"image_url","image_url":{"url":"https://x.org/a.png"}}]});
+        assert_eq!(text(&m), "look\n![image](data:image/png;base64,iVBORw0KGgo=)\n\n🖼 image");
+        let f = fake();
+        let s = temp("media");
+        config_in(&s, Some(f.1.clone()), Some("s3\"cr\\et".into()), None, Look::default()).unwrap();
+        send_in(&s, None, "chart".into(), &[]).unwrap();
+        let (lines, _) = settle(&s, None);
+        let last: Value = serde_json::from_str(lines.last().unwrap()).unwrap();
+        assert_eq!(last["text"], "Here: ![image](data:image/png;base64,iVBORw0KGgo=)", "the bare MEDIA: tag is replaced");
+        let _ = fs::remove_dir_all(s.lock().unwrap().path.parent().unwrap());
     }
 
     #[test]

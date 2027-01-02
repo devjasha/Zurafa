@@ -239,7 +239,14 @@ final class HermesRulesTests: XCTestCase {
         XCTAssertTrue(((parts.last?["image_url"] as? [String: Any])?["url"] as? String)?.hasPrefix("data:image/png;base64,") == true)
         XCTAssertThrowsError(try HermesRules.input(text: "", images: [Data("hello".utf8)]))
         XCTAssertThrowsError(try HermesRules.input(text: "", images: [Data([0xFF, 0xD8, 0xFF]) + Data(count: 8 << 20)]), "over 7 MB")
-        XCTAssertEqual(HermesRules.shown("look", images: 2), "look\n🖼 image\n🖼 image")
+        // The user's line shows the images, as Hermes' history of the message reads (B3); over 5 MB a line.
+        let url = "data:image/png;base64," + png.base64EncodedString()
+        XCTAssertEqual(HermesRules.shown("look", images: [png, png]), "look\n![image](\(url))\n\n![image](\(url))")
+        XCTAssertEqual(HermesRules.shown("", images: [png]), "![image](\(url))")
+        XCTAssertEqual(HermesRules.shown("big", images: [Data([0xFF, 0xD8, 0xFF]) + Data(count: 6 << 20)]), "big\n🖼 image")
+        let stored = ["role": "user", "content": [["type": "text", "text": "look"], ["type": "image_url", "image_url": ["url": url]]]] as [String: Any]
+        XCTAssertEqual(HermesRules.text(stored), HermesRules.shown("look", images: [png]))
+        XCTAssertEqual(HermesRules.text(["content": [["type": "image_url", "image_url": ["url": "https://x.org/a.png"]]]]), "🖼 image", "only data URLs are kept")
     }
 
     // MARK: The key in the iPhone's sources
