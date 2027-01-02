@@ -279,7 +279,7 @@ final class HermesHomeTests: XCTestCase {
         XCTAssertEqual(k.shown, .normal)
     }
 
-    /// "Mac | Hermes": Hermes only when picked and the direct connection is set up; only Hermes in reach always shows it.
+    /// The sessions' Hermes button: Hermes only when opened and the direct connection is set up; only Hermes in reach always shows it.
     func testHomeSidePicksTheStartScreen() {
         typealias S = HermesHomeSwitch
         XCTAssertFalse(S.showsHermes(.normal, side: .mac, key: true))

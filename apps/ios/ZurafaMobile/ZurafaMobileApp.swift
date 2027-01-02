@@ -74,7 +74,7 @@ struct RootView: View {
 
     var body: some View {
         Group {
-            // Only Hermes in reach (or nothing, with Hermes set up here), or Hermes picked in "Mac | Hermes": its start screen.
+            // Only Hermes in reach (or nothing, with Hermes set up here), or opened from the sessions' Hermes button: its start screen.
             if HermesHomeSwitch.showsHermes(home.mode, side: side, key: direct.configured) { HermesHomeScreen() } else if address.isEmpty { ConnectView() } else { SessionsView() }
         }
         // A tapped "Hermes · nicht freigegeben": its approval, over whatever shows.

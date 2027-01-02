@@ -112,6 +112,7 @@ import UserNotifications
 
     func openZurafa() {
         change.openZurafa()
+        UserDefaults.standard.set(HomeSide.mac.rawValue, forKey: HomeSide.key)
         UserDefaults.standard.set(change.saved.rawValue, forKey: Self.lastKey)
     }
 
@@ -331,6 +332,7 @@ struct HermesHomeScreen: View {
     @AppStorage(HermesButton.avatarKey) private var avatar = ""
     @AppStorage(HermesButton.colorKey) private var color = ""
     @AppStorage("draft.hermes") private var draft = ""
+    @AppStorage(HomeSide.key) private var side = HomeSide.mac
     @FocusState private var composing: Bool
     @State private var path: [Route] = []
     @State private var chats: [HermesChatTab] = []
@@ -344,7 +346,6 @@ struct HermesHomeScreen: View {
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    HomeSidePicker()
                     HStack(spacing: 12) {
                         PixelAvatarView(avatar: avatar, color: color).frame(width: 44, height: 44)
                         Text(name).font(.largeTitle.bold()).lineLimit(1)
@@ -383,6 +384,14 @@ struct HermesHomeScreen: View {
                     .padding(.horizontal, 12).padding(.bottom, 8)
             }
             .toolbar {
+                // Opened from the sessions' Hermes button (the Mac in reach): the way back to them.
+                if home.mode == .normal {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { side = .mac } label: { HStack(spacing: 4) { Image(systemName: "chevron.backward"); Text(verbatim: "Mac") } }
+                            .accessibilityLabel("Back to Mac sessions")
+                    }
+                    if #available(iOS 26, *) { ToolbarSpacer(.fixed, placement: .topBarLeading) }
+                }
                 ToolbarItem(placement: .topBarLeading) { Button("Settings", systemImage: "gearshape") { settings = true } }
                 ToolbarItem(placement: .topBarTrailing) { Button("About Hermes", systemImage: "info.circle") { info = true } }
             }
@@ -686,24 +695,6 @@ struct HermesNotifyAsk: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .presentationDetents([.medium])
-    }
-}
-
-/// The "Mac | Hermes" switch. With only Hermes in reach the Mac side says so (⚠︎) and tapping it tries the Mac again.
-struct HomeSidePicker: View {
-    @AppStorage(HomeSide.key) private var side = HomeSide.mac
-    @ObservedObject private var home = HermesHome.shared
-    @AppStorage(HermesButton.nameKey) private var name = "Hermes"
-
-    var body: some View {
-        Picker(selection: Binding(get: { home.mode != .normal ? .hermes : side }, set: { picked in
-            side = picked
-            if picked == .mac, home.mode != .normal { home.openZurafa() }
-        })) {
-            Text(verbatim: home.mode != .normal ? "Mac ⚠︎" : "Mac").tag(HomeSide.mac)
-            Text(verbatim: name).tag(HomeSide.hermes)
-        } label: { Text(verbatim: "Start screen") }
-        .pickerStyle(.segmented)
     }
 }
 

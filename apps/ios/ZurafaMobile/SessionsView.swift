@@ -5,6 +5,7 @@ struct SessionsView: View {
     @ObservedObject private var mac = MacClient.shared
     @ObservedObject private var captains = PhoneCaptains.shared
     @ObservedObject private var direct = HermesDirect.shared
+    @AppStorage(HomeSide.key) private var side = HomeSide.mac
     @AppStorage("macAddress") private var address = ""
     @State private var path: [String] = []
     @State private var error: String?
@@ -28,8 +29,6 @@ struct SessionsView: View {
             }
             .navigationTitle(zursOnly ? "Zurs" : title)
             .navigationBarTitleDisplayMode(.inline)
-            // "Mac | Hermes": only with the direct connection, without which the Hermes start screen stays empty.
-            .safeAreaInset(edge: .top) { if direct.configured { HomeSidePicker().padding(.horizontal, 16).padding(.bottom, 6) } }
             .navigationDestination(for: String.self) { id in
                 if id.hasPrefix("zur:") { CaptainDetail(id: String(id.dropFirst(4))) } else if id == Self.hermes { HermesScreen() } else { TerminalScreen(id: id) }
             }
@@ -54,6 +53,15 @@ struct SessionsView: View {
                 }
                 // The Zurs' search beside Settings, as a messenger has it.
                 if #available(iOS 26, *), zursOnly { DefaultToolbarItem(kind: .search, placement: .bottomBar) }
+                // The Hermes start screen, bottom right, after the search so it keeps its own button. Only with the direct
+                // connection: without it the start screen reads no runs and would stay empty.
+                if direct.configured {
+                    if #available(iOS 26, *) { ToolbarSpacer(.fixed, placement: .bottomBar) }
+                    ToolbarItem(placement: .bottomBar) {
+                        Button { side = .hermes } label: { HStack(spacing: 6) { Image(systemName: "square.grid.2x2"); Text(verbatim: "Hermes") } }
+                            .accessibilityLabel("Open Hermes dashboard")
+                    }
+                }
             }
             .sheet(isPresented: $settings) { SettingsView() }
             .sheet(isPresented: $captains.open) { CaptainsScreen() }

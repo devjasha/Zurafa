@@ -817,7 +817,7 @@ struct SampleHermes: View {
             switch mode {
             case "settings", "setup": NavigationStack { HermesSettings() }
             case "home", "home-offline", "home-macback": HermesHomeScreen()
-            // The app's own root, no Mac connection made: the "Mac | Hermes" switch and a notification tap's sheet.
+            // The app's own root, no Mac connection made: the sessions' Hermes button, "‹ Mac" and a notification tap's sheet.
             case "root": RootView()
             case "tasks": NavigationStack { HermesTasksView() }
             case "job": NavigationStack { if let job = tasks.jobs.first(where: { $0.id == "j1" }) { HermesJobDetail(job: job) } }

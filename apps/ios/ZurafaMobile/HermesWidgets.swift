@@ -276,13 +276,13 @@ struct HermesHomeSwitch: Equatable {
     mutating func openZurafa() { (shown, macBack, candidate, since) = (.normal, false, nil, nil) }
 
     /// Whether the app shows the Hermes start screen: always when only Hermes is in reach, and with the Mac in reach when
-    /// the "Mac | Hermes" switch says Hermes. The switch needs the direct connection (a key here): without it the start
-    /// screen reads no runs and would stay empty.
+    /// the sessions' Hermes button opened it. That needs the direct connection (a key here): without it the start screen
+    /// reads no runs and would stay empty.
     static func showsHermes(_ mode: HermesHomeMode, side: HomeSide, key: Bool) -> Bool { mode != .normal || (key && side == .hermes) }
 }
 
-/// The "Mac | Hermes" switch at the top of the sessions and the Hermes start screen. A tap on a Hermes notification sets
-/// Hermes, and it stays until switched back.
+/// With the Mac in reach, which start screen shows: the sessions' Hermes button and a tap on a Hermes notification set
+/// Hermes, the start screen's "‹ Mac" (or "Open Zurafa" when the Mac is back) sets the Mac again.
 enum HomeSide: String {
     static let key = "homeSide"
     case mac, hermes
