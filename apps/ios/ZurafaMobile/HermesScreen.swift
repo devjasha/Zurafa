@@ -1,4 +1,6 @@
 import AgentChat
+import EventKit
+import EventKitUI
 import SwiftUI
 
 /// The Hermes chat (experimental): the daemon talks to the user's Hermes Agent and serves its chat as block `hermes`;
@@ -122,6 +124,11 @@ struct HermesScreen: View {
     @State private var listOpen = false
     @State private var tasksOpen = false
     @State private var info = false
+    /// A marked date or place the user tapped (`ThinksAlong.marked`), and the date going to the calendar's sheet.
+    @State private var mark: Mark?
+    @State private var event: Mark?
+
+    struct Mark: Identifiable { let kind: String, text: String, at: Date?; var id: String { kind + text } }
 
     /// ready, answering or unreachable, as a Zur's header says its state.
     private var status: String {
@@ -146,8 +153,13 @@ struct HermesScreen: View {
             }
             .padding(.horizontal, 16).padding(.vertical, 12)
             .environment(\.pixelAvatar, (avatar, color))
-            // "Nicht gesendet · tippen zum Wiederholen" and the like: their link sends the prompt again.
-            .environment(\.openURL, OpenURLAction { HermesDirect.shared.retry($0) ? .handled : .systemAction })
+            // Boxes tick, the long press offers more, dates and places are marked: every message it sends shows in the chat.
+            .environment(\.thinksAlong, ThinksAlong(send: { await say($0) }, compose: { draft = $0; composing = true }))
+            // "Nicht gesendet · tippen zum Wiederholen" and the like: their link sends the prompt again. A marked word asks what to do.
+            .environment(\.openURL, OpenURLAction { url in
+                if let m = ThinksAlong.mark(url) { mark = Mark(kind: m.kind, text: m.text, at: m.at); return .handled }
+                return HermesDirect.shared.retry(url) ? .handled : .systemAction
+            })
         }
         .defaultScrollAnchor(.bottom)
         .scrollDismissesKeyboard(.interactively)
@@ -174,6 +186,12 @@ struct HermesScreen: View {
         .safeAreaInset(edge: .bottom) {
             VStack(alignment: .leading, spacing: 6) {
                 if let problem { Text(problem).font(.footnote).foregroundStyle(.red).padding(.horizontal, 10) }
+                // Hermes' suggestions for its last answer: gone while the user types or once anything newer came.
+                if !feed.busy, draft.isEmpty, let answer = turns.last?.answer, answer.id == feed.log.items.last?.id,
+                   !answer.replies.isEmpty || answer.draft {
+                    ReplyBar(replies: answer.replies, draft: answer.draft ? ThinksAlong.draft(in: answer.text) : nil) { text in Task { await say(text) } }
+                        .padding(.horizontal, 4)
+                }
                 PhoneComposer(draft: $draft, focus: $composing, placeholder: "Message \(name)…", pane: direct.configured ? HermesDirect.pane : nil,
                               caption: tasks.route, send: send, images: $images) { EmptyView() }
                     .disabled(feed.busy)
@@ -227,6 +245,16 @@ struct HermesScreen: View {
             })
         }
         .navigationDestination(isPresented: $tasksOpen) { HermesTasksView() }
+        .confirmationDialog(mark?.text ?? "", isPresented: Binding(get: { mark != nil }, set: { if !$0 { mark = nil } }), titleVisibility: .visible, presenting: mark) { m in
+            if m.kind == "date", m.at != nil { Button("Im Kalender eintragen…") { event = m } }
+            if m.kind == "place", let url = URL(string: "https://maps.apple.com/?q=" + (m.text.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")) {
+                Button("In Karten öffnen") { UIApplication.shared.open(url) }
+            }
+            Button("Hermes fragen") { draft = "Erzähl mir mehr zu „\(m.text)“"; composing = true }
+            Button("Kopieren") { UIPasteboard.general.string = m.text }
+        }
+        // The system's own sheet: nothing goes in the calendar unless the user adds it there.
+        .sheet(item: $event) { m in EventSheet(title: m.text, start: m.at ?? .now).ignoresSafeArea() }
         .sheet(isPresented: $info) { HermesInfo() }
         .task {
             mac.hermesShown = true
@@ -250,6 +278,11 @@ struct HermesScreen: View {
 
     /// Widgets, Live Activities and notifications waiting for an Erlauben in ⓘ.
     private var waiting: Int { home.asks.count + home.notifyAsks.count }
+
+    /// A message from a suggestion, a ticked box or Nochmal: sent as if typed, so it shows in the chat.
+    private func say(_ text: String) async -> Bool {
+        do { try await feed.send(text, images: [], data: []); problem = nil; return true } catch { problem = error.localizedDescription; return false }
+    }
 
     private func send() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -307,5 +340,30 @@ struct HermesIndicator: View {
             }
             .accessibilityLabel(busy == nil ? name : "\(name) is working")
         }
+    }
+}
+
+/// The calendar's own sheet for a new event at a marked date: EventKitUI, which needs no calendar access; only the user's
+/// Add saves anything.
+private struct EventSheet: UIViewControllerRepresentable {
+    let title: String
+    let start: Date
+    @Environment(\.dismiss) private var dismiss
+
+    func makeUIViewController(context: Context) -> EKEventEditViewController {
+        let store = EKEventStore()
+        let event = EKEvent(eventStore: store)
+        (event.title, event.startDate, event.endDate) = (title, start, start.addingTimeInterval(3600))
+        let c = EKEventEditViewController()
+        (c.eventStore, c.event, c.editViewDelegate) = (store, event, context.coordinator)
+        return c
+    }
+    func updateUIViewController(_: EKEventEditViewController, context _: Context) {}
+    func makeCoordinator() -> Coordinator { Coordinator { dismiss() } }
+
+    final class Coordinator: NSObject, EKEventEditViewDelegate {
+        let done: () -> Void
+        init(_ done: @escaping () -> Void) { self.done = done }
+        func eventEditViewController(_: EKEventEditViewController, didCompleteWith _: EKEventEditViewAction) { done() }
     }
 }

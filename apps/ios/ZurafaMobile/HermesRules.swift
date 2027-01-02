@@ -131,8 +131,8 @@ enum HermesRules {
             switch m["role"] as? String {
             case "user": out.append(line(["kind": "user", "id": id(), "text": text(m)]))
             case "assistant":
-                let t = text(m)
-                if !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { out.append(line(["kind": "assistant", "id": id(), "text": t])) }
+                let a = answer(text(m))
+                if !(a["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { out.append(line(a)) }
                 for call in m["tool_calls"] as? [[String: Any]] ?? [] {
                     let mine = id()
                     if let theirs = call["id"] as? String { tools[theirs] = mine }
@@ -196,10 +196,32 @@ enum HermesRules {
     }
 
     /// The local notification for a run that ended while the app was away: title and text.
+    /// An answer's line, as the daemon's `answer` makes it: the text without Hermes' `<!-- zurafa: {...} -->` comments,
+    /// which only this reads. The last comment, checked, gives the reply suggestions (at most 3, each one line of at most 40
+    /// characters without bidi or control characters) and `draft: true`; anything else in it is ignored.
+    static func answer(_ text: String) -> [String: Any] {
+        let pattern = try! NSRegularExpression(pattern: #"<!--\s*zurafa:([\s\S]*?)-->"#)
+        let ns = text as NSString
+        let matches = pattern.matches(in: text, range: NSRange(location: 0, length: ns.length))
+        var out: [String: Any] = ["kind": "assistant", "id": id(), "text": text]
+        guard let last = matches.last else { return out }
+        out["text"] = pattern.stringByReplacingMatches(in: text, range: NSRange(location: 0, length: ns.length), withTemplate: "")
+            .replacingOccurrences(of: #"\s+$"#, with: "", options: .regularExpression)
+        let v = (try? JSONSerialization.jsonObject(with: Data(ns.substring(with: last.range(at: 1)).utf8))) as? [String: Any]
+        let bidi: Set<UInt32> = [0x200E, 0x200F, 0x061C, 0x202A, 0x202B, 0x202C, 0x202D, 0x202E, 0x2066, 0x2067, 0x2068, 0x2069]
+        let replies = (v?["replies"] as? [Any] ?? []).prefix(3).compactMap { $0 as? String }
+            .filter { !$0.contains(where: \.isNewline) }
+            .map { String(String.UnicodeScalarView($0.unicodeScalars.filter { !bidi.contains($0.value) && !CharacterSet.controlCharacters.contains($0) })).trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && $0.count <= 40 }
+        if !replies.isEmpty { out["replies"] = replies }
+        if v?["draft"] as? Bool == true, (v?["draft"] as? NSNumber).map({ CFGetTypeID($0) == CFBooleanGetTypeID() }) == true { out["draft"] = true }
+        return out
+    }
+
     static func notice(_ end: HermesRunEnd, name: String) -> (title: String, body: String) {
         switch end {
         case .completed(let output):
-            let t = output.trimmingCharacters(in: .whitespacesAndNewlines)
+            let t = (answer(output)["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             return (name, t.isEmpty ? "Fertig." : t.count > 180 ? String(t.prefix(180)) + "…" : t)
         case .failed(let why): return ("\(name) · fehlgeschlagen", why)
         case .interrupted: return (name, "Hermes wurde unterbrochen.")
@@ -235,10 +257,11 @@ enum HermesRules {
     static func id() -> String { "hermes-" + UUID().uuidString.prefix(13).lowercased() }
 
     /// Now in ISO 8601 UTC with milliseconds, as ChatLog parses it.
-    static func now() -> String {
+    static func now() -> String { iso(Date()) }
+    static func iso(_ date: Date) -> String {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f.string(from: Date())
+        return f.string(from: date)
     }
 }
 
@@ -331,8 +354,10 @@ struct HermesTurn {
     /// The text so far as one complete assistant line.
     mutating func flush() -> [String] {
         defer { text = "" }
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
-        return [HermesRules.line(["kind": "assistant", "id": HermesRules.id(), "text": text, "at": HermesRules.now()])]
+        var a = HermesRules.answer(text)
+        guard !(a["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
+        a["at"] = HermesRules.now()
+        return [HermesRules.line(a)]
     }
 
     private static func theirs(_ v: [String: Any]) -> String? {

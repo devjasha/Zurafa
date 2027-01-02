@@ -31,6 +31,8 @@ struct HermesChat: View {
     /// Why the last task read failed; its list stays.
     @State private var jobsProblem: String?
     @State private var info = false
+    /// A marked date or place clicked in an answer (`ThinksAlong.marked`).
+    @State private var mark: (kind: String, text: String, at: Date?)?
     @AppStorage("hermesSidebar") private var sidebar = true
     @FocusState private var composing: Bool
 
@@ -200,7 +202,29 @@ struct HermesChat: View {
                      },
                      earlier: nil, feed: feed, open: { _ = ws.openPreview($0, from: "hermes") }, pinned: $pinned)
                 .environment(\.pixelAvatar, (feed.avatar ?? "", feed.color ?? ""))
+                // Boxes tick, the right click offers more, dates and places are marked: every message it sends shows in the chat.
+                .environment(\.thinksAlong, ThinksAlong(send: { await say($0) }, compose: { draft = $0; composing = true }))
+                .environment(\.openURL, OpenURLAction { url in
+                    if let m = ThinksAlong.mark(url) { mark = m; return .handled }
+                    return .systemAction
+                })
+                .confirmationDialog(mark?.text ?? "", isPresented: Binding(get: { mark != nil }, set: { if !$0 { mark = nil } }), titleVisibility: .visible) {
+                    if let m = mark {
+                        if m.kind == "date", let at = m.at { Button("Im Kalender eintragen…") { Self.addToCalendar(m.text, at: at) } }
+                        if m.kind == "place", let url = URL(string: "https://maps.apple.com/?q=" + (m.text.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")) {
+                            Button("In Karten öffnen") { NSWorkspace.shared.open(url) }
+                        }
+                        Button("Hermes fragen") { draft = "Erzähl mir mehr zu „\(m.text)“"; composing = true }
+                        Button("Kopieren") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(m.text, forType: .string) }
+                    }
+                }
             VStack(spacing: 0) {
+                // Hermes' suggestions for its last answer: gone while the user types or once anything newer came.
+                if !feed.busy, draft.isEmpty, let answer = turns.last?.answer, answer.id == feed.log.items.last?.id,
+                   !answer.replies.isEmpty || answer.draft {
+                    ReplyBar(replies: answer.replies, draft: answer.draft ? ThinksAlong.draft(in: answer.text) : nil) { text in Task { await say(text) } }
+                        .padding(.bottom, 6)
+                }
                 Composer(draft: $draft, placeholder: "Message \(name)…", focus: $composing, attached: $images, send: send) {
                     IconButton(symbol: "photo.badge.plus", help: "Attach Images") { pickImages() }
                 }
@@ -274,6 +298,28 @@ struct HermesChat: View {
                 if images.isEmpty { images = files }
             }
         }
+    }
+
+    /// A message from a suggestion, a ticked box or Nochmal: sent as if typed, so it shows in the chat.
+    private func say(_ text: String) async -> Bool {
+        guard !feed.busy else { problem = "Hermes is still answering"; return false }
+        pinned = true
+        var request: [String: JSONValue] = ["type": .string("ui.hermes.send"), "text": .string(text)]
+        if let chat = feed.chat { request["chat"] = .string(chat) }
+        do { _ = try await feed.read(request); problem = nil; return true } catch { problem = error.localizedDescription; return false }
+    }
+
+    /// A marked date to the calendar: an .ics file Calendar opens and asks about (the Mac has no event sheet for apps);
+    /// nothing is saved unless the user adds it there.
+    static func addToCalendar(_ title: String, at: Date) {
+        let f = DateFormatter()
+        (f.dateFormat, f.timeZone, f.locale) = ("yyyyMMdd'T'HHmmss'Z'", TimeZone(identifier: "UTC"), Locale(identifier: "en_US_POSIX"))
+        let clean = ThinksAlong.clean(title, max: 200).replacingOccurrences(of: ",", with: "\\,").replacingOccurrences(of: ";", with: "\\;")
+        let ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Zurafa//Hermes//DE", "BEGIN:VEVENT", "UID:\(UUID().uuidString)", "DTSTAMP:\(f.string(from: .now))",
+                   "DTSTART:\(f.string(from: at))", "DTEND:\(f.string(from: at.addingTimeInterval(3600)))", "SUMMARY:\(clean)", "END:VEVENT", "END:VCALENDAR"].joined(separator: "\r\n")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("zurafa-hermes-\(UUID().uuidString.prefix(8)).ics")
+        guard (try? ics.write(to: url, atomically: true, encoding: .utf8)) != nil else { return }
+        NSWorkspace.shared.open(url)
     }
 
     /// Only the image types Hermes takes; the daemon still checks them and their size.

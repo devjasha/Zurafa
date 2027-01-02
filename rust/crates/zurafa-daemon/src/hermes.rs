@@ -894,8 +894,56 @@ impl Turn {
             self.text.clear();
             return vec![];
         }
-        vec![json!({"kind":"assistant","id":st.id(),"text":std::mem::take(&mut self.text),"at":now()}).to_string()]
+        let mut line = answer(st.id(), &std::mem::take(&mut self.text));
+        if line["text"].as_str().is_some_and(|t| t.trim().is_empty()) {
+            return vec![];
+        }
+        line["at"] = json!(now());
+        vec![line.to_string()]
     }
+}
+
+/// An answer's line: the text without Hermes' `<!-- zurafa: {...} -->` comments, which only this reads (and the iPhone's
+/// HermesRules.answer alike). The last comment, checked, gives the reply suggestions (at most 3, each one line of at most 40
+/// characters without bidi or control characters) and `draft: true`; anything else in it is ignored.
+fn answer(id: String, text: &str) -> Value {
+    let (mut clean, mut rest, mut last) = (String::new(), text, None);
+    while let Some(i) = rest.find("<!--") {
+        let after = &rest[i + 4..];
+        match (after.trim_start().strip_prefix("zurafa:"), after.find("-->")) {
+            (Some(body), Some(end)) if end >= after.len() - body.len() => {
+                clean.push_str(&rest[..i]);
+                last = Some(&body[..end - (after.len() - body.len())]);
+                rest = &after[end + 3..];
+            }
+            _ => {
+                clean.push_str(&rest[..i + 4]);
+                rest = after;
+            }
+        }
+    }
+    clean.push_str(rest);
+    let v: Value = last.and_then(|j| serde_json::from_str(j.trim()).ok()).unwrap_or(Value::Null);
+    let replies: Vec<String> = v["replies"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .take(3)
+                .filter_map(Value::as_str)
+                .filter(|r| !r.contains(['\n', '\r']))
+                .map(|r| r.chars().filter(|c| !c.is_control() && !matches!(c, '\u{200E}' | '\u{200F}' | '\u{061C}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')).collect::<String>().trim().to_owned())
+                .filter(|r| !r.is_empty() && r.chars().count() <= 40)
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut line = json!({"kind":"assistant","id":id,"text":if last.is_some() { clean.trim_end() } else { text }});
+    if !replies.is_empty() {
+        line["replies"] = json!(replies);
+    }
+    if v["draft"] == Value::Bool(true) {
+        line["draft"] = json!(true);
+    }
+    line
 }
 
 fn hermes_id(v: &Value) -> Option<String> {
@@ -947,8 +995,9 @@ fn history_lines(st: &mut State, h: &Value) -> Vec<String> {
             "user" => out.push(json!({"kind":"user","id":st.id(),"text":text(m)}).to_string()),
             "assistant" => {
                 let t = text(m);
-                if !t.trim().is_empty() {
-                    out.push(json!({"kind":"assistant","id":st.id(),"text":t}).to_string());
+                let line = answer(st.id(), &t);
+                if line["text"].as_str().is_some_and(|t| !t.trim().is_empty()) {
+                    out.push(line.to_string());
                 }
                 for c in m["tool_calls"].as_array().into_iter().flatten() {
                     let id = st.id();
@@ -1375,6 +1424,26 @@ s.serve_forever()
         let (lines, _) = settle(&s, None);
         assert!(lines.iter().any(|l| l.contains(r#""text":"🖼 image""#)), "over 5 MB: a line");
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_zurafa_comment_is_taken_out_and_checked() {
+        let a = answer("1".into(), "Passt das?\n<!-- zurafa: {\"replies\":[\"Ja\",\"Kürzer\"]} -->\n<!-- zurafa: {\"replies\":[\"Ja \u{202E}bitte\",\"zwei\\nZeilen\",\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"vier\"],\"draft\":true,\"run\":\"rm\"} -->");
+        assert_eq!(a["text"], "Passt das?", "every comment goes");
+        assert_eq!(a["replies"], json!(["Ja bitte"]), "the last one counts: 3 at most, one line, ≤ 40, bidi out");
+        assert_eq!(a["draft"], true);
+        let broken = answer("2".into(), "Hi <!-- zurafa: {nope -->");
+        assert_eq!(broken["text"], "Hi");
+        assert!(broken.get("replies").is_none() && broken.get("draft").is_none());
+        let other = answer("3".into(), "a <!-- note --> b <!-- zurafa: {\"draft\":\"yes\"} -->");
+        assert_eq!(other["text"], "a <!-- note --> b");
+        assert!(other.get("draft").is_none(), "only draft: true");
+        assert_eq!(answer("4".into(), "plain  ")["text"], "plain  ", "without a comment the text stays as it came");
+        let s = temp("zui");
+        let mut st = s.lock().unwrap();
+        let h = history_lines(&mut st, &json!({"messages":[{"role":"user","content":"x <!-- zurafa: {\"replies\":[\"y\"]} -->"},{"role":"assistant","content":"<!-- zurafa: {\"replies\":[\"y\"]} -->"}]}));
+        assert_eq!(h.len(), 1, "an answer that is only a comment is no line");
+        assert!(serde_json::from_str::<Value>(&h[0]).unwrap().get("replies").is_none(), "a user's pasted comment counts for nothing");
     }
 
     #[test]

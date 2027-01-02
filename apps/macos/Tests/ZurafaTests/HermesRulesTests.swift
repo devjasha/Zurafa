@@ -231,6 +231,29 @@ final class HermesRulesTests: XCTestCase {
         XCTAssertEqual(HermesRules.mode, #"{"kind":"mode","mode":"full"}"#, "the chat screen starts a chat at this line")
     }
 
+    func testTheZurafaCommentIsTakenOutAndChecked() throws {
+        let a = HermesRules.answer("Passt das?\n<!-- zurafa: {\"replies\":[\"Ja\"]} -->\n<!-- zurafa: {\"replies\":[\"Ja \u{202E}bitte\",\"zwei\\nZeilen\",\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"vier\"],\"draft\":true,\"run\":\"rm\"} -->")
+        XCTAssertEqual(a["text"] as? String, "Passt das?", "every comment goes")
+        XCTAssertEqual(a["replies"] as? [String], ["Ja bitte"], "the last one counts: 3 at most, one line, ≤ 40, bidi out")
+        XCTAssertEqual(a["draft"] as? Bool, true)
+        let broken = HermesRules.answer("Hi <!-- zurafa: {nope -->")
+        XCTAssertEqual(broken["text"] as? String, "Hi")
+        XCTAssertNil(broken["replies"]); XCTAssertNil(broken["draft"])
+        XCTAssertNil(HermesRules.answer("x <!-- zurafa: {\"draft\":1} -->")["draft"], "only draft: true")
+        XCTAssertEqual(HermesRules.answer("a <!-- note --> b")["text"] as? String, "a <!-- note --> b")
+        // Never in the notification, the run's stream or the history; a user's pasted comment counts for nothing.
+        XCTAssertEqual(HermesRules.notice(.completed("Fertig! <!-- zurafa: {\"replies\":[\"Danke\"]} -->"), name: "Hermes").body, "Fertig!")
+        var turn = HermesTurn()
+        _ = turn.event("message.delta", ["delta": "So? <!-- zurafa: {\"replies\":[\"Ja\"]} -->"])
+        let line = try XCTUnwrap(turn.event("run.completed", [:]).first)
+        XCTAssertFalse(line.contains("zurafa:"))
+        XCTAssertTrue(line.contains(#""replies":["Ja"]"#))
+        let h = HermesRules.history(["messages": [["role": "user", "content": "x <!-- zurafa: {\"replies\":[\"y\"]} -->"],
+                                                  ["role": "assistant", "content": "<!-- zurafa: {\"replies\":[\"y\"]} -->"]]])
+        XCTAssertEqual(h.count, 1, "an answer that is only a comment is no line")
+        XCTAssertFalse(h[0].contains("\"replies\""))
+    }
+
     func testImagesGoAsDataURLsAndOtherFilesAreRefused() throws {
         XCTAssertEqual(try HermesRules.input(text: "hi", images: []) as? String, "hi")
         let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2])

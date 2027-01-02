@@ -1007,9 +1007,11 @@ struct PhoneTurn: View {
     @Environment(\.chatReply) private var reply
     @ObservedObject private var reactions = ChatReactions.shared
     @State private var selecting: String?
+    @Environment(\.thinksAlong) private var along
 
     var body: some View {
         let _ = tick
+        let status = along == nil ? nil : ThinksAlong.status(turn.work, live: live)
         let after = live ? .none : FoldAfter.phase(answered, still: still)
         let shown = open ?? opened ?? (live || after == .held)
         let steps = turn.steps, title = turn.foldTitle(name)
@@ -1071,9 +1073,13 @@ struct PhoneTurn: View {
                             }
                             .frame(width: photo == nil ? 14 : 22, height: photo == nil ? 14 : 22)
                             .animation(.spring(duration: 0.4, bounce: 0.15), value: live)
-                            if live {
+                            if live, let status, record?.state != "blocked" {
+                                Text(status).shimmer()
+                            } else if live {
                                 TimelineView(.periodic(from: .now, by: 1)) { ctx in Text(liveTitle(ctx.date)).contentTransition(.numericText()) }
                                     .shimmer()
+                            } else if let status {
+                                Text(status)
                             } else {
                                 // The duration always shows in full; where "+1 report" doesn't fit, the badge says "+1".
                                 ViewThatFits(in: .horizontal) {
@@ -1107,13 +1113,18 @@ struct PhoneTurn: View {
                 // No box: the answer hangs off the fold line's thread, which ends in a dot at its actions (B3); a new one
                 // is uncovered block by block as the line grows with it (A1). A long press reacts, replies, copies.
                 AnswerThread(id: answer.id, since: shownSince(answer.arrived, answered), color: color, indent: 18, lineHeight: 22, top: shown || !(live || !steps.isEmpty || ((avatar != nil || photo != nil) && turn.answer != nil && !unsent)) ? 0 : 4) {
-                    PhoneMarkdown(text: answer.text, thread: true).equatable()
+                    PhoneMarkdown(text: answer.text, thread: true, answer: along == nil ? nil : answer.id).equatable()
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } bar: {
                     PhoneAnswerBar(answer: answer, tokens: turn.tokens, color: color, reaction: reactions[answer.id]) { reply?(answer) }
                 }
                 .contentShape(Rectangle())
                 .contextMenu {
+                    // Hermes: copy, again, edit, remind, dashboard, 👍/👎; only Nochmal sends, a message the user sees.
+                    if let along {
+                        ThinksAlongMenu(answer: answer, asked: turn.user?.text, along: along)
+                        Button { selecting = answer.text } label: { Label("Text auswählen", systemImage: "character.cursor.ibeam") }
+                    } else {
                     ControlGroup {
                         ForEach(ChatReactions.kinds, id: \.self) { kind in
                             Button(kind) { reactions.toggle(kind, on: answer.id) }
@@ -1125,6 +1136,7 @@ struct PhoneTurn: View {
                     Button { selecting = answer.text } label: { Label("Select Text", systemImage: "character.cursor.ibeam") }
                     if let tokens = turn.tokens {
                         Section(tokens.detail(took: turn.took)) {}
+                    }
                     }
                 }
                 .transition(.identity)
@@ -1526,6 +1538,8 @@ struct PhoneMarkdown: View, Equatable {
     /// An answer in an `AnswerThread`: its blocks report where they lie, to be uncovered one after another; its text is
     /// selected from the long-press menu, which inline selection would take over.
     var thread = false
+    /// The answer's id in a chat that thinks along (Hermes): its boxes tick, its dates and places are marked.
+    var answer: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -1533,16 +1547,17 @@ struct PhoneMarkdown: View, Equatable {
                 Group {
                     switch block {
                     case .heading(let level, let t):
-                        Text(markdown(t)).font(level == 1 ? .title3.weight(.semibold) : level == 2 ? .headline : .body.weight(.semibold))
+                        Text(marked(t)).font(level == 1 ? .title3.weight(.semibold) : level == 2 ? .headline : .body.weight(.semibold))
                             .padding(.top, level <= 2 ? 4 : 0)
                     case .paragraph(let t):
-                        Text(markdown(t))
+                        Text(marked(t))
                     case .list(let items):
                         VStack(alignment: .leading, spacing: 4) {
                             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                    Text(item.marker).foregroundStyle(ink.opacity(0.7)).monospacedDigit()
-                                    Text(markdown(item.text))
+                                    if let task = item.task { TaskBox(answer: answer, item: item.text, ticked: task) }
+                                    else { Text(item.marker).foregroundStyle(ink.opacity(0.7)).monospacedDigit() }
+                                    Text(marked(item.text))
                                 }
                                 .padding(.leading, CGFloat(item.depth) * 16)
                             }
@@ -1582,6 +1597,8 @@ struct PhoneMarkdown: View, Equatable {
         .modifier(Selectable(on: !thread))
         .frame(maxWidth: .infinity, alignment: .leading)
     }
+
+    private func marked(_ t: String) -> AttributedString { answer == nil ? markdown(t) : ThinksAlong.marked(markdown(t)) }
 }
 
 private struct Selectable: ViewModifier {

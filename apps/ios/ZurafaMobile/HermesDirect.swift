@@ -702,6 +702,27 @@ enum HermesKeychain {
                           line(["kind": "result", "for": "t1", "text": "Rain all day, 9 °C, wind from the west", "ok": true]),
                           line(["kind": "assistant", "text": "Rain all day, so stay indoors:\n\n1. **Miniatur Wunderland** in the morning, before the queues.\n2. Lunch at the **Fischmarkt halls**.\n3. **Kunsthalle** in the afternoon.\n4. A concert at the **Elbphilharmonie** to finish."])]
         loaded = ["s-rain", "s-mail", "s-backup"]
+        if mode.hasPrefix("v2") {
+            // A morning with Hermes (round 2): marked dates and places, boxes, "2 Schritte", suggestions and a draft.
+            let t = { (s: Double) in HermesRules.iso(Date().addingTimeInterval(s - 600)) }
+            logs["s-rain"] = [HermesRules.mode,
+                              line(["kind": "user", "text": "Was steht diese Woche noch an?", "at": t(0)]),
+                              line(["kind": "assistant", "text": "Vier Dinge:\n\n- [ ] Steuer-Unterlagen\n- [x] Rechnung bezahlen\n- [ ] Auto TÜV am Dienstag, 5. Januar 2027 um 8:30\n- [ ] Geschenk für Mama", "at": t(4)]),
+                              line(["kind": "user", "text": "Schreib der Vermieterin wegen der Heizung", "at": t(60)]),
+                              line(["kind": "tool", "id": "t1", "tool": "email_search", "input": "Berger Heizung", "at": t(62)]),
+                              line(["kind": "result", "for": "t1", "text": "3 Mails", "ok": true, "at": t(64)]),
+                              line(["kind": "tool", "id": "t2", "tool": "calendar", "input": "Montag", "at": t(65)]),
+                              line(["kind": "result", "for": "t2", "text": "frei", "ok": true, "at": t(66)]),
+                              line(["kind": "assistant", "text": "Hier der Entwurf an Frau Berger, Hauptstraße 5, 20095 Hamburg:\n\n> Hallo Frau Berger, die Heizung im Bad ist seit Montag kalt. Könnte diese Woche jemand vorbeikommen? Danke!\n\nPasst das so?",
+                                    "replies": ["Freundlicher", "Kürzer"], "draft": true, "at": t(80)])]
+            if mode == "v2-live" {
+                logs["s-rain"]?.append(contentsOf: [line(["kind": "user", "text": "Such Flüge nach Lissabon im März", "at": t(300)]),
+                                                    line(["kind": "tool", "id": "t3", "tool": "web_search", "input": "Lissabon Flüge März", "at": t(302)]),
+                                                    line(["kind": "result", "for": "t3", "text": "14 Flüge", "ok": true, "at": t(310)]),
+                                                    line(["kind": "tool", "id": "t4", "tool": "browser", "input": "Gepäckpreise", "at": t(312)])])
+                working = ["s-rain"]
+            }
+        }
         if mode == "images" {
             // A chart as Hermes inlines a MEDIA: image, a tag it did not, a web image and a broken one.
             let chart = UIGraphicsImageRenderer(size: CGSize(width: 640, height: 400)).pngData { c in

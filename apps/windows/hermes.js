@@ -62,6 +62,7 @@ function showHermesChat(chat) {
     },
     press: async () => {}, answerPermission() {}, change: async () => {},
     showTerminal: () => settings('Hermes'),
+    thinksAlong: true,
   }, chat || 'newest');
   hermes.view = view;
   view.input.text.placeholder = `Message ${hermesName()}…`;
