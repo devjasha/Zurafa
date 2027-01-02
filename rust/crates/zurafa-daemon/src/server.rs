@@ -1741,8 +1741,8 @@ mod tests {
         };
         assert!(ask(Value::Null).await.contains("Only a device connected over Tailscale"), "a local client, such as an agent in a pane");
         // Past the gate: this test daemon's Hermes has no key, so there is nothing to give.
-        assert!(ask(json!({"kind":"tailscale-serve","login":"me@example.com"})).await.contains("not connected"));
-        assert!(ask(json!({"kind":"tailnet","login":"me@example.com"})).await.contains("not connected"));
+        assert!(ask(json!({"kind":"tailscale-serve","login":"me@example.com"})).await.contains("nicht verbunden"));
+        assert!(ask(json!({"kind":"tailnet","login":"me@example.com"})).await.contains("nicht verbunden"));
     }
     /// One client connection's request path: what `handle` gives `request` for it.
     struct Conn {

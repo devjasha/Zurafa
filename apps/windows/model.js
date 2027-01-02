@@ -279,10 +279,10 @@
     const fits = jobs.filter((j) => j.name && run.title.includes(j.name));
     return fits.length === 1 ? fits[0] : null;
   }
-  /** What a run chat says it is: "Probably from X", "Earlier run of X", or "Not assigned to a task". */
+  /** What a run chat says it is, in the German Hermes pane: "Wohl von X", "Früherer Lauf von X", or "Keiner Aufgabe zugeordnet". */
   function hermesProvenance(run, jobs) {
     const p = hermesOrigin(run, jobs), e = !p && hermesEarlier(run, jobs);
-    return p ? `Probably from ${p.name}` : e ? `Earlier run of ${e.name}` : 'Not assigned to a task';
+    return p ? `Wohl von ${p.name}` : e ? `Früherer Lauf von ${e.name}` : 'Keiner Aufgabe zugeordnet';
   }
   /** `text` without its fenced zurafa-widget (or `fence`) blocks, and the last block's body; an unclosed block stays text. */
   function hermesStripWidget(text, fence = 'zurafa-widget') {

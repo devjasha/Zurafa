@@ -143,8 +143,8 @@ struct HermesScreen: View {
                     ContentUnavailableView {
                         Label { Text(name) } icon: { PixelAvatarView(avatar: avatar, color: color).frame(width: 48, height: 48) }
                     } description: {
-                        Text(error + "\n" + (direct.configured ? "Check Settings → Hermes on this iPhone."
-                                                               : "Hermes goes through your Mac here. Settings → Hermes can connect this iPhone to Hermes directly."))
+                        Text(error + "\n" + (direct.configured ? "Prüfe Einstellungen → Hermes auf diesem iPhone."
+                                                               : "Hermes läuft hier über deinen Mac. Unter Einstellungen → Hermes kannst du dieses iPhone direkt mit Hermes verbinden."))
                     }
                 }
                 ForEach(Array(turns.enumerated()), id: \.element.id) { i, turn in
@@ -153,6 +153,7 @@ struct HermesScreen: View {
             }
             .padding(.horizontal, 16).padding(.vertical, 12)
             .environment(\.pixelAvatar, (avatar, color))
+            .environment(\.chatLanguage, .german)
             // Boxes tick, the long press offers more, dates and places are marked: every message it sends shows in the chat.
             .environment(\.thinksAlong, ThinksAlong(send: { await say($0) }, compose: { draft = $0; composing = true }))
             // "Nicht gesendet · tippen zum Wiederholen" and the like: their link sends the prompt again. A marked word asks what to do.
@@ -192,7 +193,7 @@ struct HermesScreen: View {
                     ReplyBar(replies: answer.replies, draft: answer.draft ? ThinksAlong.draft(in: answer.text) : nil) { text in Task { await say(text) } }
                         .padding(.horizontal, 4)
                 }
-                PhoneComposer(draft: $draft, focus: $composing, placeholder: "Message \(name)…", pane: direct.configured ? HermesDirect.pane : nil,
+                PhoneComposer(draft: $draft, focus: $composing, placeholder: "Nachricht an \(name)…", pane: direct.configured ? HermesDirect.pane : nil,
                               caption: tasks.route, send: send, images: $images) { EmptyView() }
                     .disabled(feed.busy)
                 // Without the guard on the server nothing follows the run once the app is swiped away: said openly.
@@ -216,19 +217,19 @@ struct HermesScreen: View {
                         HStack(spacing: 6) {
                             Text(name).font(.headline)
                             if direct.configured {
-                                Text("Direct").font(.caption2.weight(.semibold)).foregroundStyle(.tint)
+                                Text("Direkt").font(.caption2.weight(.semibold)).foregroundStyle(.tint)
                                     .padding(.horizontal, 6).padding(.vertical, 1).background(.tint.opacity(0.15), in: Capsule())
-                                    .accessibilityLabel("Talking to Hermes directly, without the Mac")
+                                    .accessibilityLabel("Spricht direkt mit Hermes, ohne den Mac")
                             }
                         }
-                        Text(status).font(.caption2).foregroundStyle(.secondary)
+                        Text(["answering": "antwortet", "unreachable": "nicht erreichbar"][status] ?? "bereit").font(.caption2).foregroundStyle(.secondary)
                     }
                 }
                 .accessibilityElement(children: .combine)
             }
             ToolbarItemGroup(placement: .primaryAction) {
                 Button("Chats", systemImage: "line.3.horizontal") { listOpen = true }
-                Button("About Hermes", systemImage: "info.circle") { info = true }
+                Button("Über Hermes", systemImage: "info.circle") { info = true }
             }
         }
         .navigationDestination(isPresented: $listOpen) {
@@ -294,7 +295,7 @@ struct HermesScreen: View {
             // Kept on failure, so the user can send again.
             do {
                 // Direct, the photos go to Hermes from this iPhone: images only.
-                let data = direct.configured ? try picks.map { try $0.image.flatMap(Upload.data) ?? { throw HermesFailure("Hermes takes images only.") }() } : []
+                let data = direct.configured ? try picks.map { try $0.image.flatMap(Upload.data) ?? { throw HermesFailure("Hermes nimmt nur Bilder.") }() } : []
                 try await feed.send(text, images: picks.map(\.path), data: data)
                 problem = nil
             } catch { problem = error.localizedDescription; draft = text; images = picks }

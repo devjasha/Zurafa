@@ -45,16 +45,16 @@ import SwiftUI
 
     /// A run as chat lines, to read.
     func lines(of run: String) async throws -> [String] {
-        if HermesDirect.shared.configured { return [HermesRules.mode] + HermesRules.history(try await HermesDirect.shared.messages(run)) }
+        if HermesDirect.shared.configured { return [HermesRules.mode] + HermesRules.history(try await HermesDirect.shared.messages(run), images: HermesMedia.remembered(run)) }
         return try await MacClient.shared.request(["type": .string("ui.hermes.run"), "session": .string(run)]).lines ?? []
     }
 
     /// "Direct · stuart-1 · Hermes 0.23.1", or "via Mac": the chat's footer.
     var route: String {
-        guard HermesDirect.shared.configured else { return "via Mac" }
+        guard HermesDirect.shared.configured else { return "über den Mac" }
         let host = URLComponents(string: HermesDirect.shared.url)?.host ?? ""
         let name = host.contains(where: \.isLetter) ? String(host.prefix { $0 != "." }) : host
-        return (["Direct", name] + (version.map { ["Hermes \($0)"] } ?? [])).filter { !$0.isEmpty }.joined(separator: " · ")
+        return (["Direkt", name] + (version.map { ["Hermes \($0)"] } ?? [])).filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     func runs(of job: HermesJob) -> [HermesRun] { runs.filter { HermesTasks.origin(of: $0, in: jobs)?.id == job.id } }
@@ -73,7 +73,7 @@ struct HermesTaskPill: View {
     @ObservedObject private var feed = HermesTasksFeed.shared
     let open: () -> Void
     var body: some View {
-        if let pill = HermesTasks.pill(feed.jobs) {
+        if let pill = HermesTasks.pill(feed.jobs, german: true) {
             Button(action: open) {
                 HStack(spacing: 6) {
                     if feed.jobs.contains(where: { $0.health == .error }) { Circle().fill(.red).frame(width: 7, height: 7) }
@@ -221,7 +221,7 @@ struct HermesRunScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Label("Scheduled run · read only", systemImage: "alarm").font(.footnote.weight(.semibold))
+                    Label("Geplanter Lauf · nur lesen", systemImage: "alarm").font(.footnote.weight(.semibold))
                     Text(HermesTasks.provenance(of: run, in: feed.jobs)).font(.footnote).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading).padding(10)

@@ -53,7 +53,7 @@ final class HermesRulesTests: XCTestCase {
     func testUnreachableHermesIsABannerNotAnError() {
         for code in [URLError.notConnectedToInternet, .cannotFindHost, .cannotConnectToHost, .timedOut, .networkConnectionLost] {
             XCTAssertTrue(HermesRules.isUnreachable(URLError(code)))
-            XCTAssertEqual(HermesRules.describe(URLError(code)), "Hermes isn't reachable. Is Tailscale on?")
+            XCTAssertEqual(HermesRules.describe(URLError(code)), "Hermes ist nicht erreichbar. Ist Tailscale an?")
         }
         XCTAssertFalse(HermesRules.isUnreachable(HermesFailure("Hermes refused the API key (bad key)")))
         XCTAssertFalse(HermesRules.isUnreachable(URLError(.serverCertificateUntrusted)), "a wrong certificate is no outage")
@@ -89,7 +89,7 @@ final class HermesRulesTests: XCTestCase {
         XCTAssertEqual(v[3]["text"] as? String, "One file.")
         XCTAssertTrue(turn.ended)
         var failing = HermesTurn()
-        XCTAssertEqual(decode(failing.event("run.failed", ["error": "out of tokens"]))[0]["text"] as? String, "Hermes failed: out of tokens")
+        XCTAssertEqual(decode(failing.event("run.failed", ["error": "out of tokens"]))[0]["text"] as? String, "Hermes ist fehlgeschlagen: out of tokens")
     }
 
     /// A run's events as `/v1/runs/{id}/events` sends them (Hermes v0.23.1): `id:` lines, the name inside `data`,
@@ -254,6 +254,54 @@ final class HermesRulesTests: XCTestCase {
         XCTAssertFalse(h[0].contains("\"replies\""))
     }
 
+    func testHermesImagesAreKeptPerSessionAndComeBackAfterAReload() throws {
+        let tags = { (t: String) in HermesMedia.tags(t).map { (String(t[$0.range]), $0.path) } }
+        XCTAssertEqual(tags("a MEDIA:/x/a.png. b `MEDIA:/x/b.png` MEDIA:'/x/c.png' MEDIA: \"/x/d.png\"").map { "\($0.0)|\($0.1)" },
+                       ["MEDIA:/x/a.png|/x/a.png", "`MEDIA:/x/b.png`|/x/b.png", "MEDIA:'/x/c.png'|/x/c.png", "MEDIA: \"/x/d.png\"|/x/d.png"])
+        XCTAssertTrue(HermesMedia.tags("MEDIA: `open").isEmpty)
+        let (a, b) = ("data:image/png;base64,QUFB", "data:image/png;base64,QkJC")
+        // /big.png stayed a tag (too large for Hermes to inline): the rest line up.
+        let learned = HermesMedia.learn(streamed: "MEDIA:/a.png MEDIA:/big.png MEDIA:/b.png", finished: "![image](\(a)) MEDIA:/big.png ![image](\(b))")
+        XCTAssertEqual(learned.map(\.path), ["/a.png", "/b.png"])
+        XCTAssertEqual(learned.map(\.url), [a, b])
+        XCTAssertTrue(HermesMedia.learn(streamed: "MEDIA:/a.png", finished: "![image](data:image/svg+xml;base64,PHN2Zz4=)").isEmpty, "images only")
+        // A run whose output came inlined: the line shows the image, the turn hands it to the cache.
+        var turn = HermesTurn()
+        _ = turn.event("message.delta", ["delta": "Chart: MEDIA:/tmp/c.png"])
+        let line = try XCTUnwrap(turn.event("run.completed", ["output": "Chart: ![image](\(a))"]).first)
+        XCTAssertTrue(line.contains(a))
+        XCTAssertEqual(turn.learned.map(\.path), ["/tmp/c.png"])
+        // Per session, on disk; the history gets them back, message by message.
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("hermes-media-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        HermesMedia.remember("s1", [("/shot.png", a)], in: dir)
+        HermesMedia.remember("s1", [("/shot.png", b)], in: dir)
+        HermesMedia.remember("s2", [("/other.png", b)], in: dir)
+        let kept = HermesMedia.remembered("s1", in: dir)
+        XCTAssertEqual(kept["/shot.png"], [a, b])
+        XCTAssertNil(kept["/other.png"], "per session")
+        let h = decode(HermesRules.history(["messages": [["role": "user", "content": "MEDIA:/shot.png"],
+                                                         ["role": "assistant", "content": "Look: MEDIA:/shot.png"],
+                                                         ["role": "assistant", "content": "Again `MEDIA:/shot.png` and MEDIA:/gone.png"]]], images: kept))
+        XCTAssertEqual(h.map { $0["text"] as? String }, ["MEDIA:/shot.png", "Look: ![image](\(a))", "Again ![image](\(b)) and MEDIA:/gone.png"],
+                       "a user's line stays; each answer gets its own image; unknown paths stay")
+    }
+
+    func testTheImageCacheKeepsToItsSize() {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("hermes-cap-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let big = "data:image/png;base64," + String(repeating: "A", count: 5 << 20)
+        for n in 0..<14 {
+            HermesMedia.remember("s\(n)", [("/p.png", big)], in: dir)
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+        let total = ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey])) ?? [])
+            .compactMap { try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize }.reduce(0, +)
+        XCTAssertLessThanOrEqual(total, HermesMedia.cap)
+        XCTAssertFalse(HermesMedia.remembered("s13", in: dir).isEmpty, "the newest stays")
+        XCTAssertTrue(HermesMedia.remembered("s0", in: dir).isEmpty, "the oldest went")
+    }
+
     func testImagesGoAsDataURLsAndOtherFilesAreRefused() throws {
         XCTAssertEqual(try HermesRules.input(text: "hi", images: []) as? String, "hi")
         let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2])
@@ -266,10 +314,10 @@ final class HermesRulesTests: XCTestCase {
         let url = "data:image/png;base64," + png.base64EncodedString()
         XCTAssertEqual(HermesRules.shown("look", images: [png, png]), "look\n![image](\(url))\n\n![image](\(url))")
         XCTAssertEqual(HermesRules.shown("", images: [png]), "![image](\(url))")
-        XCTAssertEqual(HermesRules.shown("big", images: [Data([0xFF, 0xD8, 0xFF]) + Data(count: 6 << 20)]), "big\n🖼 image")
+        XCTAssertEqual(HermesRules.shown("big", images: [Data([0xFF, 0xD8, 0xFF]) + Data(count: 6 << 20)]), "big\n🖼 Bild")
         let stored = ["role": "user", "content": [["type": "text", "text": "look"], ["type": "image_url", "image_url": ["url": url]]]] as [String: Any]
         XCTAssertEqual(HermesRules.text(stored), HermesRules.shown("look", images: [png]))
-        XCTAssertEqual(HermesRules.text(["content": [["type": "image_url", "image_url": ["url": "https://x.org/a.png"]]]]), "🖼 image", "only data URLs are kept")
+        XCTAssertEqual(HermesRules.text(["content": [["type": "image_url", "image_url": ["url": "https://x.org/a.png"]]]]), "🖼 Bild", "only data URLs are kept")
     }
 
     // MARK: The key in the iPhone's sources

@@ -104,8 +104,8 @@ enum HermesKeychain {
     /// a new chat's session once it has one. Throws only before the prompt is in the outbox (the draft stays).
     func send(chat asked: String?, text: String, images: [Data]) async throws -> String {
         var chat = pick(asked)
-        if let asked, chat != asked { throw HermesFailure("This chat was closed") }
-        guard !working.contains(chat) else { throw HermesFailure("Hermes is still answering") }
+        if let asked, chat != asked { throw HermesFailure("Dieser Chat wurde geschlossen") }
+        guard !working.contains(chat) else { throw HermesFailure("Hermes antwortet noch") }
         let input = try HermesRules.input(text: text, images: images)
         let shownText = HermesRules.shown(text, images: images)
         // Leaving the app now still creates the session and hands Hermes the prompt (about 30 s).
@@ -115,12 +115,12 @@ enum HermesKeychain {
             try await load(chat)
             if chat == pending, !sample {
                 guard let made = Self.sessionID(try await call("POST", "/api/sessions", body: [String: Any]())) else {
-                    throw HermesFailure("Hermes created a session without an id")
+                    throw HermesFailure("Hermes hat eine Sitzung ohne ID angelegt")
                 }
                 logs[made] = logs.removeValue(forKey: chat) ?? [HermesRules.mode]
                 loaded.insert(made)
                 pending = nil
-                tabs.insert(HermesChatTab(id: made, title: HermesRules.short(text.isEmpty ? "🖼 image" : text), busy: false), at: 0)
+                tabs.insert(HermesChatTab(id: made, title: HermesRules.short(text.isEmpty ? "🖼 Bild" : text), busy: false), at: 0)
                 chat = made
             }
         } catch {
@@ -141,7 +141,7 @@ enum HermesKeychain {
                 .write(to: Self.body(out.id), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         } catch {
             logs[chat]?.removeLast()
-            throw HermesFailure("This iPhone could not keep the message: \(error.localizedDescription)")
+            throw HermesFailure("Dieses iPhone konnte die Nachricht nicht behalten: \(error.localizedDescription)")
         }
         outbox.append(out)
         save()
@@ -230,7 +230,7 @@ enum HermesKeychain {
             do {
                 try await checked(response) { data }
                 guard let run = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["run_id"] as? String else {
-                    throw HermesFailure("Hermes started a run without an id")
+                    throw HermesFailure("Hermes hat einen Lauf ohne ID gestartet")
                 }
                 update(id) { $0.state = .sent; $0.run = run; $0.text = nil }
                 reached()
@@ -294,6 +294,10 @@ enum HermesKeychain {
             if name == "replay.truncated" { stale.insert(chat) }
             logs[chat, default: [HermesRules.mode]] += turn.event(name, v)
             end = end ?? (name.hasPrefix("run.") ? HermesRules.runEnd(v) : nil)
+        }
+        if !turn.learned.isEmpty {
+            HermesMedia.remember(chat, turn.learned)
+            turn.learned = []
         }
         live[run] = turn
         return end
@@ -523,6 +527,7 @@ enum HermesKeychain {
         HermesKeychain.remove()
         UserDefaults.standard.removeObject(forKey: Self.urlKey)
         try? FileManager.default.removeItem(at: Self.cacheURL)
+        try? FileManager.default.removeItem(at: HermesMedia.dir)
         reset()
         configured = false
     }
@@ -586,7 +591,7 @@ enum HermesKeychain {
         do {
             let history = try await call("GET", "/api/sessions/\(Self.path(chat))/messages")
             guard !loaded.contains(chat) else { return }
-            let lines = HermesRules.history(history)
+            let lines = HermesRules.history(history, images: HermesMedia.remembered(chat))
             logs[chat] = [HermesRules.mode] + lines + unsent(chat, after: lines)
             loaded.insert(chat)
             reached()
@@ -604,7 +609,7 @@ enum HermesKeychain {
         #endif
         // The same check on every request, not only when saved.
         if !fake, let why = HermesRules.refusal(url) { throw HermesFailure(why) }
-        guard let key, let target = URL(string: url + path) else { throw HermesFailure("Hermes is not set up on this iPhone.") }
+        guard let key, let target = URL(string: url + path) else { throw HermesFailure("Hermes ist auf diesem iPhone nicht eingerichtet.") }
         var r = URLRequest(url: target, timeoutInterval: stream ? 1800 : 20)
         r.httpMethod = method
         r.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
@@ -619,7 +624,7 @@ enum HermesKeychain {
     private func call(_ method: String, _ path: String, body: Any? = nil) async throws -> Any {
         let (data, response) = try await session.data(for: request(method, path, body: body))
         try await checked(response) { data }
-        guard let v = try? JSONSerialization.jsonObject(with: data) else { throw HermesFailure("Hermes answered with something other than JSON") }
+        guard let v = try? JSONSerialization.jsonObject(with: data) else { throw HermesFailure("Hermes hat nicht mit JSON geantwortet") }
         return v
     }
 
@@ -722,6 +727,24 @@ enum HermesKeychain {
                                                     line(["kind": "tool", "id": "t4", "tool": "browser", "input": "Gepäckpreise", "at": t(312)])])
                 working = ["s-rain"]
             }
+        }
+        if mode == "v3" {
+            // After a reload: Hermes' history names only paths; the one it had sent inlined comes back from the cache.
+            let chart = UIGraphicsImageRenderer(size: CGSize(width: 640, height: 400)).pngData { c in
+                UIColor(red: 0.96, green: 0.95, blue: 1, alpha: 1).setFill(); c.fill(CGRect(x: 0, y: 0, width: 640, height: 400))
+                for (i, h) in [120, 210, 160, 300, 250].enumerated() {
+                    UIColor(red: 0.45, green: 0.35, blue: 0.85, alpha: 1).setFill()
+                    c.fill(CGRect(x: 60 + i * 110, y: 360 - h, width: 70, height: h))
+                }
+            }
+            let stored: [String: Any] = ["messages": [
+                ["role": "user", "content": "Wie war meine Woche?"],
+                ["role": "assistant", "content": "", "tool_calls": [["id": "c1", "function": ["name": "web_search", "arguments": "{}"]]]],
+                ["role": "tool", "tool_call_id": "c1", "content": "ok"],
+                ["role": "assistant", "content": "Hier deine Woche:\n\nMEDIA:/home/hermes/.hermes/shots/steps.png\n\nDonnerstag war dein bester Tag. Den von gestern habe ich nicht mehr: MEDIA:/home/hermes/.hermes/shots/alt.png"],
+            ]]
+            let kept = ["/home/hermes/.hermes/shots/steps.png": ["data:image/png;base64," + chart.base64EncodedString()]]
+            logs["s-rain"] = [HermesRules.mode] + HermesRules.history(stored, images: kept)
         }
         if mode == "images" {
             // A chart as Hermes inlines a MEDIA: image, a tag it did not, a web image and a broken one.

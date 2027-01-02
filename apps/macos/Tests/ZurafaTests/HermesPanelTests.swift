@@ -13,17 +13,18 @@ import XCTest
         XCTAssertEqual(HermesChat.hostLabel("http://localhost:8642"), "localhost")
         XCTAssertNil(HermesChat.hostLabel(""))
         XCTAssertNil(HermesChat.hostLabel(nil))
-        XCTAssertEqual(HermesChat.route(host: "stuart-1", version: "0.23.1"), "Direct · stuart-1 · Hermes 0.23.1")
-        XCTAssertEqual(HermesChat.route(host: nil, version: nil), "Direct")
+        XCTAssertEqual(HermesChat.route(host: "stuart-1", version: "0.23.1"), "Direkt · stuart-1 · Hermes 0.23.1")
+        XCTAssertEqual(HermesChat.route(host: nil, version: nil), "Direkt")
     }
 
     func testUnreachableOnlyForWantOfHermes() {
-        XCTAssertEqual(HermesChat.status(busy: false, problems: [nil, nil]), "ready")
-        XCTAssertEqual(HermesChat.status(busy: true, problems: [nil]), "answering")
-        XCTAssertEqual(HermesChat.status(busy: true, problems: ["Cannot reach Hermes at http://x. Is `hermes gateway` running?"]), "unreachable")
-        XCTAssertEqual(HermesChat.status(busy: false, problems: [nil, "Hermes is not connected. Set it up in Settings → Hermes."]), "unreachable")
-        XCTAssertEqual(HermesChat.status(busy: false, problems: ["daemon not connected"]), "unreachable")
-        XCTAssertEqual(HermesChat.status(busy: false, problems: ["Image too large"]), "ready")
+        XCTAssertEqual(HermesChat.status(busy: false, problems: [nil, nil]), "bereit")
+        XCTAssertEqual(HermesChat.status(busy: true, problems: [nil]), "antwortet")
+        XCTAssertEqual(HermesChat.status(busy: true, problems: ["Hermes unter http://x nicht erreichbar. Läuft `hermes gateway` mit API_SERVER_ENABLED=true?"]), "nicht erreichbar")
+        XCTAssertEqual(HermesChat.status(busy: false, problems: [nil, "Hermes ist nicht verbunden. Richte es unter Einstellungen → Hermes ein."]), "nicht erreichbar")
+        XCTAssertEqual(HermesChat.status(busy: false, problems: ["Cannot reach Hermes at http://x."]), "nicht erreichbar", "an older daemon")
+        XCTAssertEqual(HermesChat.status(busy: false, problems: ["daemon not connected"]), "nicht erreichbar")
+        XCTAssertEqual(HermesChat.status(busy: false, problems: ["Image too large"]), "bereit")
     }
 
     func testDaemonJSONReachesTheSharedRules() throws {

@@ -21,7 +21,7 @@ use std::{
 };
 
 pub const BLOCK: &str = "hermes";
-const NOT_CONNECTED: &str = "Hermes is not connected. Set it up in Settings → Hermes.";
+const NOT_CONNECTED: &str = "Hermes ist nicht verbunden. Richte es unter Einstellungen → Hermes ein.";
 /// The key is in the Keychain but Zurafa may not read it: often a new build after an update.
 const KEYCHAIN_DENIED: &str = "Zurafa can't read Hermes' key from the Keychain, often after an update. Open Keychain Access, find \"Zurafa Hermes\", and allow Zurafa under Access Control, or enter the key again in Settings → Hermes on your Mac.";
 
@@ -427,6 +427,10 @@ fn config_in(s: &Shared, url: Option<String>, key: Option<String>, name: Option<
                 }
                 (st.key_in_file, st.keychain) = (false, None);
             }
+            if url != st.cfg.url || key.is_empty() {
+                // Its images go with the connection.
+                let _ = fs::remove_dir_all(media_dir(&st));
+            }
             if url != st.cfg.url {
                 // Another server doesn't know this one's sessions.
                 st.cfg.chats.clear();
@@ -552,7 +556,8 @@ fn load(s: &Shared, chat: &str) -> Result<(), String> {
     if !st.live.get(chat).is_some_and(|l| !l.loaded) {
         return Ok(());
     }
-    let lines = history_lines(&mut st, &history);
+    let images = remembered(&media_dir(&st), &session);
+    let lines = history_lines(&mut st, &history, &images);
     let first = lines.iter().find_map(|l| serde_json::from_str::<Value>(l).ok().filter(|v| v["kind"] == "user").and_then(|v| v["text"].as_str().map(short)));
     let live = st.live(chat);
     live.loaded = true;
@@ -610,7 +615,7 @@ fn send_in(s: &Shared, chat: Option<&str>, text: String, images: &[String]) -> R
     {
         let mut st = s.lock().unwrap();
         if st.live(&chat).busy {
-            return Err("Hermes is still answering".into());
+            return Err("Hermes antwortet noch".into());
         }
         let line = json!({"kind":"user","id":st.id(),"text":shown,"at":now()}).to_string();
         let live = st.live(&chat);
@@ -626,7 +631,7 @@ fn send_in(s: &Shared, chat: Option<&str>, text: String, images: &[String]) -> R
     std::thread::spawn(move || {
         let result = stream(&s, &id, &input);
         let mut st = s.lock().unwrap();
-        let line = result.err().map(|e| json!({"kind":"assistant","id":st.id(),"text":format!("Hermes failed: {e}"),"at":now()}).to_string());
+        let line = result.err().map(|e| json!({"kind":"assistant","id":st.id(),"text":format!("Hermes ist fehlgeschlagen: {e}"),"at":now()}).to_string());
         st.listed_at = None; // its title may have changed
         let Some(live) = st.live.get_mut(&id) else { return };
         live.lines.extend(line);
@@ -720,7 +725,8 @@ fn run_in(s: &Shared, session: &str) -> Result<Value, String> {
     let cfg = connected(s)?;
     let history = call(&cfg, "GET", &format!("/api/sessions/{session}/messages"), None)?;
     let mut st = s.lock().unwrap();
-    let lines: Vec<String> = std::iter::once(MODE.to_owned()).chain(history_lines(&mut st, &history)).collect();
+    let images = remembered(&media_dir(&st), session);
+    let lines: Vec<String> = std::iter::once(MODE.to_owned()).chain(history_lines(&mut st, &history, &images)).collect();
     Ok(json!({"lines": lines}))
 }
 
@@ -765,7 +771,7 @@ fn stream(s: &Shared, chat: &str, input: &Value) -> Result<(), String> {
             let id = [&v["id"], &v["session_id"], &v["session"]["id"]]
                 .into_iter()
                 .find_map(|i| i.as_str().map(str::to_owned).or_else(|| i.as_u64().map(|n| n.to_string())))
-                .ok_or("Hermes created a session without an id")?;
+                .ok_or("Hermes hat eine Sitzung ohne ID angelegt")?;
             let mut st = s.lock().unwrap();
             let Some(c) = st.chat(chat) else { return Ok(()) };
             c.session = Some(id.clone());
@@ -797,6 +803,11 @@ fn stream(s: &Shared, chat: &str, input: &Value) -> Result<(), String> {
             }
             let lines = turn.event(&mut st, &name, &v);
             st.live(chat).lines.extend(lines);
+            if !turn.learned.is_empty() {
+                let dir = media_dir(&st);
+                drop(st);
+                remember(&dir, &session, &std::mem::take(&mut turn.learned));
+            }
             ended |= name.starts_with("run.");
         }
     }
@@ -812,7 +823,7 @@ fn stream(s: &Shared, chat: &str, input: &Value) -> Result<(), String> {
         return Err(failure(&cfg, &output));
     }
     if !ended {
-        return Err("the answer stopped before it finished".into());
+        return Err("Die Antwort brach ab, bevor sie fertig war".into());
     }
     // Hermes may have titled the session by now.
     if let Some(t) = title(&cfg, &session) {
@@ -831,6 +842,8 @@ struct Turn {
     text: String,
     tools: HashMap<String, String>,
     last_tool: Option<String>,
+    /// MEDIA: paths and the images Hermes inlined for them in this answer, for the session's image cache.
+    learned: Vec<(String, String)>,
 }
 
 impl Turn {
@@ -853,6 +866,7 @@ impl Turn {
             "assistant.completed" => {
                 let t = text(v);
                 if t.contains("](data:image/") {
+                    self.learned = learn(&self.text, &t);
                     self.text = t;
                 }
                 vec![]
@@ -881,7 +895,7 @@ impl Turn {
             "run.failed" => {
                 let mut out = self.flush(st);
                 let e = preview(v, &["error", "message", "detail"]);
-                out.push(json!({"kind":"assistant","id":st.id(),"text":format!("Hermes failed: {}", if e.is_empty() { "unknown error" } else { &e }),"at":now()}).to_string());
+                out.push(json!({"kind":"assistant","id":st.id(),"text":format!("Hermes ist fehlgeschlagen: {}", if e.is_empty() { "unbekannter Fehler" } else { &e }),"at":now()}).to_string());
                 out
             }
             _ => vec![],
@@ -975,7 +989,7 @@ fn text(v: &Value) -> String {
 fn image_line(url: Option<&str>) -> String {
     match url {
         Some(u) if u.starts_with("data:image/") && u.len() <= (5 << 20) / 3 * 4 + 200 => format!("\n![image]({u})\n"),
-        _ => "\n🖼 image\n".into(),
+        _ => "\n🖼 Bild\n".into(),
     }
 }
 
@@ -985,16 +999,170 @@ fn preview(v: &Value, keys: &[&str]) -> String {
     s.chars().take(2000).collect()
 }
 
+/// The images Hermes sent: its history names only the MEDIA: paths on its machine, which nobody here may read, while a
+/// finished answer came with them inlined (`assistant.completed`). Kept per session beside hermes.json (0700/0600),
+/// at most `MEDIA_CAP` bytes in all, the least recently used sessions going first.
+const MEDIA_CAP: u64 = 64 << 20;
+
+fn media_dir(st: &State) -> PathBuf {
+    st.path.with_file_name("hermes-images")
+}
+
+fn media_file(dir: &Path, session: &str) -> PathBuf {
+    use sha2::{Digest, Sha256};
+    let h = Sha256::digest(session.as_bytes());
+    dir.join(format!("{}.json", h[..12].iter().map(|b| format!("{b:02x}")).collect::<String>()))
+}
+
+/// `MEDIA:` tags in `text`: each one's span and path. A path in backticks or quotes is taken whole, the backticks around
+/// a whole tag go with it, and trailing punctuation is not part of a bare path.
+fn media_tags(text: &str) -> Vec<(usize, usize, String)> {
+    let mut out = vec![];
+    let mut from = 0;
+    while let Some(i) = text[from..].find("MEDIA:").map(|i| from + i) {
+        let mut at = i + 6;
+        at += text[at..].len() - text[at..].trim_start_matches([' ', '\t']).len();
+        let rest = &text[at..];
+        let (path, mut end) = match rest.chars().next() {
+            Some(q @ ('`' | '"' | '\'')) => match rest[1..].find([q, '\n']) {
+                Some(j) if rest[1..].as_bytes()[j] == q as u8 => (rest[1..1 + j].to_owned(), at + j + 2),
+                _ => {
+                    from = at;
+                    continue;
+                }
+            },
+            _ => {
+                let bare = rest.split(char::is_whitespace).next().unwrap_or("");
+                let path = bare.trim_end_matches(['.', ',', ';', ':', '!', '?', ')', ']', '}', '\'', '"', '`']);
+                (path.to_owned(), at + path.len())
+            }
+        };
+        from = end.max(i + 6);
+        if path.is_empty() {
+            continue;
+        }
+        let mut start = i;
+        if text[..i].ends_with('`') && text[end..].starts_with('`') {
+            (start, end) = (i - 1, end + 1);
+            from = end;
+        }
+        out.push((start, end, path));
+    }
+    out
+}
+
+/// The data URLs of `![…](data:image/…)` images in `text`, in order.
+fn data_images(text: &str) -> Vec<String> {
+    text.match_indices("](data:image/").filter_map(|(i, _)| text[i + 2..].split_once(')').map(|(u, _)| u.to_owned())).collect()
+}
+
+/// The paths Hermes inlined, each with its image: the tags of the streamed text that the finished one no longer has,
+/// in order, against its data images. Nothing when they don't add up.
+fn learn(streamed: &str, finished: &str) -> Vec<(String, String)> {
+    let mut left: Vec<String> = media_tags(finished).into_iter().map(|t| t.2).collect();
+    let resolved: Vec<String> = media_tags(streamed)
+        .into_iter()
+        .map(|t| t.2)
+        .filter(|p| match left.iter().position(|l| l == p) {
+            Some(k) => {
+                left.remove(k);
+                false
+            }
+            None => true,
+        })
+        .collect();
+    let urls = data_images(finished);
+    if resolved.len() != urls.len() {
+        return vec![];
+    }
+    // The types Hermes inlines (api_server._MEDIA_MIME), base64, at most its 5 MB.
+    let ok = |u: &str| {
+        ["png", "jpeg", "gif", "webp", "bmp"].iter().any(|t| u.starts_with(&format!("data:image/{t};base64,")))
+            && u.len() <= (5 << 20) / 3 * 4 + 200
+            && !u.contains(|c: char| c.is_whitespace() || c == '"' || c == '<')
+    };
+    resolved.into_iter().zip(urls).filter(|(_, u)| ok(u)).collect()
+}
+
+/// A session's kept images by path, in the order they came.
+fn remembered(dir: &Path, session: &str) -> HashMap<String, Vec<String>> {
+    let file = media_file(dir, session);
+    let v: Value = fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
+    if v["session"] != session {
+        return HashMap::new();
+    }
+    serde_json::from_value(v["images"].clone()).unwrap_or_default()
+}
+
+/// Keeps `learned` for `session`; a failure only loses the images after a reload.
+fn remember(dir: &Path, session: &str, learned: &[(String, String)]) {
+    let mut images = remembered(dir, session);
+    for (path, url) in learned {
+        let list = images.entry(path.clone()).or_default();
+        list.push(url.clone());
+        // shortcut: 20 images per path, the oldest of a path Hermes reuses more often goes; enough for one chat.
+        if list.len() > 20 {
+            list.remove(0);
+        }
+    }
+    let body = serde_json::to_vec(&json!({"session": session, "images": images})).unwrap();
+    if body.len() as u64 > MEDIA_CAP || fs::DirBuilder::new().recursive(true).mode(0o700).create(dir).is_err() {
+        return;
+    }
+    let file = media_file(dir, session);
+    let tmp = file.with_extension("json.tmp");
+    let wrote = OpenOptions::new().create(true).truncate(true).write(true).mode(0o600).open(&tmp).and_then(|mut f| f.write_all(&body));
+    if wrote.is_err() || fs::rename(&tmp, &file).is_err() {
+        let _ = fs::remove_file(&tmp);
+        return;
+    }
+    let mut files: Vec<(std::time::SystemTime, u64, PathBuf)> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| e.metadata().ok().map(|m| (m.modified().unwrap_or(std::time::UNIX_EPOCH), m.len(), e.path())))
+        .collect();
+    files.sort_by(|a, b| b.0.cmp(&a.0));
+    let mut total = 0;
+    for (_, len, path) in files {
+        total += len;
+        if total > MEDIA_CAP && path != file {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+/// `text` with each MEDIA: tag whose image was kept shown as that image: the n-th time a path comes in the session's
+/// history, the n-th image that came for it (the last one past that). Other tags stay as they are.
+fn inline(text: &str, images: &HashMap<String, Vec<String>>, seen: &mut HashMap<String, usize>) -> String {
+    if images.is_empty() {
+        return text.to_owned();
+    }
+    let mut out = String::new();
+    let mut at = 0;
+    for (start, end, path) in media_tags(text) {
+        let Some(list) = images.get(&path).filter(|l| !l.is_empty()) else { continue };
+        let n = seen.entry(path).or_insert(0);
+        out.push_str(&text[at..start]);
+        out.push_str(&format!("![image]({})", list[(*n).min(list.len() - 1)]));
+        *n += 1;
+        at = end;
+    }
+    out.push_str(&text[at..]);
+    out
+}
+
 /// A session's stored messages as chat lines.
-fn history_lines(st: &mut State, h: &Value) -> Vec<String> {
+fn history_lines(st: &mut State, h: &Value, images: &HashMap<String, Vec<String>>) -> Vec<String> {
     let messages = h.as_array().or(h["messages"].as_array()).or(h["data"].as_array()).cloned().unwrap_or_default();
     let mut tools = HashMap::new();
+    let mut seen = HashMap::new();
     let mut out = vec![];
     for m in &messages {
         match m["role"].as_str().unwrap_or("") {
             "user" => out.push(json!({"kind":"user","id":st.id(),"text":text(m)}).to_string()),
             "assistant" => {
-                let t = text(m);
+                let t = inline(&text(m), images, &mut seen);
                 let line = answer(st.id(), &t);
                 if line["text"].as_str().is_some_and(|t| !t.trim().is_empty()) {
                     out.push(line.to_string());
@@ -1027,17 +1195,17 @@ fn image_parts(paths: &[String]) -> Result<Vec<Value>, String> {
         .iter()
         .map(|p| {
             let name = Path::new(p).file_name().map_or(p.clone(), |n| n.to_string_lossy().into_owned());
-            let bytes = fs::read(p).map_err(|e| format!("Cannot read {name}: {e}"))?;
+            let bytes = fs::read(p).map_err(|e| format!("{name} lässt sich nicht lesen: {e}"))?;
             let mime = match bytes.as_slice() {
                 [0x89, b'P', b'N', b'G', ..] => "image/png",
                 [0xFF, 0xD8, 0xFF, ..] => "image/jpeg",
                 [b'G', b'I', b'F', b'8', ..] => "image/gif",
                 [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => "image/webp",
-                _ => return Err(format!("Hermes takes images only (PNG, JPEG, GIF or WebP), and {name} is not one.")),
+                _ => return Err(format!("Hermes nimmt nur Bilder (PNG, JPEG, GIF oder WebP), und {name} ist keins.")),
             };
             total += bytes.len();
             if total > 7 << 20 {
-                return Err("The images are too large for Hermes, which takes up to 7 MB of images per message.".into());
+                return Err("Die Bilder sind zu groß für Hermes: höchstens 7 MB Bilder pro Nachricht.".into());
             }
             Ok(json!({"type":"image_url","image_url":{"url":format!("data:{mime};base64,{}", B64.encode(&bytes))}}))
         })
@@ -1096,7 +1264,7 @@ fn call(cfg: &Config, method: &str, path: &str, body: Option<&Value>) -> Result<
 
 fn failure(cfg: &Config, out: &Output) -> String {
     match out.status.code() {
-        Some(7) => return format!("Cannot reach Hermes at {}. Is `hermes gateway` running with API_SERVER_ENABLED=true?", cfg.url),
+        Some(7) => return format!("Hermes unter {} nicht erreichbar. Läuft `hermes gateway` mit API_SERVER_ENABLED=true?", cfg.url),
         Some(28) => return "Hermes did not answer in time".into(),
         _ => {}
     }
@@ -1106,7 +1274,7 @@ fn failure(cfg: &Config, out: &Output) -> String {
     let e = said.map(str::to_owned).unwrap_or_else(|| stderr.trim().trim_start_matches("curl: ").to_owned());
     // A server may echo the request back: the key never goes on in an error.
     let e = if cfg.key.is_empty() { e } else { e.replace(&cfg.key, "•••") };
-    if e.contains("401") || e.contains("403") { format!("Hermes refused the API key ({e})") } else { e }
+    if e.contains("401") || e.contains("403") { format!("Hermes hat den API-Schlüssel abgelehnt ({e})") } else { e }
 }
 
 /// Now in ISO 8601 UTC with milliseconds, as ChatLog parses it.
@@ -1192,6 +1360,8 @@ class H(http.server.BaseHTTPRequestHandler):
             {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "function": {"name": "ls", "arguments": "{}"}}]},
             {"role": "tool", "tool_call_id": "c1", "content": "a.txt"},
             {"role": "assistant", "content": [{"type": "text", "text": "One file."}]}]})
+        elif getattr(H, "chart", False) and self.path == "/api/sessions/s1/messages": self.reply({"messages": [
+            {"role": "user", "content": "chart"}, {"role": "assistant", "content": "Here: MEDIA:/tmp/x.png"}]})
         elif LIST and self.path.endswith("/messages"): self.reply({"messages": []})
         else: self.send_error(404)
     def do_POST(self):
@@ -1208,6 +1378,7 @@ class H(http.server.BaseHTTPRequestHandler):
             ev("tool.completed", {"tool_call_id": "t1", "preview": "a.txt"})
             i = body["input"]
             if i == "chart":
+                H.chart = True
                 ev("assistant.delta", {"delta": "Here: MEDIA:/tmp/x.png"})
                 ev("assistant.completed", {"content": "Here: ![image](data:image/png;base64,iVBORw0KGgo=)"})
                 ev("run.completed", {}); return
@@ -1408,7 +1579,7 @@ s.serve_forever()
         fs::write(&png, b"\x89PNG\r\n\x1a\nrest").unwrap();
         fs::write(&txt, b"hello").unwrap();
         let err = send_in(&s, None, "look".into(), &[txt.display().to_string()]).unwrap_err();
-        assert!(err.contains("notes.txt is not one"), "{err}");
+        assert!(err.contains("notes.txt ist keins"), "{err}");
         assert!(s.lock().unwrap().live.values().all(|l| !l.busy), "a refused message starts no run");
 
         send_in(&s, None, "look".into(), &[png.display().to_string()]).unwrap();
@@ -1422,7 +1593,7 @@ s.serve_forever()
         fs::write(&big, [&[0xFF, 0xD8, 0xFF][..], &vec![0; 6 << 20]].concat()).unwrap();
         send_in(&s, None, "".into(), &[big.display().to_string()]).unwrap();
         let (lines, _) = settle(&s, None);
-        assert!(lines.iter().any(|l| l.contains(r#""text":"🖼 image""#)), "over 5 MB: a line");
+        assert!(lines.iter().any(|l| l.contains(r#""text":"🖼 Bild""#)), "over 5 MB: a line");
         let _ = fs::remove_dir_all(dir);
     }
 
@@ -1441,7 +1612,7 @@ s.serve_forever()
         assert_eq!(answer("4".into(), "plain  ")["text"], "plain  ", "without a comment the text stays as it came");
         let s = temp("zui");
         let mut st = s.lock().unwrap();
-        let h = history_lines(&mut st, &json!({"messages":[{"role":"user","content":"x <!-- zurafa: {\"replies\":[\"y\"]} -->"},{"role":"assistant","content":"<!-- zurafa: {\"replies\":[\"y\"]} -->"}]}));
+        let h = history_lines(&mut st, &json!({"messages":[{"role":"user","content":"x <!-- zurafa: {\"replies\":[\"y\"]} -->"},{"role":"assistant","content":"<!-- zurafa: {\"replies\":[\"y\"]} -->"}]}), &HashMap::new());
         assert_eq!(h.len(), 1, "an answer that is only a comment is no line");
         assert!(serde_json::from_str::<Value>(&h[0]).unwrap().get("replies").is_none(), "a user's pasted comment counts for nothing");
     }
@@ -1449,7 +1620,7 @@ s.serve_forever()
     #[test]
     fn history_keeps_data_url_images_and_a_finished_answer_brings_hermes_media() {
         let m = json!({"role":"user","content":[{"type":"text","text":"look"},{"type":"image_url","image_url":{"url":"data:image/png;base64,iVBORw0KGgo="}},{"type":"image_url","image_url":{"url":"https://x.org/a.png"}}]});
-        assert_eq!(text(&m), "look\n![image](data:image/png;base64,iVBORw0KGgo=)\n\n🖼 image");
+        assert_eq!(text(&m), "look\n![image](data:image/png;base64,iVBORw0KGgo=)\n\n🖼 Bild");
         let f = fake();
         let s = temp("media");
         config_in(&s, Some(f.1.clone()), Some("s3\"cr\\et".into()), None, Look::default()).unwrap();
@@ -1457,7 +1628,65 @@ s.serve_forever()
         let (lines, _) = settle(&s, None);
         let last: Value = serde_json::from_str(lines.last().unwrap()).unwrap();
         assert_eq!(last["text"], "Here: ![image](data:image/png;base64,iVBORw0KGgo=)", "the bare MEDIA: tag is replaced");
+        // Its history names only the path; after a reload the kept image shows again.
+        s.lock().unwrap().live.clear();
+        let (lines, _) = settle(&s, None);
+        let last: Value = serde_json::from_str(lines.last().unwrap()).unwrap();
+        assert_eq!(last["text"], "Here: ![image](data:image/png;base64,iVBORw0KGgo=)", "the image came back from the cache");
+        let dir = media_dir(&s.lock().unwrap());
+        let file = fs::read_dir(&dir).unwrap().next().unwrap().unwrap().path();
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700);
+        config_in(&s, None, Some(String::new()), None, Look::default()).unwrap();
+        assert!(!dir.exists(), "disconnecting takes the images away");
         let _ = fs::remove_dir_all(s.lock().unwrap().path.parent().unwrap());
+    }
+
+    #[test]
+    fn media_tags_learn_and_come_back_per_message() {
+        let tags = |t: &str| media_tags(t).into_iter().map(|(a, b, p)| (t[a..b].to_owned(), p)).collect::<Vec<_>>();
+        assert_eq!(tags("a MEDIA:/x/a.png. b `MEDIA:/x/b.png` MEDIA:'/x/c.png' MEDIA: \"/x/d.png\""), vec![
+            ("MEDIA:/x/a.png".into(), "/x/a.png".into()), ("`MEDIA:/x/b.png`".into(), "/x/b.png".into()),
+            ("MEDIA:'/x/c.png'".into(), "/x/c.png".into()), ("MEDIA: \"/x/d.png\"".into(), "/x/d.png".into())]);
+        assert!(media_tags("MEDIA: `open").is_empty() && media_tags("MEDIA:").is_empty());
+        let (a, b) = ("data:image/png;base64,QUFB", "data:image/png;base64,QkJC");
+        // /big.png stayed a tag (too large for Hermes to inline): the rest line up.
+        assert_eq!(learn("MEDIA:/a.png MEDIA:/big.png MEDIA:/b.png", &format!("![image]({a}) MEDIA:/big.png ![image]({b})")),
+            vec![("/a.png".to_owned(), a.to_owned()), ("/b.png".to_owned(), b.to_owned())]);
+        assert!(learn("MEDIA:/a.png", "no image").is_empty());
+        assert!(learn("MEDIA:/a.png", "![image](data:image/svg+xml;base64,PHN2Zz4=)").is_empty(), "images only");
+        let dir = std::env::temp_dir().join(format!("zurafa-hermes-mediatags-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        remember(&dir, "s1", &[("/shot.png".into(), a.into())]);
+        remember(&dir, "s1", &[("/shot.png".into(), b.into())]);
+        remember(&dir, "s2", &[("/other.png".into(), b.into())]);
+        let kept = remembered(&dir, "s1");
+        assert_eq!(kept["/shot.png"], vec![a.to_owned(), b.to_owned()]);
+        assert!(!kept.contains_key("/other.png"), "per session");
+        let mut seen = HashMap::new();
+        let first = inline("Look: MEDIA:/shot.png", &kept, &mut seen);
+        let second = inline("Again `MEDIA:/shot.png` and MEDIA:/gone.png", &kept, &mut seen);
+        assert_eq!(first, format!("Look: ![image]({a})"), "the first message gets the first image");
+        assert_eq!(second, format!("Again ![image]({b}) and MEDIA:/gone.png"), "the next one the next; unknown paths stay");
+        assert_eq!(history_lines(&mut temp("inl").lock().unwrap(), &json!([{"role":"user","content":"MEDIA:/shot.png"}]), &kept).len(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_image_cache_keeps_to_its_size() {
+        let dir = std::env::temp_dir().join(format!("zurafa-hermes-cap-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let big = format!("data:image/png;base64,{}", "A".repeat(5 << 20));
+        for n in 0..14 {
+            remember(&dir, &format!("s{n}"), &[("/p.png".into(), big.clone())]);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let total: u64 = fs::read_dir(&dir).unwrap().flatten().map(|e| e.metadata().unwrap().len()).sum();
+        assert!(total <= MEDIA_CAP, "{total}");
+        assert!(!remembered(&dir, "s13").is_empty(), "the newest stays");
+        assert!(remembered(&dir, "s0").is_empty(), "the oldest went");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1465,7 +1694,7 @@ s.serve_forever()
         let s = temp("down");
         let v = config_in(&s, Some("http://127.0.0.1:9".into()), Some("k".into()), None, Look::default()).unwrap();
         assert_eq!(v["connected"], false);
-        assert!(v["error"].as_str().unwrap().contains("Cannot reach Hermes"), "{v}");
+        assert!(v["error"].as_str().unwrap().contains("nicht erreichbar"), "{v}");
         assert!(config_in(&s, Some("file:///etc/passwd".into()), None, None, Look::default()).is_err());
         assert_eq!(v["name"], "Hermes", "no name set");
         assert_eq!(config_in(&s, None, None, Some("  Jarvis ".into()), Look::default()).unwrap()["name"], "Jarvis");
@@ -1659,7 +1888,7 @@ s.serve_forever()
         assert!(bad["error"].as_str().unwrap().contains("bad key: Bearer •••"), "{bad}");
         let chat = send_in(&s, None, "hello".into(), &[]).unwrap();
         let (lines, _) = settle(&s, Some(&chat));
-        assert!(lines.last().unwrap().contains("Hermes failed"), "{lines:?}");
+        assert!(lines.last().unwrap().contains("Hermes ist fehlgeschlagen"), "{lines:?}");
         let down = config_in(&s, Some("http://127.0.0.1:9".into()), None, None, Look::default()).unwrap();
         let st = s.lock().unwrap().status();
         let file = fs::read_to_string(&s.lock().unwrap().path).unwrap();

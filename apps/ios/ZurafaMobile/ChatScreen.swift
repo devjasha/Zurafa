@@ -455,6 +455,7 @@ struct StaysAtBottom: ViewModifier {
 /// (a tap anywhere puts the words in the field, a swipe down throws them away); with it up only the text field
 /// turns into a strip of pixels, the round button turns blue, and the keyboard stays for typing on.
 struct PhoneComposer<Menus: View>: View {
+    @Environment(\.chatLanguage) private var lang
     @Binding var draft: String
     var focus: FocusState<Bool>.Binding
     var placeholder = "Ask, build, / for commands, @ for references…"
@@ -524,7 +525,7 @@ struct PhoneComposer<Menus: View>: View {
             HStack(alignment: .bottom, spacing: 8) {
                 Menu { items } label: { round("plus", fill: 0.08) { warning }.foregroundStyle(Color.primary) }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(fullAccess ? "More, full access on" : "More")
+                    .accessibilityLabel(fullAccess ? lang.pick("More, full access on", "Mehr, voller Zugriff an") : lang.pick("More", "Mehr"))
                     .opacity(mode == nil ? 1 : mode == .compact ? 0.3 : 0)
                     .disabled(mode != nil)
                 TextField(placeholder, text: $draft, axis: .vertical)
@@ -547,7 +548,7 @@ struct PhoneComposer<Menus: View>: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(button == .sendDisabled)
-                .accessibilityLabel(button == .done ? "Done" : button == .mic ? "Dictate" : "Send")
+                .accessibilityLabel(button == .done ? lang.pick("Done", "Fertig") : button == .mic ? lang.pick("Dictate", "Diktieren") : lang.pick("Send", "Senden"))
                 .opacity(mode == .full ? 0 : 1)
             }
             .padding(8)
@@ -556,7 +557,7 @@ struct PhoneComposer<Menus: View>: View {
                 if mode == .full {
                     listening(VStack(spacing: 6) {
                         PixelField(meter: dictation.meter).frame(height: 71) // 24 rows
-                        Text(dictation.downloading.map { "Tap to finish · speech model \(Int($0 * 100)) %" } ?? "Tap to finish")
+                        Text(dictation.downloading.map { lang.pick("Tap to finish · speech model \(Int($0 * 100)) %", "Tippen zum Beenden · Sprachmodell \(Int($0 * 100)) %") } ?? lang.pick("Tap to finish", "Tippen zum Beenden"))
                             .font(.caption2).foregroundStyle(.secondary)
                     }
                     .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 8))
@@ -644,9 +645,9 @@ struct PhoneComposer<Menus: View>: View {
 extension PhoneComposer {
     /// What + holds: Attach, the caller's agent settings, then the terminal's command palette and quick actions.
     @ViewBuilder var items: some View {
-        Section("Attach") {
-            Button("Photo Library", systemImage: "photo.on.rectangle") { photos = true }
-            Button("Files", systemImage: "folder") { files = true }
+        Section(lang.pick("Attach", "Anhängen")) {
+            Button(lang.pick("Photo Library", "Fotomediathek"), systemImage: "photo.on.rectangle") { photos = true }
+            Button(lang.pick("Files", "Dateien"), systemImage: "folder") { files = true }
         }
         DictationLanguageItems(language: dictation.language, offDevice: dictation.offDevice) { dictation.use($0) }
         menus()
@@ -688,11 +689,11 @@ extension PhoneComposer {
             .onTapGesture { dictation.stop() }
             .gesture(DragGesture(minimumDistance: 16).onEnded { if $0.translation.height > 30 { dictation.stop(commit: false) } })
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Done")
-            .accessibilityValue("Listening")
+            .accessibilityLabel(lang.pick("Done", "Fertig"))
+            .accessibilityValue(lang.pick("Listening", "Hört zu"))
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { dictation.stop() }
-            .accessibilityAction(named: "Cancel") { dictation.stop(commit: false) }
+            .accessibilityAction(named: lang.pick("Cancel", "Abbrechen")) { dictation.stop(commit: false) }
     }
 
     static func icon(_ button: ComposerButton) -> String {
@@ -731,20 +732,23 @@ struct DictationLanguageItems: View {
     let language: DictationLanguage
     let offDevice: Bool
     let change: (DictationLanguage) -> Void
+    @Environment(\.chatLanguage) private var lang
 
     var body: some View {
-        Section("Dictation") {
-            Picker("Dictation language", selection: Binding(get: { language }, set: change)) {
+        Section(lang.pick("Dictation", "Diktat")) {
+            Picker(lang.pick("Dictation language", "Diktiersprache"), selection: Binding(get: { language }, set: change)) {
                 ForEach(DictationLanguage.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.inline).labelsHidden()
-            if offDevice { Text("\(language.title) isn't on this iPhone yet: turn on Enable Dictation and add \(language.title) in Settings › General › Keyboard › Dictation Languages.") }
+            if offDevice { Text(lang.pick("\(language.title) isn't on this iPhone yet: turn on Enable Dictation and add \(language.title) in Settings › General › Keyboard › Dictation Languages.",
+                                          "\(language.title) ist noch nicht auf diesem iPhone: Schalte „Diktierfunktion“ ein und füge \(language.title) unter Einstellungen › Allgemein › Tastatur › Diktiersprachen hinzu.")) }
         }
     }
 }
 
 /// The picks going with the next message: thumbnails for images, the name for other files.
 private struct AttachedStrip: View {
+    @Environment(\.chatLanguage) private var lang
     @Binding var attached: [Attached]
     var body: some View {
         ScrollView(.horizontal) {
@@ -771,7 +775,7 @@ private struct AttachedStrip: View {
                                 .symbolRenderingMode(.palette).foregroundStyle(.white, .black.opacity(0.65))
                         }
                         .buttonStyle(.plain).offset(x: 6, y: -6)
-                        .accessibilityLabel("Remove \(URL(fileURLWithPath: pick.path).lastPathComponent)")
+                        .accessibilityLabel(lang.pick("Remove", "Entfernen") + " \(URL(fileURLWithPath: pick.path).lastPathComponent)")
                     }
                 }
             }
@@ -958,6 +962,7 @@ extension PhoneCaptains {
 
 /// The summary a compacted conversation starts with: a divider that opens on it.
 private struct PhoneSummaryLine: View {
+    @Environment(\.chatLanguage) private var lang
     let text: String
     @State private var open = false
 
@@ -966,7 +971,7 @@ private struct PhoneSummaryLine: View {
             Button { withAnimation(.snappy) { open.toggle() } } label: {
                 HStack(spacing: 8) {
                     Rectangle().fill(.separator).frame(height: 1)
-                    Text("Earlier conversation summarized").fixedSize()
+                    Text(lang.pick("Earlier conversation summarized", "Früheres Gespräch zusammengefasst")).fixedSize()
                     Image(systemName: open ? "chevron.down" : "chevron.right").font(.caption2.weight(.semibold))
                     Rectangle().fill(.separator).frame(height: 1)
                 }
@@ -1008,13 +1013,14 @@ struct PhoneTurn: View {
     @ObservedObject private var reactions = ChatReactions.shared
     @State private var selecting: String?
     @Environment(\.thinksAlong) private var along
+    @Environment(\.chatLanguage) private var lang
 
     var body: some View {
         let _ = tick
         let status = along == nil ? nil : ThinksAlong.status(turn.work, live: live)
         let after = live ? .none : FoldAfter.phase(answered, still: still)
         let shown = open ?? opened ?? (live || after == .held)
-        let steps = turn.steps, title = turn.foldTitle(name)
+        let steps = turn.steps, title = turn.foldTitle(name, german: lang.german)
         // Hermes' "Nicht gesendet · tippen zum Wiederholen" and the like: no run, so no "worked for" header over it.
         let unsent = steps.isEmpty && turn.answer?.text.contains(HermesRules.retryURL) == true
         VStack(alignment: .leading, spacing: 8) {
@@ -1038,7 +1044,7 @@ struct PhoneTurn: View {
                                         .overlay(alignment: .leading) { Capsule().fill(Color.primary.opacity(0.35)).frame(width: 2) }
                                 }
                                 .buttonStyle(.plain)
-                                .accessibilityHint("Shows the answer")
+                                .accessibilityHint(lang.pick("Shows the answer", "Zeigt die Antwort"))
                             }
                             let text = quote?.rest ?? note.text
                             if !text.isEmpty { Text(text).textSelection(.enabled) }
@@ -1131,9 +1137,9 @@ struct PhoneTurn: View {
                         }
                     }
                     .controlGroupStyle(.compactMenu)
-                    if let reply { Button { reply(answer) } label: { Label("Reply", systemImage: "arrowshape.turn.up.left") } }
-                    Button { UIPasteboard.general.string = answer.text } label: { Label("Copy", systemImage: "doc.on.doc") }
-                    Button { selecting = answer.text } label: { Label("Select Text", systemImage: "character.cursor.ibeam") }
+                    if let reply { Button { reply(answer) } label: { Label(lang.pick("Reply", "Antworten"), systemImage: "arrowshape.turn.up.left") } }
+                    Button { UIPasteboard.general.string = answer.text } label: { Label(lang.pick("Copy", "Kopieren"), systemImage: "doc.on.doc") }
+                    Button { selecting = answer.text } label: { Label(lang.pick("Select Text", "Text auswählen"), systemImage: "character.cursor.ibeam") }
                     if let tokens = turn.tokens {
                         Section(tokens.detail(took: turn.took)) {}
                     }
@@ -1159,9 +1165,10 @@ struct PhoneTurn: View {
     }
 
     private func liveTitle(_ now: Date) -> String {
-        if record?.state == "blocked" { return record?.msg ?? "Waiting for you" }
-        guard let start = turn.start else { return "\(name) working…" }
-        return "\(name) working for \(duration(now.timeIntervalSince(start)))"
+        if record?.state == "blocked" { return record?.msg ?? lang.pick("Waiting for you", "Wartet auf dich") }
+        guard let start = turn.start else { return lang.pick("\(name) working…", "\(name) arbeitet…") }
+        let d = duration(now.timeIntervalSince(start), german: lang.german)
+        return lang.pick("\(name) working for \(d)", "\(name) arbeitet seit \(d)")
     }
 }
 
@@ -1274,6 +1281,7 @@ extension EnvironmentValues {
 
 /// As the Mac's WorkStep: a message at full strength, or a run of calls folded into one line.
 private struct PhoneWorkStep: View {
+    @Environment(\.chatLanguage) private var lang
     let step: ChatStep
     let live: Bool
     @State private var open = false
@@ -1285,15 +1293,15 @@ private struct PhoneWorkStep: View {
             VStack(alignment: .leading, spacing: 8) {
                 Button { withAnimation(.snappy) { open.toggle() } } label: {
                     HStack(spacing: 6) {
-                        Text(step.summary).foregroundStyle(.secondary).multilineTextAlignment(.leading)
-                        if step.failed > 0 { Text("· \(step.failed) failed").foregroundStyle(.orange).fixedSize() }
+                        Text(step.summary(german: lang.german)).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+                        if step.failed > 0 { Text(lang.pick("· \(step.failed) failed", "· \(step.failed) fehlgeschlagen")).foregroundStyle(.orange).fixedSize() }
                         Image(systemName: open ? "chevron.down" : "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
                     }
                     .font(.footnote)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityHint(open ? "Hides the steps" : "Shows the steps")
+                .accessibilityHint(open ? lang.pick("Hides the steps", "Blendet die Schritte aus") : lang.pick("Shows the steps", "Zeigt die Schritte"))
                 ForEach(open ? step.items : live ? step.running : []) { PhoneWorkRow(item: $0) }
             }
         } else {
@@ -1616,6 +1624,7 @@ func threadTint(pixel: (avatar: String, color: String)?, program: Program) -> Co
 
 /// Under an answer on the phone: icons only (copy, thumbs up, reply), a reaction from the long-press menu, and the tokens.
 struct PhoneAnswerBar: View {
+    @Environment(\.chatLanguage) private var lang
     let answer: ChatItem
     let tokens: TurnTokens?
     let color: Color
@@ -1630,22 +1639,22 @@ struct PhoneAnswerBar: View {
                 UIPasteboard.general.string = answer.text
                 copied = true
             } label: { Image(systemName: copied ? "checkmark" : "doc.on.doc").frame(width: 30, height: 30) }
-                .accessibilityLabel(copied ? "Copied" : "Copy the answer")
+                .accessibilityLabel(copied ? lang.pick("Copied", "Kopiert") : lang.pick("Copy the answer", "Antwort kopieren"))
                 .task(id: copied) { if copied { try? await Task.sleep(for: .seconds(1.2)); copied = false } }
             Button { ChatReactions.shared.toggle("👍", on: answer.id) } label: {
                 Image(systemName: reaction == "👍" ? "hand.thumbsup.fill" : "hand.thumbsup").foregroundStyle(reaction == "👍" ? color : .secondary)
                     .frame(width: 30, height: 30)
             }
-                .accessibilityLabel("Thumbs up")
+                .accessibilityLabel(lang.pick("Thumbs up", "Daumen hoch"))
                 .accessibilityAddTraits(reaction == "👍" ? .isSelected : [])
             if canReply != nil {
                 Button(action: reply) { Image(systemName: "arrowshape.turn.up.left").frame(width: 30, height: 30) }
-                    .accessibilityLabel("Reply")
+                    .accessibilityLabel(lang.pick("Reply", "Antworten"))
             }
             if let reaction, reaction != "👍" {
                 Text(reaction).font(.callout).padding(.horizontal, 6).padding(.vertical, 2)
                     .background(Color.primary.opacity(0.08), in: Capsule())
-                    .accessibilityLabel("Your reaction \(reaction)")
+                    .accessibilityLabel(lang.pick("Your reaction \(reaction)", "Deine Reaktion \(reaction)"))
             }
             Spacer(minLength: 8)
             if let tokens { Text(tokens.label).font(.caption.monospaced()) }
@@ -1659,6 +1668,7 @@ struct PhoneAnswerBar: View {
 
 /// The answer a message replies to, above the composer: a bar in the agent's color, who wrote it when, its first line, ✕.
 struct PhoneQuoteChip: View {
+    @Environment(\.chatLanguage) private var lang
     let title: String
     let snippet: String
     let color: Color
@@ -1671,7 +1681,7 @@ struct PhoneQuoteChip: View {
             Text(snippet).foregroundStyle(.secondary).lineLimit(1)
             Spacer(minLength: 0)
             Button(action: remove) { Image(systemName: "xmark").font(.caption.weight(.semibold)).frame(width: 28, height: 28) }
-                .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Don't reply")
+                .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel(lang.pick("Don't reply", "Nicht antworten"))
         }
         .font(.footnote)
         .fixedSize(horizontal: false, vertical: true)
@@ -1687,13 +1697,14 @@ private struct SelectText: Identifiable {
 
 /// An answer's text to select from, as the long-press menu's Select Text opens it.
 private struct SelectTextSheet: View {
+    @Environment(\.chatLanguage) private var lang
     let text: String
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         NavigationStack {
             ScrollView { Text(text).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding() }
-                .navigationTitle("Select Text").navigationBarTitleDisplayMode(.inline)
-                .toolbar { Button("Done") { dismiss() } }
+                .navigationTitle(lang.pick("Select Text", "Text auswählen")).navigationBarTitleDisplayMode(.inline)
+                .toolbar { Button(lang.pick("Done", "Fertig")) { dismiss() } }
         }
         .presentationDetents([.medium, .large])
     }

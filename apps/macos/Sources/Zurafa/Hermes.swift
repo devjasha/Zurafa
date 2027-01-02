@@ -48,14 +48,14 @@ struct HermesChat: View {
         ScrollViewReader { proxy in
             VStack(spacing: 0) {
                 HStack(spacing: 8) {
-                    IconButton(symbol: "sidebar.left", help: sidebar ? "Hide Sidebar" : "Show Sidebar") {
+                    IconButton(symbol: "sidebar.left", help: sidebar ? "Seitenleiste ausblenden" : "Seitenleiste einblenden") {
                         withAnimation(.easeOut(duration: 0.15)) { sidebar.toggle() }
                     }
                     PixelAvatarView(avatar: feed.avatar, color: feed.color).frame(width: 22, height: 22)
                     (Text(name).font(.system(size: 13, weight: .semibold))
                         + Text(" · \(Self.status(busy: feed.busy, problems: [feed.problem, problem, jobsProblem]))").font(.system(size: 13)).foregroundStyle(.secondary))
                         .lineLimit(1).truncationMode(.tail)
-                    if let pill = HermesTasks.pill(jobs) {
+                    if let pill = HermesTasks.pill(jobs, german: true) {
                         Button {
                             withAnimation(.easeOut(duration: 0.15)) { sidebar = true }
                             let first = HermesTasks.groups(jobs).active.first ?? HermesTasks.groups(jobs).paused.first
@@ -66,12 +66,12 @@ struct HermesChat: View {
                                 .background(.quaternary.opacity(0.6), in: Capsule()).contentShape(Capsule())
                         }
                         .buttonStyle(.plain).fixedSize()
-                        .help("\(name)'s scheduled tasks")
+                        .help("Geplante Aufgaben von \(name)")
                     }
                     Spacer(minLength: 0)
-                    IconButton(symbol: "info.circle", help: "About this chat") { info.toggle() }
+                    IconButton(symbol: "info.circle", help: "Über diesen Chat") { info.toggle() }
                         .popover(isPresented: $info, arrowEdge: .bottom) { HermesInfo(route: route, name: name) }
-                    IconButton(symbol: "xmark", help: "Close \(name) (⇧⌘H)") { ws.hermesOpen = false }
+                    IconButton(symbol: "xmark", help: "\(name) schließen (⇧⌘H)") { ws.hermesOpen = false }
                 }
                 .foregroundStyle(Theme.ink)
                 .padding(.horizontal, 8).frame(height: 44)
@@ -190,7 +190,7 @@ struct HermesChat: View {
             if let problem = feed.problem ?? problem {
                 VStack(alignment: .leading, spacing: 8) {
                     Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary).font(.callout)
-                    Button("Open Hermes Settings…") {
+                    Button("Hermes-Einstellungen öffnen…") {
                         UserDefaults.standard.set(SettingsPane.hermes.rawValue, forKey: SettingsView.paneKey)
                         openWindow(id: "settings")
                     }
@@ -202,6 +202,7 @@ struct HermesChat: View {
                      },
                      earlier: nil, feed: feed, open: { _ = ws.openPreview($0, from: "hermes") }, pinned: $pinned)
                 .environment(\.pixelAvatar, (feed.avatar ?? "", feed.color ?? ""))
+                .environment(\.chatLanguage, .german)
                 // Boxes tick, the right click offers more, dates and places are marked: every message it sends shows in the chat.
                 .environment(\.thinksAlong, ThinksAlong(send: { await say($0) }, compose: { draft = $0; composing = true }))
                 .environment(\.openURL, OpenURLAction { url in
@@ -225,8 +226,8 @@ struct HermesChat: View {
                     ReplyBar(replies: answer.replies, draft: answer.draft ? ThinksAlong.draft(in: answer.text) : nil) { text in Task { await say(text) } }
                         .padding(.bottom, 6)
                 }
-                Composer(draft: $draft, placeholder: "Message \(name)…", focus: $composing, attached: $images, send: send) {
-                    IconButton(symbol: "photo.badge.plus", help: "Attach Images") { pickImages() }
+                Composer(draft: $draft, placeholder: "Nachricht an \(name)…", focus: $composing, attached: $images, send: send) {
+                    IconButton(symbol: "photo.badge.plus", help: "Bilder anhängen") { pickImages() }
                 }
                 HStack {
                     Text(route).font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -241,7 +242,7 @@ struct HermesChat: View {
 
     /// "Direct · stuart-1 · Hermes 0.23.1": the daemon on this Mac talks to Hermes itself.
     static func route(host: String?, version: String?) -> String {
-        ["Direct", host, version.map { "Hermes \($0)" }].compactMap { $0 }.joined(separator: " · ")
+        ["Direkt", host, version.map { "Hermes \($0)" }].compactMap { $0 }.joined(separator: " · ")
     }
 
     /// The first label of the server's name, "stuart-1" for https://stuart-1.tail1234.ts.net:8642; an address stays whole.
@@ -251,13 +252,14 @@ struct HermesChat: View {
         return host.split(separator: ".").first.map(String.init)
     }
 
-    /// "unreachable" when the chat or the task list failed for want of Hermes (the daemon's "Cannot reach Hermes…",
-    /// "Hermes is not connected…", or no daemon), else whether Hermes is answering.
+    /// "nicht erreichbar" when the chat or the task list failed for want of Hermes (the daemon's "Hermes unter … nicht
+    /// erreichbar", "Hermes ist nicht verbunden…", an older daemon's English, or no daemon), else whether Hermes is answering.
     static func status(busy: Bool, problems: [String?]) -> String {
-        if problems.contains(where: { $0.map { $0.contains("Cannot reach") || $0.localizedCaseInsensitiveContains("not connected") } ?? false }) {
-            return "unreachable"
+        let away = ["nicht erreichbar", "nicht verbunden", "Cannot reach", "not connected"]
+        if problems.contains(where: { p in away.contains { p?.localizedCaseInsensitiveContains($0) == true } }) {
+            return "nicht erreichbar"
         }
-        return busy ? "answering" : "ready"
+        return busy ? "antwortet" : "bereit"
     }
 
     /// The tasks, their runs and Hermes' version; a failure keeps the last list.
@@ -302,7 +304,7 @@ struct HermesChat: View {
 
     /// A message from a suggestion, a ticked box or Nochmal: sent as if typed, so it shows in the chat.
     private func say(_ text: String) async -> Bool {
-        guard !feed.busy else { problem = "Hermes is still answering"; return false }
+        guard !feed.busy else { problem = "Hermes antwortet noch"; return false }
         pinned = true
         var request: [String: JSONValue] = ["type": .string("ui.hermes.send"), "text": .string(text)]
         if let chat = feed.chat { request["chat"] = .string(chat) }
@@ -499,7 +501,7 @@ extension HermesTaskDetail {
 /// A run of a task as a chat that can't be answered, marked as such, with the task it probably came from.
 struct HermesRunView: View {
     let run: HermesRun, job: HermesJob?
-    /// "Probably from X", "Earlier run of X" or "Not assigned to a task".
+    /// "Wohl von X", "Früherer Lauf von X" or "Keiner Aufgabe zugeordnet".
     let provenance: String
     let agent: ChatAgent
     let read: ([String: JSONValue]) async throws -> Msg
@@ -520,7 +522,7 @@ struct HermesRunView: View {
             }
             .padding(.horizontal, 14).frame(height: 36)
             VStack(alignment: .leading, spacing: 2) {
-                Text("⏰ Scheduled run · read only").font(.callout.weight(.semibold))
+                Text("⏰ Geplanter Lauf · nur lesen").font(.callout.weight(.semibold))
                 Text([provenance, run.started.map { HermesTasks.clock($0) }]
                     .compactMap { $0 }.joined(separator: " · "))
                     .font(.caption).foregroundStyle(.secondary)

@@ -84,12 +84,12 @@ enum HermesTasks {
         return runs.sorted { ($0.started ?? .distantPast) > ($1.started ?? .distantPast) }
     }
 
-    /// "⏰ 3 tasks · next 07:00", nil without tasks.
-    static func pill(_ jobs: [HermesJob], now: Date = Date(), calendar: Calendar = .current) -> String? {
+    /// "⏰ 3 tasks · next 07:00" ("⏰ 3 Aufgaben · nächste 07:00" in the German chat), nil without tasks.
+    static func pill(_ jobs: [HermesJob], now: Date = Date(), calendar: Calendar = .current, german: Bool = false) -> String? {
         guard !jobs.isEmpty else { return nil }
-        let count = "⏰ \(jobs.count) \(jobs.count == 1 ? "task" : "tasks")"
+        let count = german ? "⏰ \(jobs.count) \(jobs.count == 1 ? "Aufgabe" : "Aufgaben")" : "⏰ \(jobs.count) \(jobs.count == 1 ? "task" : "tasks")"
         let next = jobs.filter { !$0.paused }.compactMap(\.next).filter { $0 >= now.addingTimeInterval(-60) }.min()
-        return next.map { "\(count) · next \(clock($0, now: now, calendar: calendar))" } ?? count
+        return next.map { "\(count) · \(german ? "nächste" : "next") \(clock($0, now: now, calendar: calendar, german: german))" } ?? count
     }
 
     /// Active tasks, then paused ones, each soonest first.
@@ -117,11 +117,11 @@ enum HermesTasks {
         return fits.count == 1 ? fits[0] : nil
     }
 
-    /// What a run chat says it is: "Probably from X", "Earlier run of X", or "Not assigned to a task".
+    /// What a run chat says it is, in the German Hermes chat: "Wohl von X", "Früherer Lauf von X", or "Keiner Aufgabe zugeordnet".
     static func provenance(of run: HermesRun, in jobs: [HermesJob]) -> String {
-        if let j = origin(of: run, in: jobs) { return "Probably from \(j.name)" }
-        if let j = earlier(of: run, in: jobs) { return "Earlier run of \(j.name)" }
-        return "Not assigned to a task"
+        if let j = origin(of: run, in: jobs) { return "Wohl von \(j.name)" }
+        if let j = earlier(of: run, in: jobs) { return "Früherer Lauf von \(j.name)" }
+        return "Keiner Aufgabe zugeordnet"
     }
 
     /// `text` without its fenced `zurafa-widget` blocks, and the last block's body; an unclosed block stays text.
@@ -159,11 +159,11 @@ enum HermesTasks {
     }
 
     /// "07:00" today, "Tue 07:00" within a week, else "5 Jan 07:00".
-    static func clock(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
+    static func clock(_ date: Date, now: Date = Date(), calendar: Calendar = .current, german: Bool = false) -> String {
         let f = DateFormatter()
         f.calendar = calendar
         f.timeZone = calendar.timeZone
-        f.locale = Locale(identifier: "en_GB")
+        f.locale = Locale(identifier: german ? "de_DE" : "en_GB")
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: date)).day ?? 0
         f.dateFormat = days == 0 ? "HH:mm" : abs(days) < 7 ? "EEE HH:mm" : "d MMM HH:mm"
         return f.string(from: date)

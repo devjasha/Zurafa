@@ -41,6 +41,7 @@ final class HermesHomeTests: XCTestCase {
         // The paused report's 09:30 doesn't count; the server check at 1798704000 (2026-12-31 08:00 Berlin) is after 07:00.
         XCTAssertEqual(HermesTasks.pill(jobs, now: Self.now, calendar: Self.utc), "⏰ 3 tasks · next Thu 07:00")
         XCTAssertEqual(HermesTasks.pill(Array(jobs.prefix(1)), now: Self.now.addingTimeInterval(20 * 3600), calendar: Self.utc), "⏰ 1 task · next 07:00")
+        XCTAssertEqual(HermesTasks.pill(jobs, now: Self.now, calendar: Self.utc, german: true), "⏰ 3 Aufgaben · nächste Do. 07:00", "the Hermes chat is German")
         XCTAssertNil(HermesTasks.pill([], now: Self.now))
         let groups = HermesTasks.groups(jobs)
         XCTAssertEqual(groups.active.map(\.id), ["j1", "j2"])
@@ -66,12 +67,12 @@ final class HermesHomeTests: XCTestCase {
         let old = HermesRun(id: "r2", title: "Mails today", started: HermesTasks.date("2026-12-29T06:00:00Z"))
         XCTAssertNil(HermesTasks.origin(of: old, in: jobs))
         XCTAssertEqual(HermesTasks.earlier(of: old, in: jobs)?.id, "j1")
-        XCTAssertEqual(HermesTasks.provenance(of: old, in: jobs), "Earlier run of Mails today")
+        XCTAssertEqual(HermesTasks.provenance(of: old, in: jobs), "Früherer Lauf von Mails today")
         let now = HermesRun(id: "r1", title: "Mails today", started: HermesTasks.date("2026-12-30T06:01:00Z"))
         XCTAssertNil(HermesTasks.earlier(of: now, in: jobs), "the probable run isn't an earlier one")
-        XCTAssertEqual(HermesTasks.provenance(of: now, in: jobs), "Probably from Mails today")
+        XCTAssertEqual(HermesTasks.provenance(of: now, in: jobs), "Wohl von Mails today")
         XCTAssertNil(HermesTasks.earlier(of: HermesRun(id: "r3", title: "mails today", started: nil), in: jobs), "not the exact name")
-        XCTAssertEqual(HermesTasks.provenance(of: HermesRun(id: "r4", title: "Other", started: nil), in: jobs), "Not assigned to a task")
+        XCTAssertEqual(HermesTasks.provenance(of: HermesRun(id: "r4", title: "Other", started: nil), in: jobs), "Keiner Aufgabe zugeordnet")
     }
 
     func testARunChatShowsTheWidgetApartNotAsRawJSON() throws {

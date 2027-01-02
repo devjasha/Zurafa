@@ -229,11 +229,11 @@ test('an older Hermes run with the exact name is an earlier run; a run chat fold
   const jobs = M.hermesJobs(hermesRaw), at = M.hermesDate;
   const old = { id: 'r2', title: 'Mails today', started: at('2026-12-29T06:00:00Z') };
   assert.equal(M.hermesEarlier(old, jobs)?.id, 'j1');
-  assert.equal(M.hermesProvenance(old, jobs), 'Earlier run of Mails today');
+  assert.equal(M.hermesProvenance(old, jobs), 'Früherer Lauf von Mails today');
   const now = { id: 'r1', title: 'Mails today', started: at('2026-12-30T06:01:00Z') };
   assert.equal(M.hermesEarlier(now, jobs), null);
-  assert.equal(M.hermesProvenance(now, jobs), 'Probably from Mails today');
-  assert.equal(M.hermesProvenance({ id: 'r4', title: 'Other', started: null }, jobs), 'Not assigned to a task');
+  assert.equal(M.hermesProvenance(now, jobs), 'Wohl von Mails today');
+  assert.equal(M.hermesProvenance({ id: 'r4', title: 'Other', started: null }, jobs), 'Keiner Aufgabe zugeordnet');
   const block = '{"v":1,"id":"mails","type":"stat","title":"Mails","value":"3"}';
   const { lines, widget } = M.hermesRunLines(['{"kind":"mode","mode":"full"}', JSON.stringify({ kind: 'assistant', id: 'a', text: 'Done.\n```zurafa-widget\n' + block + '\n```' })]);
   assert.equal(widget, block);

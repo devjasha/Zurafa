@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// The iPhone's own Hermes client, apart from the network and the Keychain: which addresses it talks to, which
@@ -6,7 +7,7 @@ import Foundation
 enum HermesRules {
     /// A chat's first line, as `zurafa-orch follow` starts one.
     static let mode = #"{"kind":"mode","mode":"full"}"#
-    static let unreachableText = "Hermes isn't reachable. Is Tailscale on?"
+    static let unreachableText = "Hermes ist nicht erreichbar. Ist Tailscale an?"
 
     /// Errors that mean Hermes can't be reached (Tailscale off, no network, the server down): the chat says so in
     /// a banner over the last history it kept, instead of an error.
@@ -88,9 +89,9 @@ enum HermesRules {
         guard !images.isEmpty else { return text }
         var total = 0
         let parts: [[String: Any]] = try images.map { data in
-            guard let url = dataURL(data) else { throw HermesFailure("Hermes takes images only (PNG, JPEG, GIF or WebP).") }
+            guard let url = dataURL(data) else { throw HermesFailure("Hermes nimmt nur Bilder (PNG, JPEG, GIF oder WebP).") }
             total += data.count
-            guard total <= 7 << 20 else { throw HermesFailure("The images are too large for Hermes, which takes up to 7 MB of images per message.") }
+            guard total <= 7 << 20 else { throw HermesFailure("Die Bilder sind zu groß für Hermes: höchstens 7 MB Bilder pro Nachricht.") }
             return ["type": "image_url", "image_url": ["url": url]]
         }
         return (text.isEmpty ? [] : [["type": "text", "text": text]]) + parts
@@ -117,21 +118,22 @@ enum HermesRules {
     /// An `image_url` part in the chat: a data URL as a Markdown image (the chat checks its bytes and shows at most 5 MB,
     /// AgentChat's ChatImageSource), anything larger or else as a line.
     static func image(_ url: String?) -> String {
-        guard let url, url.hasPrefix("data:image/"), url.utf8.count <= (5 << 20) / 3 * 4 + 200 else { return "\n🖼 image\n" }
+        guard let url, url.hasPrefix("data:image/"), url.utf8.count <= (5 << 20) / 3 * 4 + 200 else { return "\n🖼 Bild\n" }
         return "\n![image](\(url))\n"
     }
 
     /// A session's stored messages (`GET /api/sessions/{id}/messages`) as chat lines.
-    static func history(_ reply: Any) -> [String] {
+    static func history(_ reply: Any, images: [String: [String]] = [:]) -> [String] {
         let object = reply as? [String: Any]
         let messages = reply as? [[String: Any]] ?? object?["messages"] as? [[String: Any]] ?? object?["data"] as? [[String: Any]] ?? []
         var tools: [String: String] = [:]
+        var seen: [String: Int] = [:]
         var out: [String] = []
         for m in messages {
             switch m["role"] as? String {
             case "user": out.append(line(["kind": "user", "id": id(), "text": text(m)]))
             case "assistant":
-                let a = answer(text(m))
+                let a = answer(HermesMedia.inline(text(m), images, seen: &seen))
                 if !(a["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { out.append(line(a)) }
                 for call in m["tool_calls"] as? [[String: Any]] ?? [] {
                     let mine = id()
@@ -151,7 +153,7 @@ enum HermesRules {
     }
 
     static func user(_ text: String) -> String { line(["kind": "user", "id": id(), "text": text, "at": now()]) }
-    static func failed(_ why: String) -> String { line(["kind": "assistant", "id": id(), "text": "Hermes failed: \(why)", "at": now()]) }
+    static func failed(_ why: String) -> String { line(["kind": "assistant", "id": id(), "text": "Hermes ist fehlgeschlagen: \(why)", "at": now()]) }
 
     // MARK: Runs (POST /v1/runs): the prompt outlives the app in front
 
@@ -312,6 +314,8 @@ struct HermesTurn {
     private var lastTool: String?
     /// A `run.*` event came: the answer finished, failed or was cancelled.
     private(set) var ended = false
+    /// MEDIA: paths and the images Hermes inlined for them, for the session's image cache (`HermesMedia`).
+    var learned: [(path: String, url: String)] = []
 
     mutating func event(_ name: String, _ v: [String: Any]) -> [String] {
         // run.started and run.queued say it goes on.
@@ -341,7 +345,13 @@ struct HermesTurn {
             return [HermesRules.line(["kind": "result", "for": mine, "text": HermesRules.preview(v, ["preview", "result", "output", "error"]),
                                       "ok": name == "tool.completed" && v["error"] as? Bool != true, "at": HermesRules.now()])]
         case "run.completed", "run.cancelled", "run.interrupted":
-            if text.isEmpty { text = ["output", "text", "content"].lazy.compactMap { v[$0] as? String }.first ?? "" }
+            let output = ["output", "text", "content"].lazy.compactMap { v[$0] as? String }.first ?? ""
+            // A Hermes that inlines MEDIA: images in a run's output too: the streamed text named only paths on its machine.
+            if output.contains("](data:image/") {
+                learned = HermesMedia.learn(streamed: text, finished: output)
+                text = output
+            }
+            if text.isEmpty { text = output }
             return flush()
         case "run.failed":
             let e = HermesRules.preview(v, ["error", "message", "detail"])
@@ -388,5 +398,115 @@ struct HermesSSE {
         let event = name.isEmpty ? (v["type"] as? String ?? v["event"] as? String ?? "") : name
         (name, data) = ("", "")
         return (event, v)
+    }
+}
+
+/// The images Hermes sent: a session's history names only the MEDIA: paths on its machine, which nobody here may read,
+/// while a finished answer may have come with them inlined. Kept per session like the chat cache (Caches, file protection
+/// until first unlock), at most `cap` bytes in all, the least recently written sessions going first. The daemon keeps its
+/// own the same way (hermes.rs `remember`).
+enum HermesMedia {
+    static let cap = 64 << 20
+    static var dir: URL { FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("hermes-images") }
+
+    /// `MEDIA:` tags: each one's range and path. A path in backticks or quotes is taken whole, backticks around a whole
+    /// tag go with it, trailing punctuation is not part of a bare path.
+    static func tags(_ text: String) -> [(range: Range<String.Index>, path: String)] {
+        var out: [(Range<String.Index>, String)] = []
+        var from = text.startIndex
+        while let hit = text.range(of: "MEDIA:", range: from..<text.endIndex) {
+            var at = hit.upperBound
+            while at < text.endIndex, text[at] == " " || text[at] == "\t" { at = text.index(after: at) }
+            var end: String.Index
+            var path: String
+            if at < text.endIndex, let q = "`\"'".first(where: { $0 == text[at] }) {
+                let open = text.index(after: at)
+                guard let close = text[open...].firstIndex(where: { $0 == q || $0 == "\n" }), text[close] == q else { from = hit.upperBound; continue }
+                (path, end) = (String(text[open..<close]), text.index(after: close))
+            } else {
+                let bare = text[at...].prefix { !$0.isWhitespace }
+                let trimmed = bare.reversed().drop { ".,;:!?)]}'\"`".contains($0) }
+                path = String(trimmed.reversed())
+                end = text.index(at, offsetBy: path.count)
+            }
+            from = max(end, hit.upperBound)
+            guard !path.isEmpty else { continue }
+            var start = hit.lowerBound
+            if start > text.startIndex, text[text.index(before: start)] == "`", end < text.endIndex, text[end] == "`" {
+                (start, end) = (text.index(before: start), text.index(after: end))
+                from = end
+            }
+            out.append((start..<end, path))
+        }
+        return out
+    }
+
+    /// The paths Hermes inlined, each with its image: the streamed text's tags the finished one no longer has, in order,
+    /// against its data images. Nothing when they don't add up; only the types Hermes inlines, base64, at most 5 MB.
+    static func learn(streamed: String, finished: String) -> [(path: String, url: String)] {
+        var left = tags(finished).map(\.path)
+        let resolved = tags(streamed).map(\.path).filter { p in
+            guard let k = left.firstIndex(of: p) else { return true }
+            left.remove(at: k)
+            return false
+        }
+        let urls = finished.components(separatedBy: "](data:image/").dropFirst().compactMap { $0.split(separator: ")", maxSplits: 1, omittingEmptySubsequences: false).first.map { "data:image/" + $0 } }
+        guard resolved.count == urls.count else { return [] }
+        let ok = { (u: String) in
+            ["png", "jpeg", "gif", "webp", "bmp"].contains { u.hasPrefix("data:image/\($0);base64,") } && u.utf8.count <= (5 << 20) / 3 * 4 + 200
+                && !u.contains { $0.isWhitespace || $0 == "\"" || $0 == "<" }
+        }
+        return zip(resolved, urls).filter { ok($0.1) }.map { ($0.0, $0.1) }
+    }
+
+    /// `text` with each tag whose image was kept shown as that image: the n-th time a path comes in the session's
+    /// history, the n-th image that came for it (the last one past that). Other tags stay.
+    static func inline(_ text: String, _ images: [String: [String]], seen: inout [String: Int]) -> String {
+        guard !images.isEmpty else { return text }
+        var out = ""
+        var at = text.startIndex
+        for t in tags(text) {
+            guard let list = images[t.path], !list.isEmpty else { continue }
+            let n = seen[t.path, default: 0]
+            out += text[at..<t.range.lowerBound] + "![image](\(list[min(n, list.count - 1)]))"
+            seen[t.path] = n + 1
+            at = t.range.upperBound
+        }
+        return out + text[at...]
+    }
+
+    private static func file(_ session: String, in dir: URL) -> URL {
+        dir.appendingPathComponent(SHA256.hash(data: Data(session.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined() + ".json")
+    }
+
+    /// A session's kept images by path, in the order they came.
+    static func remembered(_ session: String, in dir: URL = dir) -> [String: [String]] {
+        guard let data = try? Data(contentsOf: file(session, in: dir)),
+              let v = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], v["session"] as? String == session else { return [:] }
+        return v["images"] as? [String: [String]] ?? [:]
+    }
+
+    /// Keeps `learned` for `session`; a failure only loses the images after a reload.
+    static func remember(_ session: String, _ learned: [(path: String, url: String)], in dir: URL = dir) {
+        var images = remembered(session, in: dir)
+        for (path, url) in learned {
+            images[path, default: []].append(url)
+            // shortcut: 20 images per path, the oldest of a path Hermes reuses more often goes; enough for one chat.
+            if images[path]!.count > 20 { images[path]!.removeFirst() }
+        }
+        guard let body = try? JSONSerialization.data(withJSONObject: ["session": session, "images": images]), body.count <= cap,
+              (try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)) != nil else { return }
+        let mine = file(session, in: dir)
+        guard (try? body.write(to: mine, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil else { return }
+        let keys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey]
+        let files = ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: keys)) ?? []).compactMap { u -> (Date, Int, URL)? in
+            guard let r = try? u.resourceValues(forKeys: Set(keys)) else { return nil }
+            return (r.contentModificationDate ?? .distantPast, r.fileSize ?? 0, u)
+        }.sorted { $0.0 > $1.0 }
+        var total = 0
+        for (_, size, u) in files {
+            total += size
+            if total > cap, u.lastPathComponent != mine.lastPathComponent { try? FileManager.default.removeItem(at: u) }
+        }
     }
 }

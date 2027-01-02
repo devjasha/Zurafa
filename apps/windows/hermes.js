@@ -63,9 +63,10 @@ function showHermesChat(chat) {
     press: async () => {}, answerPermission() {}, change: async () => {},
     showTerminal: () => settings('Hermes'),
     thinksAlong: true,
+    lang: 'de',
   }, chat || 'newest');
   hermes.view = view;
-  view.input.text.placeholder = `Message ${hermesName()}…`;
+  view.input.text.placeholder = `Nachricht an ${hermesName()}…`;
   hermes.room.was = null;
   hermes.room.replaceChildren(view.box);
   drawHermes();
@@ -85,7 +86,7 @@ function showHermesRun(id) {
   hermes.view?.close();
   hermes.shown = { run: id };
   const run = hermes.tasks.runs.find((r) => r.id === id);
-  const fold = add(el('details', 'hwidget'), el('summary', '', 'Widget data'));
+  const fold = add(el('details', 'hwidget'), el('summary', '', 'Widget-Daten'));
   const liveFold = add(el('details', 'hwidget'), el('summary', '', 'Daten der Live-Aktivität'));
   fold.hidden = liveFold.hidden = true;
   // Read once: a run is over, and a failure stays shown until it is opened again. Its widget block folds away.
@@ -99,14 +100,15 @@ function showHermesRun(id) {
   const view = new ZurafaChat.Chat({
     meta: () => ({ agent: 'hermes', program: 'hermes', agentName: hermesName(), state: 'idle', path: '', permission: false, record: null }),
     read: async (at) => { const l = await (lines ??= load()); return { lines: at ? [] : l, next: l.length }; },
-    type: async () => 'A scheduled run is read only.',
+    type: async () => 'Ein geplanter Lauf ist nur zum Lesen.',
     press: async () => {}, answerPermission() {}, change: async () => {},
     showTerminal: () => settings('Hermes'),
+    lang: 'de',
   }, `hermes-run ${id}`);
   view.input.form.style.display = 'none';
   hermes.view = view;
   hermes.room.was = null;
-  hermes.room.replaceChildren(add(el('div', 'hrun'), add(el('div', 'hmark'), el('b', '', '⏰ Scheduled run · read only'), el('span', '', run ? Model.hermesProvenance(run, hermes.tasks.jobs) : 'Not assigned to a task')),
+  hermes.room.replaceChildren(add(el('div', 'hrun'), add(el('div', 'hmark'), el('b', '', '⏰ Geplanter Lauf · nur lesen'), el('span', '', run ? Model.hermesProvenance(run, hermes.tasks.jobs) : 'Keiner Aufgabe zugeordnet')),
     fold, liveFold, add(el('div', 'hold'), view.box)));
   drawHermes();
 }
@@ -127,9 +129,10 @@ async function closeHermesChat(chat) {
 }
 
 /** "Direct · stuart-1 · Hermes 0.23.1": how this PC reaches Hermes. */
-const hermesRoute = () => ['Direct', hermes.link?.url && Model.hermesHost(hermes.link.url), hermes.tasks.version && `Hermes ${hermes.tasks.version}`].filter(Boolean).join(' · ');
-/** ready, answering, or unreachable once its chat or the last check failed. */
+const hermesRoute = () => ['Direkt', hermes.link?.url && Model.hermesHost(hermes.link.url), hermes.tasks.version && `Hermes ${hermes.tasks.version}`].filter(Boolean).join(' · ');
+/** ready, answering, or unreachable once its chat or the last check failed (a class; the header shows hermesStatusWord). */
 const hermesStatus = () => (hermes.problem || hermes.link?.connected === false ? 'unreachable' : hermesBusy(hermes.chat) ? 'answering' : 'ready');
+const hermesStatusWord = { ready: 'bereit', answering: 'antwortet', unreachable: 'nicht erreichbar' };
 const hermesDot = (j) => el('i', `dot ${{ ok: 'done', error: 'error' }[Model.hermesHealth(j)] || ''}`);
 
 /** The panel: its header, sidebar, what it shows and the footer. */
@@ -138,14 +141,14 @@ function drawHermes() {
   const name = hermesName(), pill = Model.hermesPill(hermes.tasks.jobs), status = hermesStatus();
   part(hermes.top, [name, status, pill, hermes.problem], () => {
     const tasks = pill && el('button', 'hpill', pill);
-    if (tasks) { tasks.title = 'Show the scheduled tasks'; tasks.onclick = () => { const s = hermes.side.querySelector('.sched'); s?.scrollIntoView({ block: 'start' }); s?.nextElementSibling?.focus(); }; }
-    const open = el('button', 'btn', 'Open Hermes Settings…');
+    if (tasks) { tasks.title = 'Geplante Aufgaben zeigen'; tasks.onclick = () => { const s = hermes.side.querySelector('.sched'); s?.scrollIntoView({ block: 'start' }); s?.nextElementSibling?.focus(); }; }
+    const open = el('button', 'btn', 'Hermes-Einstellungen öffnen…');
     open.onclick = () => settings('Hermes');
     const problem = hermes.problem && add(el('div', 'problem'), icon('warn', 13), el('span', '', hermes.problem), open);
-    const who = add(el('div', 'zcol'), el('b', 'ell', name), el('span', `hstatus ${status}`, status));
-    who.setAttribute('aria-label', `${name}, ${status}`);
+    const who = add(el('div', 'zcol'), el('b', 'ell', name), el('span', `hstatus ${status}`, hermesStatusWord[status]));
+    who.setAttribute('aria-label', `${name}, ${hermesStatusWord[status]}`);
     return [add(el('div', 'head'), add(el('span', 'havatar'), icon('spark', 15)), who, tasks, el('span', 'grow'),
-      tool('info', `About ${name}'s tasks and widgets`, (e) => hermesInfo(e.currentTarget)), tool('x', `Close ${name} (Ctrl+Shift+G)`, () => toggleHermes())), problem];
+      tool('info', `Über die Aufgaben und Widgets von ${name}`, (e) => hermesInfo(e.currentTarget)), tool('x', `${name} schließen (Strg+Umschalt+G)`, () => toggleHermes())), problem];
   });
   drawHermesSide();
   if (hermes.shown?.task) part(hermes.room, [hermes.shown, hermes.tasks, hermes.more, name], () => hermesTask(hermes.tasks.jobs.find((j) => j.id === hermes.shown.task)));
