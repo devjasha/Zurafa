@@ -2,6 +2,17 @@
 
 What changed in each Zurafa release. On the Mac, Zurafa installs updates itself through Sparkle, so you get these without downloading again. Downloads for every version are on [GitHub releases](https://github.com/devjasha/Zurafa/releases).
 
+## 0.1.73
+
+**January 2, 2027**
+
+- **Hermes prompts survive leaving the iPhone app.** A prompt to Hermes keeps running when you switch away or lock the phone, and a notification tells you when Hermes is done; tapping it opens the chat. A prompt that may not have gone out is never resent blindly: you choose whether to send it again.
+- **Hermes on the iPhone is opt-out.** Connecting Hermes is the approval: its notifications, Live Activities and widgets show without asking first. You can mute a single task, or disconnect Hermes, under ⓘ.
+- **Live Activities show again.** A Hermes Live Activity that stayed invisible on the Lock Screen now appears.
+- **One Hermes button.** On the iPhone a robot button at the bottom right opens Hermes, and "‹ Mac" takes you back to your Mac's panes.
+- **Hermes chat shows images and thinks along.** On the Mac and iPhone, Hermes' answers show the images it sends (web images load on a tap) and keep them after a reload. An answer shows its steps in one line, has a menu on a long press, marks dates and addresses (add to Calendar, open in Maps, ask Hermes), turns checklists into boxes you can tick, and offers reply chips above the composer. The Hermes chat is in German, and images are cached.
+- This release changes Zurafa's background service: choose **Restart Server to Finish Update** after updating.
+
 ## 0.1.72
 
 **January 1, 2027**
