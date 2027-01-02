@@ -73,7 +73,8 @@ const liveBlock = () => ({ id: 'dentist', task: 'Termine', type: 'reminder', tit
   assert.deepEqual(p.payload.aps.alert, { title: 'Hermes', body: 'Neue Nachricht von Hermes · in Zurafa öffnen' });
   assert.equal(p.payload.aps['mutable-content'], 1);
   assert.equal(p.payload.aps.category, 'hermes');
-  assert.equal(p.payload.aps['interruption-level'], 'time-sensitive');
+  assert.equal(p.payload.aps['interruption-level'], 'active', 'the NSE raises a reminder, the fallback never breaks through Focus');
+  assert.equal(p.payload.hermes.kind, 'reminder');
   assert.ok(Buffer.byteLength(p.payload.aps['thread-id']) <= 64 && p.payload.aps['thread-id'].startsWith('hermes:TTT'), 'thread-id cut to 64 bytes');
   assert.equal(p.headers['apns-collapse-id'], 'losgehen');
   assert.equal(p.payload.hermes.title, 'Jetzt losgehen');

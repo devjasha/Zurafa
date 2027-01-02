@@ -6,9 +6,12 @@
     zurafa-live-send connect        (reads the "Hermes-Verbindung" copied from the app on stdin)
 
 The block may also come on stdin. A live block may carry "alert": {"title", "body"} for a sound and banner.
+task = the name of the Hermes job (without digits and dates). The iPhone shows everything from a connected Hermes at once;
+the user can mute a task (then it shows nothing from it) or cut the connection. A task no job in Hermes' own
+jobs file has ($HERMES_HOME/cron/jobs.json, only read) gets a warning on stderr; it is sent all the same.
 The relay URL and two handles live only in ~/.config/zurafa/hermes-connection (0600); never in an environment variable,
 the prompt or the answer. A handle is no APNs token: the relay sends with it only these two kinds, and the iPhone shows
-only what the user allowed. This checks the block as the relay does (apps/ios/HermesLiveFixtures.json) and brakes early
+nothing of a muted task or after "Verbindung trennen". This checks the block as the relay does (apps/ios/HermesLiveFixtures.json) and brakes early
 at 10 an hour and 30 a day, like the relay.
 Exit: 0 sent, 1 failed, 2 connection gone ("Verbindung neu kopieren"), 3 over the limit, 4 block refused.
 Python 3.8+, standard library only.
@@ -26,6 +29,7 @@ from datetime import datetime, timezone
 HOME = os.path.expanduser("~/.config/zurafa")
 CONNECTION = os.path.join(HOME, "hermes-connection")
 SENT = os.path.join(HOME, "hermes-sent")
+JOBS = os.path.join(os.environ.get("HERMES_HOME") or os.path.expanduser("~/.hermes"), "cron", "jobs.json")
 # The relay is https; plain http only to this machine, for the tests' fake relay.
 def relay_ok(url):
     return str(url).startswith(("https://", "http://127.0.0.1:"))
@@ -139,6 +143,27 @@ def check_notify(b):
         raise Refused("kind muss reminder, result oder info sein")
 
 
+def name(title):
+    """A job's name as the app names tasks (HermesWidgets.name): without digits, dates and times."""
+    t = " ".join(re.sub(r"[0-9][0-9:.\-/T Z]*", " ", title).split())
+    return re.sub(r"^[\W_]+|[\W_]+$", "", t)
+
+
+def task_warning(task):
+    """The warning for a task that matches no Hermes job, or None. Reads only Hermes' jobs file: without it, no check."""
+    try:
+        with open(JOBS, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return None
+    jobs = data.get("jobs") if isinstance(data, dict) else data
+    names = {name(j["name"]) for j in jobs if isinstance(j, dict) and isinstance(j.get("name"), str)} - {""} if isinstance(jobs, list) else set()
+    if not names or name(task) in names:
+        return None
+    return (f"Warnung: task „{task}“ passt zu keinem Hermes-Job ({', '.join(sorted(names))}). Das iPhone zeigt sie unter "
+            "diesem Namen, und Stummschalten gilt pro Name. Gesendet wird trotzdem.")
+
+
 def connection():
     try:
         st = os.stat(CONNECTION)
@@ -211,6 +236,9 @@ def main(argv):
     except Refused as e:
         print(f"zurafa-live-send: Block abgelehnt: {e}", file=sys.stderr)
         return 4
+    warning = task_warning(text(block, "task")) if argv[1] == "live" else None
+    if warning:
+        print(f"zurafa-live-send: {warning}", file=sys.stderr)
     c = connection()
     handle = c.get("alert" if argv[1] == "notify" else "start")
     if not str(handle or "").startswith("hermes:"):

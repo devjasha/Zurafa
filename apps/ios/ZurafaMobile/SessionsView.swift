@@ -4,6 +4,7 @@ import SwiftUI
 struct SessionsView: View {
     @ObservedObject private var mac = MacClient.shared
     @ObservedObject private var captains = PhoneCaptains.shared
+    @ObservedObject private var direct = HermesDirect.shared
     @AppStorage("macAddress") private var address = ""
     @State private var path: [String] = []
     @State private var error: String?
@@ -36,7 +37,6 @@ struct SessionsView: View {
                         zursOnly.toggle()
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) { HermesIndicator() }
                 ToolbarItemGroup(placement: .bottomBar) {
                     Button("Settings", systemImage: "gearshape") { settings = true }
                     if !zursOnly { Menu("New", systemImage: "plus") {
@@ -51,6 +51,12 @@ struct SessionsView: View {
                 }
                 // The Zurs' search beside Settings, as a messenger has it.
                 if #available(iOS 26, *), zursOnly { DefaultToolbarItem(kind: .search, placement: .bottomBar) }
+                // Hermes, bottom right, after the search so it keeps its own button: the start screen with the direct
+                // connection, the Mac's Hermes chat without (HermesIndicator).
+                if HermesIndicator.shown(mac: mac, direct: direct) {
+                    if #available(iOS 26, *) { ToolbarSpacer(.fixed, placement: .bottomBar) }
+                    ToolbarItem(placement: .bottomBar) { HermesIndicator() }
+                }
             }
             .sheet(isPresented: $settings) { SettingsView() }
             .sheet(isPresented: $captains.open) { CaptainsScreen() }

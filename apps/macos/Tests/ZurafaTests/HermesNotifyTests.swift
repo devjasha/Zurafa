@@ -1,45 +1,106 @@
 import XCTest
 @testable import Zurafa
 
-/// Hermes' own notifications and Live Activities through the relay (variant B): the NSE's choice (HermesNotify.swift), the
-/// Hermes-Verbindung, and the relay's content-state as the app decodes it.
+/// Hermes' own notifications and Live Activities through the relay (variant B), opt-out: the NSE's choice (HermesNotify.swift),
+/// the trust both it and the Live Activity read (HermesTrust), the Hermes-Verbindung, and the relay's content-state.
 final class HermesNotifyTests: XCTestCase {
     static let push: [AnyHashable: Any] = [
         "aps": ["alert": ["title": "Hermes", "body": HermesNotify.fallback], "mutable-content": 1, "category": "hermes"],
         "hermes": ["id": "losgehen", "task": "Termine", "kind": "reminder", "title": "Jetzt losgehen", "body": "Zahnarzt um 10:00", "reply": true, "snooze": true],
     ]
 
-    func testApprovedShowsTheBlockUnderHermesName() throws {
-        let r = try XCTUnwrap(HermesNotify.shown(Self.push, added: [["losgehen", "Termine"]]))
-        XCTAssertEqual(r.shown, .init(title: "Hermes · Termine", subtitle: "Jetzt losgehen", body: "Zahnarzt um 10:00", category: "hermes-r-s"))
-        XCTAssertNil(r.unasked)
+    static let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    static func shown(_ info: [AnyHashable: Any] = push, muted: [String] = [], connected: Bool = true, urgent: [Date] = []) -> HermesNotify.Shown? {
+        HermesNotify.shown(info, muted: muted, connected: connected, urgent: urgent, now: now)
+    }
+
+    /// Opt-out: the connection is the approval, so a new task, a new id, shows at once under "Hermes · <task>".
+    func testEverythingFromTheConnectionShowsAtOnce() throws {
+        XCTAssertEqual(Self.shown(), .init(title: "Hermes · Termine", subtitle: "Jetzt losgehen", body: "Zahnarzt um 10:00", category: "hermes-r-s", level: "time-sensitive", sound: true), "a reminder")
         var plain = Self.push
-        plain["hermes"] = ["id": "losgehen", "task": "Termine", "title": "T"]
-        XCTAssertEqual(HermesNotify.shown(plain, added: [["losgehen", "Termine"]])?.shown.category, "hermes", "no reply, no snooze")
+        plain["hermes"] = ["id": "briefing-2027-01-02", "task": "Neu", "title": "T"]
+        XCTAssertEqual(Self.shown(plain)?.title, "Hermes · Neu", "never asked before: shown")
+        XCTAssertEqual(Self.shown(plain)?.category, "hermes", "no reply, no snooze")
+        XCTAssertNil(Self.shown(["aps": [:], "pane": "t1"]), "an agent's push passes untouched")
+        XCTAssertNil(Self.shown(["hermes": ["task": "Termine", "title": "no id"]]), "a broken block keeps the relay's fallback")
     }
 
-    func testNotApprovedShowsNothingFromTheBlock() throws {
-        for added in [[], [["losgehen", "Spam"]], [["other", "Termine"]]] {
-            let r = try XCTUnwrap(HermesNotify.shown(Self.push, added: added))
-            XCTAssertEqual(r.shown, .init(title: "Hermes · nicht freigegeben", body: "In Zurafa prüfen"), "\(added)")
-            XCTAssertFalse([r.shown.title, r.shown.subtitle, r.shown.body].joined().contains("losgehen"))
-            XCTAssertEqual(r.unasked, ["losgehen", "Termine", "Jetzt losgehen"])
+    /// No filtering entitlement: a muted task can't be dropped, so it turns neutral, passive and silent, without its name.
+    func testMutedIsNeutralPassiveAndSilent() throws {
+        for muted in [["Termine"], ["id:losgehen"]] {
+            let r = try XCTUnwrap(Self.shown(muted: muted))
+            XCTAssertEqual(r, .init(title: "Hermes", body: "Stummgeschaltete Aufgabe", level: "passive", sound: false), "\(muted)")
+            XCTAssertFalse([r.title, r.subtitle, r.body].joined().contains("Termine"))
+            XCTAssertFalse([r.title, r.subtitle, r.body].joined().contains("Zahnarzt"))
         }
-        XCTAssertNil(HermesNotify.shown(["aps": [:], "pane": "t1"], added: []), "an agent's push passes untouched")
-        XCTAssertNil(HermesNotify.shown(["hermes": ["task": "Termine", "title": "no id"]], added: []), "a broken block keeps the relay's fallback")
-        XCTAssertNotEqual(HermesNotify.fallback, "Hermes · nicht freigegeben", "two texts: not run vs not allowed")
+        for other in [["termine"], ["Termine "], ["id:other"], ["losgehen"]] { XCTAssertEqual(Self.shown(muted: other)?.title, "Hermes · Termine", "exact: \(other)") }
     }
 
-    func testAsksKeepTheNewestPerId() throws {
-        let store = try XCTUnwrap(UserDefaults(suiteName: "HermesNotifyTests"))
-        defer { store.removePersistentDomain(forName: "HermesNotifyTests") }
-        HermesNotify.remember(["a", "T", "one"], in: store)
-        HermesNotify.remember(["b", "T", "two"], in: store)
-        HermesNotify.remember(["a", "T", "three"], in: store)
-        XCTAssertEqual(HermesNotify.unasked(in: store), [["b", "T", "two"], ["a", "T", "three"]])
-        for i in 0..<30 { HermesNotify.remember(["x\(i)", "T", ""], in: store) }
-        XCTAssertEqual(HermesNotify.unasked(in: store).count, 20)
-        XCTAssertEqual(HermesNotify.added(in: nil), [], "no App Group: nothing allowed")
+    /// "Verbindung trennen": nothing from the block, silent, even for a task not muted.
+    func testDisconnectedShowsNothing() throws {
+        let r = try XCTUnwrap(Self.shown(connected: false))
+        XCTAssertEqual(r.title, "Hermes")
+        XCTAssertEqual([r.level, String(r.sound)], ["passive", "false"])
+        XCTAssertFalse([r.title, r.subtitle, r.body].joined().contains("Zahnarzt"))
+    }
+
+    /// Breaking through Focus at most 3 times in 24 hours; past it `active`. Other levels pass as asked.
+    func testTimeSensitiveCappedAtThreeADay() {
+        var urgent = Self.push
+        urgent["aps"] = ["interruption-level": "time-sensitive", "mutable-content": 1]
+        let hours = { (h: [Double]) in h.map { Self.now.addingTimeInterval(-$0 * 3600) } }
+        XCTAssertEqual(Self.shown(urgent, urgent: hours([1, 2]))?.level, "time-sensitive")
+        XCTAssertEqual(Self.shown(urgent, urgent: hours([1, 2, 3]))?.level, "active", "the fourth today")
+        XCTAssertEqual(Self.shown(urgent, urgent: hours([25, 26, 27, 1]))?.level, "time-sensitive", "older than a day doesn't count")
+        var passive = Self.push
+        passive["hermes"] = ["id": "i", "task": "Termine", "kind": "info", "title": "T"]
+        XCTAssertEqual(Self.shown(passive, urgent: hours([1, 2, 3]))?.level, "passive")
+        var old = Self.push
+        old["aps"] = ["interruption-level": "passive"]
+        old["hermes"] = ["id": "i", "task": "Termine", "title": "T"]
+        XCTAssertEqual(Self.shown(old)?.level, "passive", "a block without kind: the aps level")
+        var reminder = Self.push
+        reminder["aps"] = ["interruption-level": "active"]
+        reminder["hermes"] = ["id": "x", "task": "Termine", "kind": "reminder", "title": "T"]
+        XCTAssertEqual(Self.shown(reminder)?.level, "time-sensitive", "the relay sends `active`, the block's kind decides")
+        XCTAssertEqual(Self.shown(reminder, urgent: hours([1, 2, 3]))?.level, "active")
+        XCTAssertEqual(Self.shown(reminder, muted: ["Termine"])?.level, "passive")
+
+        let store = UserDefaults(suiteName: "HermesNotifyUrgent")!
+        defer { store.removePersistentDomain(forName: "HermesNotifyUrgent") }
+        store.set(hours([30]), forKey: HermesNotify.urgentKey)
+        HermesNotify.noteUrgent(now: Self.now, in: store)
+        XCTAssertEqual(HermesNotify.urgent(in: store), [Self.now], "keeps the last 24 hours")
+    }
+
+    /// The extension and the Live Activity's view read the same App Group keys, the same way.
+    func testSameTrustAsTheLiveActivity() throws {
+        XCTAssertEqual(HermesNotify.group, HermesTrust.group)
+        XCTAssertEqual(HermesNotify.connectedKey, HermesTrust.connectedKey)
+        XCTAssertEqual(HermesNotify.mutedKey, HermesTrust.mutedKey)
+        let store = try XCTUnwrap(UserDefaults(suiteName: "HermesTrustTests"))
+        defer { store.removePersistentDomain(forName: "HermesTrustTests") }
+        XCTAssertTrue(HermesNotify.connected(in: store), "absent: connected (a handle only exists after a copy)")
+        XCTAssertTrue(HermesTrust.shows("losgehen", task: "Termine", in: store))
+        store.set(["Termine"], forKey: HermesTrust.mutedKey)
+        XCTAssertFalse(HermesTrust.shows("losgehen", task: "Termine", in: store))
+        XCTAssertTrue(HermesTrust.shows("losgehen", task: "Andere", in: store))
+        XCTAssertEqual(HermesNotify.muted(in: store), ["Termine"])
+        store.set(false, forKey: HermesTrust.connectedKey)
+        XCTAssertFalse(HermesNotify.connected(in: store))
+        XCTAssertFalse(HermesTrust.shows("x", task: "Andere", in: store), "disconnected: nothing")
+        XCTAssertFalse(HermesNotify.connected(in: nil))
+        XCTAssertFalse(HermesTrust.shows("x", task: "Andere", in: nil), "no App Group: nothing")
+    }
+
+    /// The old declines stay "no": tasks as tasks, ids as "id:<id>", each once.
+    func testOldDeclinesBecomeMutes() {
+        XCTAssertEqual(HermesOptOut.mutes(existing: ["Werbung"], tasks: ["Mails heute", "Werbung"], ids: ["bank", "paket", "bank", ""]),
+                       ["Werbung", "Mails heute", "id:bank", "id:paket"])
+        XCTAssertTrue(HermesOptOut.oldGroupKeys.contains("hermesNotifyAdded") && HermesOptOut.oldGroupKeys.contains("hermesLiveAdded"))
+        XCTAssertFalse(HermesOptOut.oldKeys.contains(HermesTrust.mutedKey))
+        XCTAssertEqual(HermesNotify.task(Self.push), "Termine")
     }
 
     func testCleanDropsBidiControls() {
@@ -66,9 +127,8 @@ final class HermesNotifyTests: XCTestCase {
         """)
         let info = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [AnyHashable: Any])
         XCTAssertEqual(((info["aps"] as? [String: Any])?["alert"] as? [String: String])?["body"], HermesNotify.fallback)
-        XCTAssertEqual(HermesNotify.shown(info, added: [["losgehen", "Termine"]])?.shown,
-                       .init(title: "Hermes · Termine", subtitle: "Jetzt losgehen", body: "Zahnarzt um 10:00, Dr. Lenz", category: "hermes-r-s"))
-        XCTAssertEqual(HermesNotify.shown(info, added: [])?.shown.title, "Hermes · nicht freigegeben")
+        XCTAssertEqual(Self.shown(info), .init(title: "Hermes · Termine", subtitle: "Jetzt losgehen", body: "Zahnarzt um 10:00, Dr. Lenz", category: "hermes-r-s", level: "time-sensitive"))
+        XCTAssertEqual(Self.shown(info, muted: ["Termine"])?.body, "Stummgeschaltete Aufgabe")
     }
 
     static var root: URL { URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../..").standardized }

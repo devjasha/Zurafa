@@ -67,40 +67,24 @@ final class HermesLiveTests: XCTestCase {
         XCTAssertEqual(HermesWidgets.found(messages: messages, source: "cron"), .none, "a live block is no widget")
     }
 
-    func testDueOnlyForTheApprovedPairInItsWindow() {
+    func testDueForEachPairNotMutedInItsWindow() {
         let mine = Self.sighting("r1", "Appointments 2026-12-31 07:00", "2026-12-31T06:00:00Z", Self.reminder)
         let other = Self.sighting("r2", "Spam", "2026-12-31T06:30:00Z", Self.reminder.replacingOccurrences(of: "Dentist", with: "Bank locked"))
         let s = [mine, other]
-        let allowed = [["dentist", "Appointments"]]
         let inside = Self.date("2026-12-31T08:00:00Z")
-        let due = HermesLives.due(s, allowed: allowed, now: inside)
-        XCTAssertEqual(due.map(\.session), ["r1"], "the same id from another task is not shown")
-        XCTAssertEqual(due.first?.task, "Appointments", "the header's task is the approved one")
-        XCTAssertTrue(HermesLives.due(s, allowed: allowed, now: Self.date("2026-12-31T06:59:00Z")).isEmpty, "before start_at")
-        XCTAssertTrue(HermesLives.due(s, allowed: allowed, now: Self.date("2026-12-31T09:30:00Z")).isEmpty, "from end_at on")
-        XCTAssertTrue(HermesLives.due(s, allowed: [], now: inside).isEmpty)
+        let due = HermesLives.due(s, muted: [], now: inside)
+        XCTAssertEqual(due.map(\.session), ["r1", "r2"], "opt-out: each task's block, the same id from another task is its own")
+        XCTAssertEqual(due.map(\.task), ["Appointments", "Spam"], "the header's task is the run's, without its date")
+        XCTAssertEqual(HermesLives.due(s, muted: ["Spam"], now: inside).map(\.session), ["r1"], "a muted task")
+        XCTAssertEqual(HermesLives.due(s, muted: ["id:dentist"], now: inside).map(\.session), [], "a muted id (a migrated decline)")
+        XCTAssertTrue(HermesLives.due(s, muted: [], now: Self.date("2026-12-31T06:59:00Z")).isEmpty, "before start_at")
+        XCTAssertTrue(HermesLives.due(s, muted: [], now: Self.date("2026-12-31T09:30:00Z")).isEmpty, "from end_at on")
 
         let newer = Self.sighting("r3", "Appointments 2026-12-31 08:30", "2026-12-31T07:30:00Z", #"{"id":"dentist","type":"reminder","start_at":"2026-12-31T07:00:00Z","end_at":"2026-12-31T07:40:00Z","title":"Moved","at":"2026-12-31T07:35:00Z"}"#)
-        XCTAssertTrue(HermesLives.due(s + [newer], allowed: allowed, now: inside).isEmpty, "the newest run of the task decides, even when it is over")
+        XCTAssertEqual(HermesLives.due(s + [newer], muted: [], now: inside).map(\.session), ["r2"], "the newest run of the task decides, even when it is over")
     }
 
-    func testBoardAsksOncePerNewLiveId() {
-        let s = [Self.sighting("r1", "Appointments", "2026-12-31T06:00:00Z", Self.reminder), Self.sighting("r2", "Commute", "2026-12-31T06:10:00Z", Self.timetable)]
-        let ids = { (cards: [HermesCard]) in cards.compactMap { if case .approveLive(let l, _) = $0 { l.id } else { nil } } }
-        XCTAssertEqual(ids(HermesWidgets.board(s, added: [], declined: [])), ["home", "dentist"])
-        XCTAssertEqual(ids(HermesWidgets.board(s, added: [], declined: [], liveAdded: [["dentist", "Appointments"]], liveDeclined: ["home"])), [])
-        XCTAssertEqual(ids(HermesWidgets.board(s, added: [["home", "Commute"]], declined: [])), ["home", "dentist"], "a widget's approval doesn't allow a live activity")
-    }
-
-    /// ⓘ's list with a Mac: every open ask, not only the eight the start screen has room for; answered ones drop out.
-    func testAsksListEveryOpenRequestUncapped() {
-        let s = (0..<10).map { Self.sighting("r\($0)", "Task \($0)", "2026-12-31T06:\(10 + $0):00Z", Self.reminder.replacingOccurrences(of: "\"dentist\"", with: "\"d\($0)\"")) }
-        let asks = HermesWidgets.asks(s, added: [], declined: [], liveAdded: [["d9", "Task"]], liveDeclined: ["d8"])
-        XCTAssertEqual(asks.map(\.id), (0..<8).reversed().map { "l:d\($0)" })
-        XCTAssertEqual(HermesWidgets.board(s, added: [], declined: []).count, HermesWidgets.most)
-    }
-
-    func testLaterAndApproval() throws {
+    func testLaterAndTrust() throws {
         var l = try XCTUnwrap(Self.live(Self.reminder))
         l.later(600)
         guard case .reminder(let r) = l.body else { return XCTFail() }
@@ -111,11 +95,12 @@ final class HermesLiveTests: XCTestCase {
 
         let store = try XCTUnwrap(UserDefaults(suiteName: "HermesLiveTests"))
         defer { store.removePersistentDomain(forName: "HermesLiveTests") }
-        XCTAssertFalse(HermesLiveApproval.allowed("dentist", task: "Appointments", in: store))
-        store.set([["dentist", "Appointments"]], forKey: HermesLiveApproval.key)
-        XCTAssertTrue(HermesLiveApproval.allowed("dentist", task: "Appointments", in: store))
-        XCTAssertFalse(HermesLiveApproval.allowed("dentist", task: "Spam", in: store))
-        XCTAssertFalse(HermesLiveApproval.allowed("dentist", task: "Appointments", in: nil), "no App Group: not approved")
+        XCTAssertTrue(HermesTrust.shows("dentist", task: "Appointments", in: store), "connected, nothing muted: shown")
+        store.set(["Appointments"], forKey: HermesTrust.mutedKey)
+        XCTAssertFalse(HermesTrust.shows("dentist", task: "Appointments", in: store))
+        XCTAssertTrue(HermesTrust.shows("dentist", task: "Spam", in: store))
+        store.set(false, forKey: HermesTrust.connectedKey)
+        XCTAssertFalse(HermesTrust.shows("dentist", task: "Spam", in: store), "Verbindung getrennt")
     }
 
     // MARK: card

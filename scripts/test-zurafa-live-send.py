@@ -132,5 +132,26 @@ for b in fx["notify"]["invalid"]:
 assert zls.date("17:54") is None and zls.date("2026-12-31T17:40") is None
 assert zls.date("2026-12-31T17:40+01:00") == datetime(2026, 12, 31, 16, 40, tzinfo=timezone.utc).timestamp()
 
+# The task against Hermes' jobs file (read only), named as the app names tasks: a warning, and sent all the same.
+jobs_dir = tempfile.mkdtemp()
+os.makedirs(os.path.join(jobs_dir, "cron"))
+with open(os.path.join(jobs_dir, "cron", "jobs.json"), "w", encoding="utf-8") as f:
+    json.dump({"jobs": [{"id": "j1", "name": "Termine"}, {"id": "j2", "name": "Briefing 7 Uhr"}]}, f)
+zls.JOBS = os.path.join(jobs_dir, "cron", "jobs.json")
+assert zls.name("Briefing 7 Uhr") == "Briefing Uhr" and zls.name("Termine 2026-12-31 07:00") == "Termine"
+assert zls.task_warning("Termine") is None and zls.task_warning("Briefing 7 Uhr") is None, "named like the app: no false warning"
+assert "Termine" in (zls.task_warning("Zahnarzt") or ""), "a task no job has"
+zls.JOBS = os.path.join(jobs_dir, "missing.json")
+assert zls.task_warning("Zahnarzt") is None, "no jobs file: no check"
+home2 = tempfile.mkdtemp()
+env = {**os.environ, "HOME": home2, "HERMES_HOME": jobs_dir}
+assert run("connect", stdin=json.dumps(conn))[0] == 0
+n = len(received)
+code, out = run("live", json.dumps({**json.loads(live), "task": "Zahnarzt"}))
+assert code == 0 and "Warnung" in out and len(received) == n + 1, out
+assert "hermes:START" not in out and "hermes:ALERT" not in out, "no handle in the warning"
+code, out = run("live", live)
+assert code == 0 and "Warnung" not in out, out
+
 server.shutdown()
 print(f"zurafa-live-send checked: {len(received)} requests to the fake relay")

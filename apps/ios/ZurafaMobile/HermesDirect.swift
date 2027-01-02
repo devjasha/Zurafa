@@ -694,7 +694,7 @@ enum HermesKeychain {
     /// Made-up chats for screenshots without Hermes or a Mac: `-sampleHermes chat|offline|settings|setup`.
     func preview(_ mode: String) {
         sample = true
-        configured = mode != "setup"
+        configured = !["setup", "root-mac"].contains(mode)
         unreachable = mode.hasSuffix("offline") ? HermesRules.unreachableText : nil
         let line = { (o: [String: Any]) in HermesRules.line(o.merging(["id": HermesRules.id()]) { a, _ in a }) }
         tabs = [HermesChatTab(id: "s-rain", title: "A rainy Saturday in Hamburg", busy: false),
@@ -866,7 +866,7 @@ struct HermesSettings: View {
 
 #if DEBUG
 /// `-sampleHermes chat|offline` shows the chat as it goes direct, `settings|setup` Settings → Hermes, `home|home-offline|home-macback`
-/// the start screen, `tasks|job|run|chats|info` the rest, without Hermes or a Mac; the app's init fills HermesDirect before anything reads it.
+/// the start screen, `tasks|job|run|chats|info|allow-job` the rest, without Hermes or a Mac; the app's init fills HermesDirect before anything reads it.
 struct SampleHermes: View {
     let mode: String
     @ObservedObject private var tasks = HermesTasksFeed.shared
@@ -875,6 +875,8 @@ struct SampleHermes: View {
             switch mode {
             case "settings", "setup": NavigationStack { HermesSettings() }
             case "home", "home-offline", "home-macback": HermesHomeScreen()
+            // The app's own root, no Mac connection made: the sessions' Hermes button, "‹ Mac" and a notification tap's sheet.
+            case "root", "root-mac": RootView()
             case "tasks": NavigationStack { HermesTasksView() }
             case "job": NavigationStack { if let job = tasks.jobs.first(where: { $0.id == "j1" }) { HermesJobDetail(job: job) } }
             case "run": NavigationStack { if let run = tasks.runs.first { HermesRunScreen(run: run) } }
@@ -890,8 +892,16 @@ struct SampleHermes: View {
         .onAppear {
             UserDefaults.standard.set("Hermes", forKey: HermesButton.nameKey)
             if mode.hasPrefix("home") { HermesHome.shared.preview(mode == "home-offline" ? .offline : .hermes, macBack: mode == "home-macback") }
+            if mode == "root-mac" { MacClient.shared.previewHermes() }
+            if mode.hasPrefix("root") { HermesHome.shared.previewCards() }
             if let c = UserDefaults.standard.string(forKey: "sampleConnection") { HermesConnection.shared.preview(c) }
-            if UserDefaults.standard.bool(forKey: "sampleHermesAsks") { HermesHome.shared.previewAsks() }
+            if UserDefaults.standard.bool(forKey: "sampleMuted") { HermesHome.shared.previewMuted() }
+            // `-sampleNotifyMute FILE`: a push's JSON, "Aufgabe stummschalten" on it as Notifications does it.
+            if let file = UserDefaults.standard.string(forKey: "sampleNotifyMute"), let data = FileManager.default.contents(atPath: file),
+               let info = (try? JSONSerialization.jsonObject(with: data)) as? [AnyHashable: Any] { Task { await Notifications.mute(info) } }
+            // `-sampleNotifyTap FILE`: a push's JSON (the relay's notifyPush), tapped as Notifications does it.
+            if let file = UserDefaults.standard.string(forKey: "sampleNotifyTap"), let data = FileManager.default.contents(atPath: file),
+               let info = (try? JSONSerialization.jsonObject(with: data)) as? [AnyHashable: Any] { Notifications.openHermes(info) }
         }
     }
 }

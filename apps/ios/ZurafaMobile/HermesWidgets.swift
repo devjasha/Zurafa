@@ -53,20 +53,12 @@ struct HermesSighting: Codable, Equatable {
 /// A card the start screen shows.
 enum HermesCard: Equatable, Identifiable {
     case widget(HermesWidget, HermesSighting, stale: Bool)
-    /// An id the user hasn't added yet: only "New widget … Add to start screen?".
-    case approve(HermesWidget, HermesSighting)
-    /// A live activity id the user hasn't allowed yet: "New Live Activity … Show on the Lock Screen?".
-    case approveLive(HermesLive, HermesSighting)
-    /// A notification Hermes sent for an id the user hasn't allowed (HermesNotify): "Neue Mitteilung … erlauben?".
-    case approveNotify(id: String, task: String, title: String)
     case unreadable(HermesSighting)
 
+    /// A widget's card is its id within its task: the same id from another task is another card.
     var id: String {
         switch self {
-        case .widget(let w, _, _): "w:" + w.id
-        case .approve(let w, _): "a:" + w.id
-        case .approveLive(let l, _): "l:" + l.id
-        case .approveNotify(let id, _, _): "n:" + id
+        case .widget(let w, let s, _): "w:" + HermesWidgets.name(s.title) + "/" + w.id
         case .unreadable(let s): "u:" + s.session
         }
     }
@@ -148,53 +140,38 @@ enum HermesWidgets {
         return min(n * scale, 30 * 86400)
     }
 
-    /// The cards, at most eight: each added widget from the newest run of the task it was added from (id and task name
-    /// both: the same id from another task never fills it), in the order added (a newer run never moves it, an unknown id
-    /// never takes its place); then an "Add?" card per new id; then blocks that couldn't be read, the newest per task,
-    /// unless a newer run of it gave a widget. Declined ids, and added ids from another task, ask no more.
-    /// `added` is [id, task name] as HermesHome stores them.
-    /// Live activities ask after the widgets, from their own approvals (`liveAdded`, `liveDeclined`).
-    static func board(_ sightings: [HermesSighting], added: [[String]], declined: Set<String>, liveAdded: [[String]] = [], liveDeclined: Set<String> = [],
-                      now: Date = Date()) -> [HermesCard] {
-        let newest = sorted(sightings)
-        var cards: [HermesCard] = approved(newest, added: added, widget).map { w, s in
+    /// The cards, at most eight: each widget from the newest run of its task (id and task name both: the same id from
+    /// another task never fills or replaces it), unless muted, in the order they first came (a newer run never moves a
+    /// card); then blocks that couldn't be read, the newest per task, unless a newer run of it gave a widget. Opt-out: the
+    /// connection to Hermes is the approval (HermesTrust).
+    static func board(_ sightings: [HermesSighting], muted: [String], now: Date = Date()) -> [HermesCard] {
+        var cards: [HermesCard] = newest(sightings, muted: muted, widget).map { w, s in
             .widget(w, s, stale: s.started.map { now.timeIntervalSince($0) > w.staleAfter } ?? true)
         }
-        cards += asks(newest, added: added, declined: declined, liveAdded: liveAdded, liveDeclined: liveDeclined)
         var tasks: Set<String> = []
-        for s in newest {
+        for s in sorted(sightings) {
             let task = name(s.title)
-            guard tasks.insert(task).inserted, s.found == .unreadable else { continue }
+            guard tasks.insert(task).inserted, s.found == .unreadable, !muted.contains(task) else { continue }
             cards.append(.unreadable(s))
         }
         return Array(cards.prefix(most))
-    }
-
-    /// The "Add?" and "Allow?" cards still open, widgets then live activities: on the start screen and, with a Mac, in ⓘ.
-    static func asks(_ sightings: [HermesSighting], added: [[String]], declined: Set<String>, liveAdded: [[String]], liveDeclined: Set<String>) -> [HermesCard] {
-        unasked(sightings, added: added, declined: declined, widget).map { .approve($0, $1) }
-            + unasked(sightings, added: liveAdded, declined: liveDeclined, HermesLives.live).map { .approveLive($0, $1) }
     }
 
     static func widget(_ s: HermesSighting) -> (id: String, value: HermesWidget)? { if case .widget(let w) = s.found { (w.id, w) } else { nil } }
 
     static func sorted(_ sightings: [HermesSighting]) -> [HermesSighting] { sightings.sorted { ($0.started ?? .distantPast) > ($1.started ?? .distantPast) } }
 
-    /// The approval rule of widgets and live activities: for each added [id, task], in the order added, the newest run of
-    /// that task whose block has that id. The same id from another task never counts.
-    static func approved<T>(_ sightings: [HermesSighting], added: [[String]], _ block: (HermesSighting) -> (id: String, value: T)?) -> [(T, HermesSighting)] {
+    /// Widgets' and live activities' rule: for each [id, task] not muted, the newest run of that task whose block has that
+    /// id, in the order the pairs first came.
+    static func newest<T>(_ sightings: [HermesSighting], muted: [String], _ block: (HermesSighting) -> (id: String, value: T)?) -> [(T, HermesSighting)] {
         let newest = sorted(sightings)
-        return added.compactMap { a in
-            guard a.count == 2 else { return nil }
-            for s in newest { if let b = block(s), b.id == a[0], name(s.title) == a[1] { return (b.value, s) } }
+        var seen: Set<[String]> = []
+        let pairs = newest.reversed().compactMap { s in block(s).map { [$0.id, name(s.title)] } }.filter { seen.insert($0).inserted }
+        return pairs.compactMap { p in
+            guard !HermesTrust.isMuted(task: p[1], id: p[0], in: muted) else { return nil }
+            for s in newest { if let b = block(s), b.id == p[0], name(s.title) == p[1] { return (b.value, s) } }
             return nil
         }
-    }
-
-    /// The newest block of each id neither added nor declined: what the "Add?" cards ask about, newest first.
-    static func unasked<T>(_ sightings: [HermesSighting], added: [[String]], declined: Set<String>, _ block: (HermesSighting) -> (id: String, value: T)?) -> [(T, HermesSighting)] {
-        var asked = Set(added.compactMap { $0.count == 2 ? $0[0] : nil }).union(declined)
-        return sorted(sightings).compactMap { s in block(s).flatMap { asked.insert($0.id).inserted ? ($0.value, s) : nil } }
     }
 
     /// A run's title without its dates and times, which change from run to run: the task's part.
@@ -202,6 +179,22 @@ enum HermesWidgets {
         title.replacingOccurrences(of: #"[0-9][0-9:.\-/T Z]*"#, with: " ", options: .regularExpression)
             .split(whereSeparator: \.isWhitespace).joined(separator: " ")
             .trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+    }
+}
+
+/// Once after the update to opt-out: the old declines become mutes (the user's "no" holds), the approval lists go.
+enum HermesOptOut {
+    static let doneKey = "hermesOptOutMigrated"
+    /// The old keys: approvals and asks in the App Group, declines and pushed copies in the app's own defaults.
+    static let oldGroupKeys = ["hermesNotifyAdded", "hermesNotifyTasks", "hermesNotifyUnasked", "hermesLiveAdded"]
+    static let oldKeys = ["hermesWidgetsAdded", "hermesWidgetsDeclined", "hermesLiveDeclined", "hermesNotifyDeclined", "hermesNotifyDeclinedTasks",
+                          "hermesLivePushed", "hermesLiveNoticed", "hermesLiveNoticeTimes"]
+
+    /// Declined tasks stay tasks; declined ids (widgets, Live Activities, notifications by id) become "id:<id>".
+    static func mutes(existing: [String], tasks: [String], ids: [String]) -> [String] {
+        var out = existing
+        for m in tasks + ids.map({ "id:" + $0 }) where !m.isEmpty && m != "id:" && !out.contains(m) { out.append(m) }
+        return out
     }
 }
 
@@ -248,4 +241,16 @@ struct HermesHomeSwitch: Equatable {
 
     /// The banner's "Open Zurafa".
     mutating func openZurafa() { (shown, macBack, candidate, since) = (.normal, false, nil, nil) }
+
+    /// Whether the app shows the Hermes start screen: always when only Hermes is in reach, and with the Mac in reach when
+    /// the sessions' Hermes button opened it. That needs the direct connection (a key here): without it the start screen
+    /// reads no runs and would stay empty.
+    static func showsHermes(_ mode: HermesHomeMode, side: HomeSide, key: Bool) -> Bool { mode != .normal || (key && side == .hermes) }
+}
+
+/// With the Mac in reach, which start screen shows: the sessions' Hermes button and a tap on a Hermes notification set
+/// Hermes, the start screen's "‹ Mac" (or "Open Zurafa" when the Mac is back) sets the Mac again.
+enum HomeSide: String {
+    static let key = "homeSide"
+    case mac, hermes
 }

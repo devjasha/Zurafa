@@ -168,14 +168,6 @@ struct HermesScreen: View {
         .modifier(TopBar {
             VStack(spacing: 6) {
                 HermesTaskPill { tasksOpen = true }
-                // With a Mac the start screen, where these ask, isn't shown: ⓘ asks instead.
-                if waiting > 0 {
-                    Button { info = true } label: {
-                        Label { Text(verbatim: waiting == 1 ? "1 Anfrage wartet auf Freigabe" : "\(waiting) Anfragen warten auf Freigabe") } icon: { Image(systemName: "bell.badge") }
-                            .font(.footnote).frame(maxWidth: .infinity).padding(.vertical, 8).background(.tint.opacity(0.12))
-                    }
-                    .buttonStyle(.plain)
-                }
                 // Direct and Hermes out of reach: the last history stays, the draft stays in the composer, nothing is queued.
                 if direct.configured, let banner = direct.unreachable, !turns.isEmpty {
                     Label(banner, systemImage: "wifi.exclamationmark")
@@ -268,7 +260,6 @@ struct HermesScreen: View {
                 do { try await feed.newChat() } catch { problem = error.localizedDescription }
                 send()
             }
-            home.readNotifyAsks()
             await tasks.load()
             await home.refreshWidgets(tasks.runs)
         }
@@ -277,9 +268,6 @@ struct HermesScreen: View {
         .onChange(of: feed.chat) { _, chat in mac.hermesChat = chat }
         .onChange(of: mac.hermesChat) { _, chat in if let chat, chat != feed.chat { feed.show(chat) } }
     }
-
-    /// Widgets, Live Activities and notifications waiting for an Erlauben in ⓘ.
-    private var waiting: Int { home.asks.count + home.notifyAsks.count }
 
     /// A message from a suggestion, a ticked box or Nochmal: sent as if typed, so it shows in the chat.
     private func say(_ text: String) async -> Bool {
@@ -326,7 +314,8 @@ struct HermesButton: View {
     }
 }
 
-/// The toolbar's light for Hermes: its avatar, bobbing while it answers; opens the chat it answers in.
+/// Hermes in the sessions' bottom bar: its avatar, bobbing while it answers. Opens the Hermes start screen with the direct
+/// connection here, the chat it answers in on the Mac without.
 /// Hidden until the Mac says Hermes is set up, or this iPhone has its own key.
 struct HermesIndicator: View {
     @ObservedObject private var mac = MacClient.shared
@@ -334,13 +323,17 @@ struct HermesIndicator: View {
     @AppStorage(HermesButton.nameKey) private var name = "Hermes"
     @AppStorage(HermesButton.avatarKey) private var avatar = ""
     @AppStorage(HermesButton.colorKey) private var color = ""
+    @AppStorage(HomeSide.key) private var side = HomeSide.mac
+    /// Whether there is a Hermes to open: the Mac's, or this iPhone's own direct connection.
+    static func shown(mac: MacClient, direct: HermesDirect) -> Bool { mac.hermes?.hasKey == true || direct.configured }
     var body: some View {
-        if mac.hermes?.hasKey == true || direct.configured {
+        if Self.shown(mac: mac, direct: direct) {
             let busy = direct.configured ? direct.working.first : mac.hermes?.working?.first
-            Button { mac.openHermes(chat: busy) } label: {
+            // With the direct connection the Hermes start screen (its chats from there); without, the Mac's Hermes chat.
+            Button { if direct.configured { side = .hermes } else { mac.openHermes(chat: busy) } } label: {
                 WorkingAvatar(avatar: avatar, color: color, working: busy != nil).frame(width: 22, height: 22)
             }
-            .accessibilityLabel(busy == nil ? name : "\(name) is working")
+            .accessibilityLabel((direct.configured ? "Open \(name) dashboard" : "Open \(name) chat") + (busy == nil ? "" : ", \(name) is working"))
         }
     }
 }

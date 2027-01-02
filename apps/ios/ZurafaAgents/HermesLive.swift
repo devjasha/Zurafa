@@ -114,15 +114,27 @@ struct HermesLiveCard: Codable, Hashable {
     ]
 }
 
-/// The user's approvals as the widget extension reads them: [id, task] pairs in the App Group, written by the app.
-enum HermesLiveApproval {
+/// What shows from Hermes, opt-out: everything the connected Hermes sends (the one-time Hermes-Verbindung, or the direct
+/// connection, is the approval), except muted tasks, and nothing once the user chose "Push-Verbindung trennen". Both live in the
+/// App Group, written by the app, read by the widget extension, the notification service extension (HermesNotify, same
+/// keys) and the app.
+enum HermesTrust {
     static let group = "group.dev.zurafa.mobile"
-    static let key = "hermesLiveAdded"
+    /// false after "Push-Verbindung trennen", true again after copying the connection. Absent counts as connected: a handle
+    /// only exists after a copy, and the direct connection is the user's own key.
+    static let connectedKey = "hermesConnected"
+    /// Muted: task names, or "id:<id>" (migrated declines of a widget, Live Activity or notification id).
+    static let mutedKey = "hermesMuted"
     static var store: UserDefaults? { UserDefaults(suiteName: group) }
 
-    /// Unreadable approvals count as none: the view then shows nothing from the block.
-    static func allowed(_ id: String, task: String, in store: UserDefaults? = store) -> Bool {
-        (store?.array(forKey: key) as? [[String]] ?? []).contains([id, task])
+    /// No App Group: not connected, the view shows nothing from the block.
+    static func connected(in store: UserDefaults? = store) -> Bool { store.map { $0.object(forKey: connectedKey) as? Bool ?? true } ?? false }
+    static func muted(in store: UserDefaults? = store) -> [String] { store?.stringArray(forKey: mutedKey) ?? [] }
+    static func isMuted(task: String, id: String, in muted: [String]) -> Bool { muted.contains(task) || muted.contains("id:" + id) }
+
+    /// Whether a Live Activity of this id and task shows its block.
+    static func shows(_ id: String, task: String, in store: UserDefaults? = store) -> Bool {
+        connected(in: store) && !isMuted(task: task, id: id, in: muted(in: store))
     }
 }
 
@@ -242,10 +254,10 @@ enum HermesLives {
         return .live(HermesLive(id: id, start: start, end: end, body: body))
     }
 
-    /// What to show now: for each allowed [id, task], the newest run of that task holding that id (the widgets' rule),
+    /// What to show now: for each [id, task] not muted, the newest run of that task holding that id (the widgets' rule),
     /// while start ≤ now < end.
-    static func due(_ sightings: [HermesSighting], allowed: [[String]], now: Date = Date()) -> [(live: HermesLive, task: String, session: String)] {
-        HermesWidgets.approved(sightings, added: allowed, live).compactMap { l, s in
+    static func due(_ sightings: [HermesSighting], muted: [String], now: Date = Date()) -> [(live: HermesLive, task: String, session: String)] {
+        HermesWidgets.newest(sightings, muted: muted, live).compactMap { l, s in
             l.start <= now && now < l.end ? (l, HermesWidgets.name(s.title), s.session) : nil
         }
     }
@@ -257,13 +269,13 @@ enum HermesLives {
 #endif
 
 #if os(iOS)
-/// The Hermes Live Activity. Started by the app for a pair the user allowed, or by Hermes through the relay (kind hermes-live,
-/// push-to-start: `attributes` from the block's id and task). The view checks the pair in the App Group either way, and the app
-/// ends one it doesn't allow (HermesHome.checkPushed).
+/// The Hermes Live Activity. Started by the app from a cron run, or by Hermes through the relay (kind hermes-live,
+/// push-to-start: `attributes` from the block's id and task). The view checks HermesTrust either way (muted, or the
+/// connection cut: nothing from the block), and the app ends such ones (HermesHome.checkPushed).
 struct HermesLiveAttributes: ActivityAttributes {
     typealias ContentState = HermesLive
     var id: String
-    /// The task's name as approved: the header "Hermes · <task>" is drawn by the app, never taken from the block.
+    /// The task's name: the header "Hermes · <task>" is drawn by the app, never taken from the block.
     var task: String
 }
 
