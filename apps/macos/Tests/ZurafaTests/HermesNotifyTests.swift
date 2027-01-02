@@ -17,7 +17,7 @@ final class HermesNotifyTests: XCTestCase {
 
     /// Opt-out: the connection is the approval, so a new task, a new id, shows at once under "Hermes · <task>".
     func testEverythingFromTheConnectionShowsAtOnce() throws {
-        XCTAssertEqual(Self.shown(), .init(title: "Hermes · Termine", subtitle: "Jetzt losgehen", body: "Zahnarzt um 10:00", category: "hermes-r-s", level: "active", sound: true))
+        XCTAssertEqual(Self.shown(), .init(title: "Hermes · Termine", subtitle: "Jetzt losgehen", body: "Zahnarzt um 10:00", category: "hermes-r-s", level: "time-sensitive", sound: true), "a reminder")
         var plain = Self.push
         plain["hermes"] = ["id": "briefing-2027-01-02", "task": "Neu", "title": "T"]
         XCTAssertEqual(Self.shown(plain)?.title, "Hermes · Neu", "never asked before: shown")
@@ -54,8 +54,18 @@ final class HermesNotifyTests: XCTestCase {
         XCTAssertEqual(Self.shown(urgent, urgent: hours([1, 2, 3]))?.level, "active", "the fourth today")
         XCTAssertEqual(Self.shown(urgent, urgent: hours([25, 26, 27, 1]))?.level, "time-sensitive", "older than a day doesn't count")
         var passive = Self.push
-        passive["aps"] = ["interruption-level": "passive"]
+        passive["hermes"] = ["id": "i", "task": "Termine", "kind": "info", "title": "T"]
         XCTAssertEqual(Self.shown(passive, urgent: hours([1, 2, 3]))?.level, "passive")
+        var old = Self.push
+        old["aps"] = ["interruption-level": "passive"]
+        old["hermes"] = ["id": "i", "task": "Termine", "title": "T"]
+        XCTAssertEqual(Self.shown(old)?.level, "passive", "a block without kind: the aps level")
+        var reminder = Self.push
+        reminder["aps"] = ["interruption-level": "active"]
+        reminder["hermes"] = ["id": "x", "task": "Termine", "kind": "reminder", "title": "T"]
+        XCTAssertEqual(Self.shown(reminder)?.level, "time-sensitive", "the relay sends `active`, the block's kind decides")
+        XCTAssertEqual(Self.shown(reminder, urgent: hours([1, 2, 3]))?.level, "active")
+        XCTAssertEqual(Self.shown(reminder, muted: ["Termine"])?.level, "passive")
 
         let store = UserDefaults(suiteName: "HermesNotifyUrgent")!
         defer { store.removePersistentDomain(forName: "HermesNotifyUrgent") }

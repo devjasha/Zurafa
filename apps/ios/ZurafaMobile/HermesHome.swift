@@ -23,7 +23,7 @@ import UserNotifications
     /// Muted tasks (and migrated "id:<id>"), in the App Group where the notification service extension and the Live
     /// Activity's view check them too (HermesTrust).
     @Published private(set) var muted: [String] = HermesTrust.muted()
-    /// false after "Verbindung trennen" (HermesTrust.connected).
+    /// false after "Push-Verbindung trennen" (HermesTrust.connected).
     @Published private(set) var connected = HermesTrust.connected()
     @Published private(set) var notice = UserDefaults.standard.bool(forKey: noticeKey)
     private var keyboard = false
@@ -142,7 +142,7 @@ import UserNotifications
         HermesTrust.store?.set(list, forKey: HermesTrust.mutedKey)
     }
 
-    /// "Verbindung trennen": nothing from Hermes' pushes shows any more (the extension and the Live Activity's view check it;
+    /// "Push-Verbindung trennen": nothing from Hermes' pushes shows any more (the extension and the Live Activity's view check it;
     /// the handles themselves can't be revoked), running Hermes Live Activities end. Copying the connection again reconnects.
     func disconnect() async {
         setConnected(false)
@@ -484,7 +484,7 @@ struct HermesInfo: View {
                         } label: { Label { Text(verbatim: "Aufgabe stummschalten…") } icon: { Image(systemName: "bell.slash") } }
                     }
                 } header: { Text(verbatim: "Stummgeschaltet").id("muted") } footer: {
-                    Text(verbatim: "Was \(name) über die Hermes-Verbindung schickt, zeigt das iPhone sofort: Mitteilungen, Live-Aktivitäten, Widgets. Stummschalten: lange auf eine Mitteilung drücken → „Aufgabe stummschalten“, oder hier; wieder einschalten: wischen. Wird \(name) manipuliert (etwa durch eine Mail oder Webseite), kann es dir beliebige Texte unter „Hermes · <Aufgabe>“ schicken, höchstens 10 pro Stunde und 30 am Tag, Fokus durchbrechend höchstens 3 am Tag. Dann: Verbindung trennen.")
+                    Text(verbatim: "Was \(name) über die Hermes-Verbindung schickt, zeigt das iPhone sofort: Mitteilungen, Live-Aktivitäten, Widgets. Stummschalten: lange auf eine Mitteilung drücken → „Aufgabe stummschalten“, oder hier; wieder einschalten: wischen. Wird \(name) manipuliert (etwa durch eine Mail oder Webseite), kann es dir beliebige Texte unter „Hermes · <Aufgabe>“ schicken, höchstens 10 pro Stunde und 30 am Tag, Fokus durchbrechend höchstens 3 am Tag. Dann: Push-Verbindung trennen.")
                 }
                 Section {
                     Text(HermesTasks.widgetHelp)

@@ -115,12 +115,12 @@ struct HermesLiveCard: Codable, Hashable {
 }
 
 /// What shows from Hermes, opt-out: everything the connected Hermes sends (the one-time Hermes-Verbindung, or the direct
-/// connection, is the approval), except muted tasks, and nothing once the user chose "Verbindung trennen". Both live in the
+/// connection, is the approval), except muted tasks, and nothing once the user chose "Push-Verbindung trennen". Both live in the
 /// App Group, written by the app, read by the widget extension, the notification service extension (HermesNotify, same
 /// keys) and the app.
 enum HermesTrust {
     static let group = "group.dev.zurafa.mobile"
-    /// false after "Verbindung trennen", true again after copying the connection. Absent counts as connected: a handle
+    /// false after "Push-Verbindung trennen", true again after copying the connection. Absent counts as connected: a handle
     /// only exists after a copy, and the direct connection is the user's own key.
     static let connectedKey = "hermesConnected"
     /// Muted: task names, or "id:<id>" (migrated declines of a widget, Live Activity or notification id).

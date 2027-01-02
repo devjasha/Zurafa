@@ -6,7 +6,7 @@ import Foundation
 /// the push's `hermes` field; this extension swaps it in:
 ///
 ///     {"aps": {"alert": {"title": "Hermes", "body": "Neue Nachricht von Hermes · in Zurafa öffnen"}, "mutable-content": 1, "category": "hermes",
-///              "interruption-level": "time-sensitive", …},
+///              "interruption-level": "active", …},
 ///      "hermes": {"id": "losgehen", "task": "Termine", "kind": "reminder", "title": "Jetzt losgehen", "body": "…", "reply": true, "snooze": true}}
 ///
 /// Opt-out: the one-time Hermes-Verbindung is the approval, so everything shows at once, except a muted task (neutral,
@@ -42,7 +42,9 @@ enum HermesNotify {
         guard connected else { return Shown(title: "Hermes", body: "Verbindung getrennt · in Zurafa neu verbinden", level: "passive", sound: false) }
         // Nothing of a muted task on the Lock Screen, not even its name.
         guard !muted.contains(task), !muted.contains("id:" + id) else { return Shown(title: "Hermes", body: "Stummgeschaltete Aufgabe", level: "passive", sound: false) }
-        let asked = (info["aps"] as? [String: Any])?["interruption-level"] as? String ?? "active"
+        // From the block's kind (the relay sends at most `active`); the aps level only for a block without one.
+        let asked = ["reminder": "time-sensitive", "result": "active", "info": "passive"][h["kind"] as? String ?? ""]
+            ?? (info["aps"] as? [String: Any])?["interruption-level"] as? String ?? "active"
         let level = asked == "time-sensitive" && urgent.filter({ now.timeIntervalSince($0) < 86400 }).count >= urgentPerDay ? "active" : asked
         let category = "hermes" + (h["reply"] as? Bool == true ? "-r" : "") + (h["snooze"] as? Bool == true ? "-s" : "")
         return Shown(title: "Hermes · \(task)", subtitle: h["title"] as? String ?? "", body: h["body"] as? String ?? "", category: category, level: level)

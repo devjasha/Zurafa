@@ -217,7 +217,9 @@ function live(block, started = new Date()) {
 
 // ---- zurafa-notify
 
-const KINDS = { reminder: 'time-sensitive', result: 'active', info: 'passive' };
+// At most `active` on the Lock Screen: the NSE raises a reminder to time-sensitive itself (capped per day, never when muted),
+// so a fallback shown when the NSE times out can't break through Focus.
+const KINDS = { reminder: 'active', result: 'active', info: 'passive' };
 
 /** A zurafa-notify block: {"id","task","kind":"reminder|result|info","title","body"?,"reply"?,"snooze"?}; {error} when not. */
 function notify(block) {

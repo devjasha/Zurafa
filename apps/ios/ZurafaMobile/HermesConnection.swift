@@ -47,7 +47,7 @@ import UIKit
             UIPasteboard.general.string = HermesConnectionRules.text(alert: alert, start: start, relay: Self.relay)
             copied = [alertToken, startToken].compactMap { $0 }
             UserDefaults.standard.set(copied, forKey: Self.copiedKey)
-            // Copying is the approval (opt-out), also after "Verbindung trennen".
+            // Copying is the approval (opt-out), also after "Push-Verbindung trennen".
             HermesHome.shared.setConnected(true)
             return true
         } catch {
@@ -56,7 +56,7 @@ import UIKit
         }
     }
 
-    /// "Verbindung trennen": the status says "Noch nicht kopiert" until the next copy.
+    /// "Push-Verbindung trennen": the status says "Noch nicht kopiert" until the next copy.
     func forget() {
         copied = []
         UserDefaults.standard.removeObject(forKey: Self.copiedKey)
@@ -112,15 +112,15 @@ struct HermesConnectionSection: View {
             .disabled(connection.busy)
             if let p = connection.problem { Text(p).font(.footnote).foregroundStyle(.red) }
             if home.connected {
-                Button(role: .destructive) { confirm = true } label: { Label { Text(verbatim: "Verbindung trennen") } icon: { Image(systemName: "link.badge.minus") } }
-                    .confirmationDialog(Text(verbatim: "Verbindung zu Hermes trennen?"), isPresented: $confirm, titleVisibility: .visible) {
+                Button(role: .destructive) { confirm = true } label: { Label { Text(verbatim: "Push-Verbindung trennen") } icon: { Image(systemName: "link.badge.minus") } }
+                    .confirmationDialog(Text(verbatim: "Push-Verbindung zu Hermes trennen?"), isPresented: $confirm, titleVisibility: .visible) {
                         Button(role: .destructive) { Task { await home.disconnect() } } label: { Text(verbatim: "Trennen") }
                     } message: {
-                        Text(verbatim: "Mitteilungen und Live-Aktivitäten von Hermes zeigen dann nichts mehr, laufende enden. Zum Wiederverbinden die Hermes-Verbindung neu kopieren.")
+                        Text(verbatim: "Mitteilungen und Live-Aktivitäten von Hermes zeigen dann nichts mehr, laufende enden. Widgets auf dem Startscreen kommen über deine eigene Verbindung und bleiben; einzelne Aufgaben stummschalten blendet sie aus. Zum Wiederverbinden die Hermes-Verbindung neu kopieren.")
                     }
             }
         } header: { Text("Hermes-Verbindung") } footer: {
-            Text("Damit Hermes eigene Mitteilungen und Live-Aktivitäten schicken kann: einmal kopieren und auf dem Rechner von Hermes mit `zurafa-live-send connect` einfügen. Sie enthält keinen Apple-Token, nur Handles, mit denen allein Hermes-Meldungen gehen. Das Kopieren ist die Freigabe: danach zeigt das iPhone alles von Hermes, bis du eine Aufgabe stummschaltest oder die Verbindung trennst.")
+            Text("Damit Hermes eigene Mitteilungen und Live-Aktivitäten schicken kann: einmal kopieren und auf dem Rechner von Hermes mit `zurafa-live-send connect` einfügen. Sie enthält keinen Apple-Token, nur Handles, mit denen allein Hermes-Meldungen gehen. Das Kopieren ist die Freigabe: danach zeigt das iPhone alles von Hermes, bis du eine Aufgabe stummschaltest oder die Push-Verbindung trennst.")
         }
         #if DEBUG
         // `-sampleDisconnect YES`: the confirmation, for shots.
