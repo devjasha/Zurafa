@@ -1,0 +1,5 @@
+- **The iPhone Hermes dashboard sends in the background.** A message typed on the dashboard goes out without opening a chat, and the field empties; if the send fails, your text comes back. Queued messages are kept even if the app closes.
+- **"Senden an" picks the chat.** Chips above the composer send to a new chat or to one of your recent chats. A chat that was closed says so instead of quietly sending somewhere else.
+- **"Letzte Chats".** The dashboard lists your five newest Hermes chats, with whether each is working, new or failed; a tap opens it.
+- **A note when Hermes is done.** While the dashboard is open, a short message tells you when a run ends (failed ones too), with a button to open the chat.
+- **Fixed: dashboard messages in the wrong chat.** A message from the dashboard no longer lands in, or opens, a different chat than the one you picked.
