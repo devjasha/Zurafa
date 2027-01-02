@@ -476,8 +476,9 @@ enum HermesMedia {
             ["png", "jpeg", "gif", "webp"].contains { u.hasPrefix("data:image/\($0);base64,") } && u.utf8.count <= (5 << 20) / 3 * 4 + 200
                 && !u.contains { $0.isWhitespace || $0 == "\"" || $0 == "<" }
         }
-        let pairs = zip(resolved, urls).filter { ok($0.1) }.map { (path: $0.0, url: $0.1) }
-        return pairs.isEmpty ? nil : (key(finished), pairs)
+        let pairs: [(path: String, url: String)] = zip(resolved, urls).filter { ok($0.1) }.map { (path: $0.0, url: $0.1) }
+        if pairs.isEmpty { return nil }
+        return (key: key(finished), images: pairs)
     }
 
     /// A stored answer with each MEDIA: tag whose image this answer came with shown as that image: the n-th time a path
