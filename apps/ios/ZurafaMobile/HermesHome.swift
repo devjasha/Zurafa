@@ -31,7 +31,7 @@ import UserNotifications
     static let barHiddenKey = "hermesBarHidden"
     @Published private(set) var marks = UserDefaults.standard.dictionary(forKey: marksKey) as? [String: String] ?? [:]
     @Published private(set) var barHidden = UserDefaults.standard.stringArray(forKey: barHiddenKey) ?? []
-    /// The run that just ended, while the start screen shows (its toast).
+    /// The run that just ended, while the start screen or a chat pushed over it shows (its toast).
     @Published var finished: HermesFinished?
     /// The start screen is up: a run's end in front is its toast, not a banner.
     var dashboard = false
@@ -216,6 +216,26 @@ import UserNotifications
 
     func toast(_ f: HermesFinished) { if dashboard { finished = f } }
 
+    /// Texts sent from the start screen whose send hasn't returned ("id\ttext"): a killed app puts them back in the field.
+    static let unsentKey = "hermesDashboardUnsent"
+    private var unsentChecked = false
+
+    func sending(_ id: String, _ text: String?) {
+        var all = (UserDefaults.standard.stringArray(forKey: Self.unsentKey) ?? []).filter { !$0.hasPrefix(id + "\t") }
+        if let text { all.append(id + "\t" + text) }
+        UserDefaults.standard.set(all, forKey: Self.unsentKey)
+    }
+
+    /// Once per launch: what a killed app left unsent, in order. Later calls see this launch's own sends, still going.
+    func leftover() -> String? {
+        guard !unsentChecked else { return nil }
+        unsentChecked = true
+        let all = UserDefaults.standard.stringArray(forKey: Self.unsentKey) ?? []
+        UserDefaults.standard.removeObject(forKey: Self.unsentKey)
+        let texts = all.compactMap { $0.split(separator: "\t", maxSplits: 1).dropFirst().first.map(String.init) }
+        return texts.isEmpty ? nil : texts.joined(separator: "\n\n")
+    }
+
     /// Opened, or "Als gelesen".
     func seen(_ chat: String?) {
         guard let chat, marks[chat] != nil else { return }
@@ -353,7 +373,7 @@ struct HermesHomeScreen: View {
                     if let problem { Text(problem).font(.footnote).foregroundStyle(.red).padding(.horizontal, 10) }
                     if !bar.isEmpty { targets }
                     // Sends in the background: no chat opens (send()).
-                    PhoneComposer(draft: $draft, focus: $composing, placeholder: "Message \(name)…", pane: HermesDirect.pane, caption: tasks.route,
+                    PhoneComposer(draft: $draft, focus: $composing, placeholder: "Nachricht an \(name)…", pane: HermesDirect.pane, caption: tasks.route,
                                   send: send) { EmptyView() }
                 }
                 .disabled(offline)
@@ -413,6 +433,12 @@ struct HermesHomeScreen: View {
         .onAppear { home.dashboard = true }
         .onDisappear { home.dashboard = false; home.finished = nil }
         .task(id: phase) { if phase == .active { await reload() } }
+        // The app was killed while sends from here were going: their text is back, and may have gone already.
+        .task {
+            guard let text = home.leftover() else { return }
+            draft = draft.isEmpty ? text : text + "\n\n" + draft
+            problem = "Vielleicht nicht gesendet, wieder im Feld: sieh im Chat nach, bevor du es nochmal schickst."
+        }
         // A run started or ended: the bar's status, and the title Hermes may have given it.
         .task(id: direct.working) { chats = await direct.chatList() }
         // From the "wartet auf Freigabe" notification: ⓘ at the Live Activities, right here.
@@ -450,9 +476,13 @@ struct HermesHomeScreen: View {
         let to = target
         draft = ""
         (pickedChat, pickedAt) = (nil, nil)
+        // Kept on disk until its send returns: a kill meanwhile loses no text (HermesHome.leftover).
+        let id = UUID().uuidString
+        home.sending(id, text)
         let before = sending
         sending = Task {
             await before?.value
+            defer { home.sending(id, nil) }
             do {
                 (hot, problem) = (try await HermesFeed.post(text, to: to), nil)
             } catch {

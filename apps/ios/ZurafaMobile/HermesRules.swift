@@ -17,6 +17,9 @@ enum HermesRules {
         return .closed
     }
 
+    /// What a chat closed here or elsewhere shows instead of another chat's lines (one fixed id: read again, no second line).
+    static let closed = line(["kind": "assistant", "id": "hermes-closed", "text": "Dieser Chat wurde geschlossen. Unter ☰ findest du die anderen."])
+
     /// A chat's first line, as `zurafa-orch follow` starts one.
     static let mode = #"{"kind":"mode","mode":"full"}"#
     static let unreachableText = "Hermes ist nicht erreichbar. Ist Tailscale an?"

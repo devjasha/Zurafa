@@ -93,6 +93,11 @@ enum HermesKeychain {
     /// `ui.chat.read` of block "hermes": the chat's lines from `from` on, the newest chat's when `chat` is gone.
     func read(chat asked: String?, from: Int) async throws -> Msg {
         await refresh()
+        // A chat closed here or elsewhere (a notification, the toast) says so; it never shows another chat.
+        if let asked, target(asked, new: false) == .closed {
+            let lines = [HermesRules.mode, HermesRules.closed]
+            return Msg(type: "ui.chat", lines: Array(lines[min(max(from, 0), lines.count)...]), next: lines.count, busy: false, chat: asked, chats: shown)
+        }
         let chat = pick(asked)
         do { try await load(chat) } catch { throw HermesFailure(Self.describe(error)) }
         let lines = logs[chat] ?? [HermesRules.mode]
@@ -584,7 +589,7 @@ enum HermesKeychain {
         return fresh + tabs.filter { !hidden.contains($0.id) }.map { HermesChatTab(id: $0.id, title: $0.title, busy: working.contains($0.id)) }
     }
 
-    /// The chat asked for (HermesRules.target), else the newest: a read of a closed chat shows the newest.
+    /// The chat asked for (HermesRules.target), else the newest: a read or send without a chat.
     private func pick(_ asked: String?) -> String {
         if case .chat(let c) = target(asked, new: false) { return c }
         return shown.first?.id ?? newChat()

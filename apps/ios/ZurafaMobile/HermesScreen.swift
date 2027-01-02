@@ -32,7 +32,7 @@ import SwiftUI
                     let reply = try await direct ? HermesDirect.shared.read(chat: asked, from: next) : MacClient.shared.request(request)
                     // Another chat was picked meanwhile: this read is of the old one.
                     guard asked == chat else { continue }
-                    // A chat asked for that was closed reads as the newest, from its start.
+                    // A chat asked for that was closed: direct, it says so; the Mac's daemon reads the newest, from its start.
                     chat = reply.chat ?? chat
                     if let chats = reply.chats, chats != self.chats { self.chats = chats }
                     let lines = reply.lines ?? []

@@ -358,12 +358,18 @@ final class HermesHomeTests: XCTestCase {
         XCTAssertTrue(sender.contains("await before?.value"), "one send after the other")
         XCTAssertTrue(sender.contains("draft = draft.isEmpty ? text"), "a failed send puts its text back")
         XCTAssertTrue(sender.contains("(hot, problem) = (try await HermesFeed.post(text, to: to), nil)"), "the bar marks the chat it went to")
+        XCTAssertTrue(sender.contains("home.sending(id, text)") && sender.contains("defer { home.sending(id, nil) }"),
+                      "kept on disk until its send returns: a killed app loses no queued text")
+        XCTAssertTrue(home.contains("guard let text = home.leftover() else { return }"), "and puts it back in the field")
+        XCTAssertTrue(home.contains(#"placeholder: "Nachricht an \(name)…""#), "German, as in the chat")
         XCTAssertTrue(home.contains("path = [.chat(f.chat)]"), "the toast opens the chat the run was in")
         XCTAssertTrue(home.contains("Button { open(c.id) }"), "a tap on the bar opens that chat")
         XCTAssertTrue(try read("HermesScreen.swift").contains("HermesDirect.shared.send(chat: chat, new: chat == nil"))
         let direct = try read("HermesDirect.swift")
         XCTAssertTrue(direct.contains(#"case .fresh: chat = "new-" + UUID()"#), "its own id, not pending or pick(nil)")
         XCTAssertTrue(direct.contains("case .closed: throw"), "a chat asked for is never swapped for another")
+        XCTAssertTrue(direct.contains("if let asked, target(asked, new: false) == .closed {"), "nor is a closed chat read as another one")
+        XCTAssertTrue(HermesRules.closed.contains(#""id":"hermes-closed""#) && HermesRules.closed.contains("geschlossen"), "one fixed line, read again without a second")
         XCTAssertTrue(direct.contains("HermesHome.shared.ended(o.chat, failed: failed, onScreen: onScreen)"), "every end marks, failed ones as Fehler")
         XCTAssertTrue(try read("MacClient.swift").contains("HermesHome.shared.ended(done.chat, failed: done.failed, onScreen: onScreen)"), "the Mac's way too")
     }
