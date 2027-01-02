@@ -5,7 +5,6 @@ struct SessionsView: View {
     @ObservedObject private var mac = MacClient.shared
     @ObservedObject private var captains = PhoneCaptains.shared
     @ObservedObject private var direct = HermesDirect.shared
-    @AppStorage(HomeSide.key) private var side = HomeSide.mac
     @AppStorage("macAddress") private var address = ""
     @State private var path: [String] = []
     @State private var error: String?
@@ -38,7 +37,6 @@ struct SessionsView: View {
                         zursOnly.toggle()
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) { HermesIndicator() }
                 ToolbarItemGroup(placement: .bottomBar) {
                     Button("Settings", systemImage: "gearshape") { settings = true }
                     if !zursOnly { Menu("New", systemImage: "plus") {
@@ -53,14 +51,11 @@ struct SessionsView: View {
                 }
                 // The Zurs' search beside Settings, as a messenger has it.
                 if #available(iOS 26, *), zursOnly { DefaultToolbarItem(kind: .search, placement: .bottomBar) }
-                // The Hermes start screen, bottom right, after the search so it keeps its own button. Only with the direct
-                // connection: without it the start screen reads no runs and would stay empty.
-                if direct.configured {
+                // Hermes, bottom right, after the search so it keeps its own button: the start screen with the direct
+                // connection, the Mac's Hermes chat without (HermesIndicator).
+                if HermesIndicator.shown(mac: mac, direct: direct) {
                     if #available(iOS 26, *) { ToolbarSpacer(.fixed, placement: .bottomBar) }
-                    ToolbarItem(placement: .bottomBar) {
-                        Button { side = .hermes } label: { HStack(spacing: 6) { Image(systemName: "square.grid.2x2"); Text(verbatim: "Hermes") } }
-                            .accessibilityLabel("Open Hermes dashboard")
-                    }
+                    ToolbarItem(placement: .bottomBar) { HermesIndicator() }
                 }
             }
             .sheet(isPresented: $settings) { SettingsView() }

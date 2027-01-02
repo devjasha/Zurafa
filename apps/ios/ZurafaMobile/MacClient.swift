@@ -352,6 +352,11 @@ extension MacClient {
         Task { _ = try? await request(["type": .string("push.register"), "device": .object(device)]) }
     }
 
+    #if DEBUG
+    /// `-sampleHermes root-mac`: the Mac says Hermes is set up there, no direct connection here.
+    func previewHermes() { hermes = Msg(type: "hermes", hasKey: true) }
+    #endif
+
     /// Opens the Hermes chat, on `chat` when given.
     func openHermes(chat: String?) {
         if let chat { hermesChat = chat }

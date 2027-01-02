@@ -371,9 +371,13 @@ struct HermesHomeScreen: View {
                             .font(.footnote).foregroundStyle(.secondary).padding(.top, 8)
                     }
                 }
-                .padding(.horizontal, 16).padding(.vertical, 8)
+                .padding(.horizontal, 16).padding(.top, 8)
+                // Room under the last card: its Erlauben stays clear of the composer.
+                .padding(.bottom, 80)
                 .saturation(offline ? 0 : 1).opacity(offline ? 0.55 : 1)
             }
+            // `-sampleBottom YES`: shots of the last cards.
+            .defaultScrollAnchor(UserDefaults.standard.bool(forKey: "sampleBottom") ? .bottom : .top)
             .scrollDismissesKeyboard(.interactively)
             .refreshable { await reload() }
             .safeAreaInset(edge: .top) { banner }
