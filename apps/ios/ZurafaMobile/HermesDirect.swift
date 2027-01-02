@@ -827,7 +827,6 @@ struct SampleHermes: View {
                                                                   HermesChatTab(id: "s-backup", title: "Why did the backup fail?", busy: false)],
                                                            current: "s-rain", pick: { _ in }, close: { _ in }) }
             case "info": HermesInfo()
-            case "allow-job": NavigationStack { HermesAllowJob() }
             default: NavigationStack { HermesScreen() }
             }
         }
@@ -836,13 +835,15 @@ struct SampleHermes: View {
             UserDefaults.standard.set("Hermes", forKey: HermesButton.nameKey)
             if mode.hasPrefix("home") { HermesHome.shared.preview(mode == "home-offline" ? .offline : .hermes, macBack: mode == "home-macback") }
             if mode == "root-mac" { MacClient.shared.previewHermes() }
+            if mode.hasPrefix("root") { HermesHome.shared.previewCards() }
             if let c = UserDefaults.standard.string(forKey: "sampleConnection") { HermesConnection.shared.preview(c) }
-            if UserDefaults.standard.bool(forKey: "sampleHermesAsks") { HermesHome.shared.previewAsks() }
+            if UserDefaults.standard.bool(forKey: "sampleMuted") { HermesHome.shared.previewMuted() }
+            // `-sampleNotifyMute FILE`: a push's JSON, "Aufgabe stummschalten" on it as Notifications does it.
+            if let file = UserDefaults.standard.string(forKey: "sampleNotifyMute"), let data = FileManager.default.contents(atPath: file),
+               let info = (try? JSONSerialization.jsonObject(with: data)) as? [AnyHashable: Any] { Task { await Notifications.mute(info) } }
             // `-sampleNotifyTap FILE`: a push's JSON (the relay's notifyPush), tapped as Notifications does it.
             if let file = UserDefaults.standard.string(forKey: "sampleNotifyTap"), let data = FileManager.default.contents(atPath: file),
                let info = (try? JSONSerialization.jsonObject(with: data)) as? [AnyHashable: Any] { Notifications.openHermes(info) }
-            // `-sampleApproveLive YES`: "Erlauben" on the pushed sample's card, which starts it again (HermesPushed.catchUp).
-            if UserDefaults.standard.bool(forKey: "sampleApproveLive"), let s = HermesHome.shared.pushed["push:paket"] { HermesHome.shared.add("paket", from: s, live: true) }
         }
     }
 }

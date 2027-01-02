@@ -132,7 +132,7 @@ for b in fx["notify"]["invalid"]:
 assert zls.date("17:54") is None and zls.date("2026-12-31T17:40") is None
 assert zls.date("2026-12-31T17:40+01:00") == datetime(2026, 12, 31, 16, 40, tzinfo=timezone.utc).timestamp()
 
-# The task against Hermes' jobs file (read only), named as the app's approvals are: a warning, and sent all the same.
+# The task against Hermes' jobs file (read only), named as the app names tasks: a warning, and sent all the same.
 jobs_dir = tempfile.mkdtemp()
 os.makedirs(os.path.join(jobs_dir, "cron"))
 with open(os.path.join(jobs_dir, "cron", "jobs.json"), "w", encoding="utf-8") as f:

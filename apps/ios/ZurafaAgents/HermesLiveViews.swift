@@ -5,7 +5,7 @@ import SwiftUI
 import WidgetKit
 
 /// "Hermes": a reminder or a timetable from a scheduled task of Hermes, started by the app (HermesHome.syncLive). The header
-/// "Hermes · <task>" comes from the approved pair; a pair the App Group doesn't hold shows only "Hermes · nicht freigegeben".
+/// "Hermes · <task>" comes from the attributes; a muted task, or a cut connection (HermesTrust), shows only "Hermes · stumm".
 struct HermesLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: HermesLiveAttributes.self) { context in
@@ -30,7 +30,7 @@ struct HermesLiveActivity: Widget {
     }
 
     static func allowed(_ context: ActivityViewContext<HermesLiveAttributes>) -> Bool {
-        HermesLiveApproval.allowed(context.attributes.id, task: context.attributes.task)
+        HermesTrust.shows(context.attributes.id, task: context.attributes.task)
     }
 }
 
@@ -95,7 +95,7 @@ struct HermesNotApproved: View {
     var body: some View {
         HStack(spacing: 8) {
             HermesDot(tint: HermesLook.muted)
-            Text(verbatim: "Hermes · nicht freigegeben").font(.subheadline.weight(.semibold))
+            Text(verbatim: "Hermes · stumm").font(.subheadline.weight(.semibold))
             Spacer(minLength: 0)
         }
     }
@@ -113,7 +113,7 @@ struct HermesLiveLock: View {
         VStack(alignment: .leading, spacing: 6) {
             if !allowed {
                 HermesNotApproved()
-                Text(verbatim: "Öffne Zurafa, um diese Quelle zu prüfen.").font(.caption).foregroundStyle(HermesLook.muted)
+                Text(verbatim: "Stummgeschaltet oder Verbindung getrennt.").font(.caption).foregroundStyle(HermesLook.muted)
             } else {
                 HStack(spacing: 8) {
                     lead

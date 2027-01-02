@@ -19,13 +19,15 @@ final class Notifications: NSObject, UIApplicationDelegate, UNUserNotificationCe
                                                   textInputButtonTitle: "Senden", textInputPlaceholder: "Antwort an Hermes")
         let later = UNNotificationAction(identifier: "hermes-later", title: "In 10 Min. erinnern")
         let done = UNNotificationAction(identifier: "hermes-done", title: "Erledigt")
+        // Opt-out: mutes the task from the Lock Screen, no unlocking (it only takes away), in the background.
+        let mute = UNNotificationAction(identifier: "hermes-mute", title: "Aufgabe stummschalten", options: .destructive)
         center.setNotificationCategories([
             UNNotificationCategory(identifier: "permission", actions: [yes, no, open], intentIdentifiers: []),
             UNNotificationCategory(identifier: "permission-always", actions: [yes, always, no, open], intentIdentifiers: []),
-            UNNotificationCategory(identifier: "hermes", actions: [done], intentIdentifiers: []),
-            UNNotificationCategory(identifier: "hermes-r", actions: [reply, done], intentIdentifiers: []),
-            UNNotificationCategory(identifier: "hermes-s", actions: [later, done], intentIdentifiers: []),
-            UNNotificationCategory(identifier: "hermes-r-s", actions: [reply, later, done], intentIdentifiers: []),
+            UNNotificationCategory(identifier: "hermes", actions: [done, mute], intentIdentifiers: []),
+            UNNotificationCategory(identifier: "hermes-r", actions: [reply, done, mute], intentIdentifiers: []),
+            UNNotificationCategory(identifier: "hermes-s", actions: [later, done, mute], intentIdentifiers: []),
+            UNNotificationCategory(identifier: "hermes-r-s", actions: [reply, later, done, mute], intentIdentifiers: []),
         ])
         watchActivities()
         // Once the Hermes-Verbindung was copied, keep the device token fresh to notice when it changes.
@@ -68,16 +70,6 @@ final class Notifications: NSObject, UIApplicationDelegate, UNUserNotificationCe
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let content = response.notification.request.content
         if content.categoryIdentifier.hasPrefix("hermes") { return await hermes(response) }
-        // HermesHome.noticePushed: the Hermes screen, with ⓘ open at the Live Activities.
-        if content.categoryIdentifier == "live-ask" {
-            return await MainActor.run {
-                let home = HermesHome.shared
-                home.liveAsksOpen = true
-                home.showHermes()
-                // Without the direct connection the start screen isn't there: ⓘ over the Hermes chat, as before.
-                if !HermesDirect.shared.configured { MacClient.shared.openHermes(chat: nil) }
-            }
-        }
         let info = content.userInfo
         guard let pane = info["pane"] as? String else { return }
         // Option 1 is Yes on every menu; the push names the always option's number.
@@ -107,6 +99,8 @@ final class Notifications: NSObject, UIApplicationDelegate, UNUserNotificationCe
             try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: request.identifier + "-later", content: again, trigger: trigger))
         case "hermes-done":
             UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [request.identifier])
+        case "hermes-mute":
+            await Self.mute(request.content.userInfo)
         case UNNotificationDismissActionIdentifier:
             break
         default:
@@ -115,12 +109,19 @@ final class Notifications: NSObject, UIApplicationDelegate, UNUserNotificationCe
         }
     }
 
-    /// A tap on Hermes' own notification: the Hermes start screen, and for a task not allowed (shown grey, or the fallback
-    /// when the extension ran late) its approval instead of the chat.
+    /// A tap on Hermes' own notification: the Hermes start screen (with the direct connection), and the chat.
     @MainActor static func openHermes(_ info: [AnyHashable: Any]) {
-        let home = HermesHome.shared
-        home.showHermes()
-        if let ask = HermesNotify.shown(info, tasks: home.notifyTasks)?.unasked { home.notifyAsk = ask } else { MacClient.shared.openHermes(chat: nil) }
+        HermesHome.shared.showHermes()
+        MacClient.shared.openHermes(chat: nil)
+    }
+
+    /// "Aufgabe stummschalten": the task of this push into the mute list (App Group), its delivered notifications gone.
+    static func mute(_ info: [AnyHashable: Any]) async {
+        guard let task = HermesNotify.task(info) else { return }
+        let app = await UIApplication.shared
+        let bg = await app.beginBackgroundTask()
+        await HermesHome.shared.mute(task)
+        await app.endBackgroundTask(bg)
     }
 
     /// The reply field: a new Hermes chat "Antwort auf „<title>“" with the notification as context. When it can't be

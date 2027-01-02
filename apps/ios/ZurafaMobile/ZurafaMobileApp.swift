@@ -77,9 +77,11 @@ struct RootView: View {
             // Only Hermes in reach (or nothing, with Hermes set up here), or opened from the sessions' Hermes button: its start screen.
             if HermesHomeSwitch.showsHermes(home.mode, side: side, key: direct.configured) { HermesHomeScreen() } else if address.isEmpty { ConnectView() } else { SessionsView() }
         }
-        // A tapped "Hermes · nicht freigegeben": its approval, over whatever shows.
-        .sheet(isPresented: Binding(get: { home.notifyAsk != nil }, set: { if !$0 { home.notifyAsk = nil } })) {
-            if let ask = home.notifyAsk { HermesNotifyAsk(ask: ask) }
+        // Once after the update to opt-out, for a user who had Hermes set up.
+        .alert(Text(verbatim: "Hermes zeigt jetzt alles"), isPresented: Binding(get: { home.notice }, set: { if !$0 { home.dismissNotice() } })) {
+            Button("OK") { home.dismissNotice() }
+        } message: {
+            Text(verbatim: "Mitteilungen, Live-Aktivitäten und Widgets von Hermes erscheinen ohne Freigabe. Stummschalten per langem Druck auf eine Mitteilung oder in ⓘ; abgelehnte Aufgaben bleiben stumm.")
         }
         .onOpenURL { url in
             guard let pair = Self.pairAddress(url), pair != address else { return }
