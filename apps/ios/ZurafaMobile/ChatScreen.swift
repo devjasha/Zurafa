@@ -1121,6 +1121,7 @@ struct PhoneTurn: View {
                 AnswerThread(id: answer.id, since: shownSince(answer.arrived, answered), color: color, indent: 18, lineHeight: 22, top: shown || !(live || !steps.isEmpty || ((avatar != nil || photo != nil) && turn.answer != nil && !unsent)) ? 0 : 4) {
                     PhoneMarkdown(text: answer.text, thread: true, answer: along == nil ? nil : answer.id).equatable()
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .environment(\.chatAgentName, name)
                 } bar: {
                     PhoneAnswerBar(answer: answer, tokens: turn.tokens, color: color, reaction: reactions[answer.id]) { reply?(answer) }
                 }

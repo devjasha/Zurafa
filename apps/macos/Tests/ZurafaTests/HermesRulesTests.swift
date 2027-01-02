@@ -261,30 +261,36 @@ final class HermesRulesTests: XCTestCase {
         XCTAssertTrue(HermesMedia.tags("MEDIA: `open").isEmpty)
         let (a, b) = ("data:image/png;base64,QUFB", "data:image/png;base64,QkJC")
         // /big.png stayed a tag (too large for Hermes to inline): the rest line up.
-        let learned = HermesMedia.learn(streamed: "MEDIA:/a.png MEDIA:/big.png MEDIA:/b.png", finished: "![image](\(a)) MEDIA:/big.png ![image](\(b))")
-        XCTAssertEqual(learned.map(\.path), ["/a.png", "/b.png"])
-        XCTAssertEqual(learned.map(\.url), [a, b])
-        XCTAssertTrue(HermesMedia.learn(streamed: "MEDIA:/a.png", finished: "![image](data:image/svg+xml;base64,PHN2Zz4=)").isEmpty, "images only")
+        let learned = try XCTUnwrap(HermesMedia.learn(streamed: "Look MEDIA:/a.png MEDIA:/big.png  MEDIA:/b.png", finished: "Look ![image](\(a)) MEDIA:/big.png ![image](\(b))"))
+        XCTAssertEqual(learned.images.map(\.path), ["/a.png", "/b.png"])
+        XCTAssertEqual(learned.images.map(\.url), [a, b])
+        XCTAssertEqual(learned.key, HermesMedia.key("Look MEDIA:/a.png\nMEDIA:/big.png MEDIA:/b.png"), "the stored answer has the same key")
+        XCTAssertNil(HermesMedia.learn(streamed: "MEDIA:/a.png", finished: "![image](data:image/svg+xml;base64,PHN2Zz4=)"), "images only")
+        XCTAssertNil(HermesMedia.learn(streamed: "MEDIA:/a.bmp", finished: "![image](data:image/bmp;base64,Qk0=)"), "no chat shows BMP")
         // A run whose output came inlined: the line shows the image, the turn hands it to the cache.
         var turn = HermesTurn()
         _ = turn.event("message.delta", ["delta": "Chart: MEDIA:/tmp/c.png"])
         let line = try XCTUnwrap(turn.event("run.completed", ["output": "Chart: ![image](\(a))"]).first)
         XCTAssertTrue(line.contains(a))
-        XCTAssertEqual(turn.learned.map(\.path), ["/tmp/c.png"])
-        // Per session, on disk; the history gets them back, message by message.
+        XCTAssertEqual(turn.learned?.images.map(\.path), ["/tmp/c.png"])
+        // Per session and answer, on disk: Hermes overwrites /shot.png daily; only monday's answer came inlined.
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("hermes-media-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
-        HermesMedia.remember("s1", [("/shot.png", a)], in: dir)
-        HermesMedia.remember("s1", [("/shot.png", b)], in: dir)
-        HermesMedia.remember("s2", [("/other.png", b)], in: dir)
+        let monday = try XCTUnwrap(HermesMedia.learn(streamed: "Monday: MEDIA:/shot.png", finished: "Monday: ![image](\(a))"))
+        HermesMedia.remember("s1", key: monday.key, monday.images, in: dir)
+        let twice = try XCTUnwrap(HermesMedia.learn(streamed: "Twice: MEDIA:/shot.png MEDIA:/shot.png", finished: "Twice: ![image](\(a)) ![image](\(b))"))
+        HermesMedia.remember("s1", key: twice.key, twice.images, in: dir)
+        HermesMedia.remember("s2", key: HermesMedia.key("Other"), [("/other.png", b)], in: dir)
         let kept = HermesMedia.remembered("s1", in: dir)
-        XCTAssertEqual(kept["/shot.png"], [a, b])
-        XCTAssertNil(kept["/other.png"], "per session")
-        let h = decode(HermesRules.history(["messages": [["role": "user", "content": "MEDIA:/shot.png"],
-                                                         ["role": "assistant", "content": "Look: MEDIA:/shot.png"],
-                                                         ["role": "assistant", "content": "Again `MEDIA:/shot.png` and MEDIA:/gone.png"]]], images: kept))
-        XCTAssertEqual(h.map { $0["text"] as? String }, ["MEDIA:/shot.png", "Look: ![image](\(a))", "Again ![image](\(b)) and MEDIA:/gone.png"],
-                       "a user's line stays; each answer gets its own image; unknown paths stay")
+        XCTAssertEqual(kept.count, 2, "per session, per answer")
+        let h = decode(HermesRules.history(["messages": [["role": "user", "content": "Monday: MEDIA:/shot.png"],
+                                                         ["role": "assistant", "content": "Monday: MEDIA:/shot.png"],
+                                                         ["role": "assistant", "content": "Tuesday: MEDIA:/shot.png"],
+                                                         ["role": "assistant", "content": "Twice: MEDIA:/shot.png `MEDIA:/shot.png`"]]], images: kept))
+        XCTAssertEqual(h.map { $0["text"] as? String }, ["Monday: MEDIA:/shot.png", "Monday: ![image](\(a))", "Tuesday: MEDIA:/shot.png",
+                                                         "Twice: ![image](\(a)) ![image](\(b))"],
+                       "a user's line stays; tuesday never gets monday's image; in order within an answer")
+        XCTAssertEqual(HermesMedia.inline("Monday: MEDIA:/shot.png MEDIA:/shot.png", kept), "Monday: ![image](\(a)) MEDIA:/shot.png", "past its images: the note")
     }
 
     func testTheImageCacheKeepsToItsSize() {
@@ -292,7 +298,7 @@ final class HermesRulesTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: dir) }
         let big = "data:image/png;base64," + String(repeating: "A", count: 5 << 20)
         for n in 0..<14 {
-            HermesMedia.remember("s\(n)", [("/p.png", big)], in: dir)
+            HermesMedia.remember("s\(n)", key: "k", [("/p.png", big)], in: dir)
             Thread.sleep(forTimeInterval: 0.01)
         }
         let total = ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey])) ?? [])

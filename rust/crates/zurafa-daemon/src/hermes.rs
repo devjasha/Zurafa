@@ -803,10 +803,10 @@ fn stream(s: &Shared, chat: &str, input: &Value) -> Result<(), String> {
             }
             let lines = turn.event(&mut st, &name, &v);
             st.live(chat).lines.extend(lines);
-            if !turn.learned.is_empty() {
+            if let Some((key, learned)) = turn.learned.take() {
                 let dir = media_dir(&st);
                 drop(st);
-                remember(&dir, &session, &std::mem::take(&mut turn.learned));
+                remember(&dir, &session, &key, &learned);
             }
             ended |= name.starts_with("run.");
         }
@@ -842,8 +842,8 @@ struct Turn {
     text: String,
     tools: HashMap<String, String>,
     last_tool: Option<String>,
-    /// MEDIA: paths and the images Hermes inlined for them in this answer, for the session's image cache.
-    learned: Vec<(String, String)>,
+    /// This answer's key and the images Hermes inlined for its MEDIA: paths, for the session's image cache.
+    learned: Option<(String, Vec<(String, String)>)>,
 }
 
 impl Turn {
@@ -1000,8 +1000,9 @@ fn preview(v: &Value, keys: &[&str]) -> String {
 }
 
 /// The images Hermes sent: its history names only the MEDIA: paths on its machine, which nobody here may read, while a
-/// finished answer came with them inlined (`assistant.completed`). Kept per session beside hermes.json (0700/0600),
-/// at most `MEDIA_CAP` bytes in all, the least recently used sessions going first.
+/// finished answer came with them inlined (`assistant.completed`). Kept per session beside hermes.json (0700/0600) and
+/// per answer, known by its text (`answer_key`): a path Hermes reuses (a screenshot it overwrites daily) can't show
+/// another answer's image. At most `MEDIA_CAP` bytes in all, the least recently used sessions going first.
 const MEDIA_CAP: u64 = 64 << 20;
 
 fn media_dir(st: &State) -> PathBuf {
@@ -1056,9 +1057,34 @@ fn data_images(text: &str) -> Vec<String> {
     text.match_indices("](data:image/").filter_map(|(i, _)| text[i + 2..].split_once(')').map(|(u, _)| u.to_owned())).collect()
 }
 
-/// The paths Hermes inlined, each with its image: the tags of the streamed text that the finished one no longer has,
-/// in order, against its data images. Nothing when they don't add up.
-fn learn(streamed: &str, finished: &str) -> Vec<(String, String)> {
+/// An answer's key: its text without images or MEDIA: tags, whitespace collapsed, hashed. The finished answer (images
+/// inlined) and its stored copy in the history (bare tags) come out the same.
+fn answer_key(text: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut bare = String::new();
+    let mut at = 0;
+    // Inlined images, `![…](data:image/…)`.
+    for (i, _) in text.match_indices("](data:image/") {
+        let Some(open) = text[at..i].rfind("![").map(|o| at + o) else { continue };
+        let Some(close) = text[i..].find(')').map(|c| i + c + 1) else { continue };
+        bare.push_str(&text[at..open]);
+        at = close;
+    }
+    bare.push_str(&text[at..]);
+    let mut plain = String::new();
+    let mut at = 0;
+    for (start, end, _) in media_tags(&bare) {
+        plain.push_str(&bare[at..start]);
+        at = end;
+    }
+    plain.push_str(&bare[at..]);
+    let h = Sha256::digest(plain.split_whitespace().collect::<Vec<_>>().join(" ").as_bytes());
+    h[..12].iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The answer's key and the paths Hermes inlined in it, each with its image: the tags of the streamed text that the
+/// finished one no longer has, in order, against its data images. None when they don't add up.
+fn learn(streamed: &str, finished: &str) -> Option<(String, Vec<(String, String)>)> {
     let mut left: Vec<String> = media_tags(finished).into_iter().map(|t| t.2).collect();
     let resolved: Vec<String> = media_tags(streamed)
         .into_iter()
@@ -1072,42 +1098,54 @@ fn learn(streamed: &str, finished: &str) -> Vec<(String, String)> {
         })
         .collect();
     let urls = data_images(finished);
-    if resolved.len() != urls.len() {
-        return vec![];
+    if resolved.is_empty() || resolved.len() != urls.len() {
+        return None;
     }
-    // The types Hermes inlines (api_server._MEDIA_MIME), base64, at most its 5 MB.
+    // The types the chats show (Hermes also inlines BMP, which none of them shows), base64, at most Hermes' 5 MB.
     let ok = |u: &str| {
-        ["png", "jpeg", "gif", "webp", "bmp"].iter().any(|t| u.starts_with(&format!("data:image/{t};base64,")))
+        ["png", "jpeg", "gif", "webp"].iter().any(|t| u.starts_with(&format!("data:image/{t};base64,")))
             && u.len() <= (5 << 20) / 3 * 4 + 200
             && !u.contains(|c: char| c.is_whitespace() || c == '"' || c == '<')
     };
-    resolved.into_iter().zip(urls).filter(|(_, u)| ok(u)).collect()
+    let pairs: Vec<(String, String)> = resolved.into_iter().zip(urls).filter(|(_, u)| ok(u)).collect();
+    (!pairs.is_empty()).then(|| (answer_key(finished), pairs))
 }
 
-/// A session's kept images by path, in the order they came.
-fn remembered(dir: &Path, session: &str) -> HashMap<String, Vec<String>> {
-    let file = media_file(dir, session);
-    let v: Value = fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
+/// A session's kept images: by answer key, then by path in the order they came in that answer.
+type Kept = HashMap<String, HashMap<String, Vec<String>>>;
+
+fn remembered(dir: &Path, session: &str) -> Kept {
+    let v: Value = fs::read(media_file(dir, session)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
     if v["session"] != session {
-        return HashMap::new();
+        return Kept::new();
     }
-    serde_json::from_value(v["images"].clone()).unwrap_or_default()
+    v["answers"].as_array().into_iter().flatten()
+        .filter_map(|a| Some((a["key"].as_str()?.to_owned(), serde_json::from_value(a["images"].clone()).ok()?)))
+        .collect()
 }
 
-/// Keeps `learned` for `session`; a failure only loses the images after a reload.
-fn remember(dir: &Path, session: &str, learned: &[(String, String)]) {
-    let mut images = remembered(dir, session);
+/// Keeps one answer's images for `session`; a failure only loses them after a reload.
+fn remember(dir: &Path, session: &str, key: &str, learned: &[(String, String)]) {
+    let v: Value = fs::read(media_file(dir, session)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
+    let mut answers: Vec<Value> = if v["session"] == session { v["answers"].as_array().cloned().unwrap_or_default() } else { vec![] };
+    let mut images: HashMap<String, Vec<String>> = HashMap::new();
     for (path, url) in learned {
-        let list = images.entry(path.clone()).or_default();
-        list.push(url.clone());
-        // shortcut: 20 images per path, the oldest of a path Hermes reuses more often goes; enough for one chat.
-        if list.len() > 20 {
-            list.remove(0);
-        }
+        images.entry(path.clone()).or_default().push(url.clone());
     }
-    let body = serde_json::to_vec(&json!({"session": session, "images": images})).unwrap();
+    answers.retain(|a| a["key"] != key);
+    answers.push(json!({"key": key, "images": images}));
+    // shortcut: the last 200 answers with images per session; older ones show their note again.
+    let drop = answers.len().saturating_sub(200);
+    answers.drain(..drop);
+    let body = serde_json::to_vec(&json!({"session": session, "answers": answers})).unwrap();
     if body.len() as u64 > MEDIA_CAP || fs::DirBuilder::new().recursive(true).mode(0o700).create(dir).is_err() {
         return;
+    }
+    // A folder that was there before keeps its mode otherwise.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
     }
     let file = media_file(dir, session);
     let tmp = file.with_extension("json.tmp");
@@ -1132,37 +1170,36 @@ fn remember(dir: &Path, session: &str, learned: &[(String, String)]) {
     }
 }
 
-/// `text` with each MEDIA: tag whose image was kept shown as that image: the n-th time a path comes in the session's
-/// history, the n-th image that came for it (the last one past that). Other tags stay as they are.
-fn inline(text: &str, images: &HashMap<String, Vec<String>>, seen: &mut HashMap<String, usize>) -> String {
-    if images.is_empty() {
-        return text.to_owned();
-    }
+/// A stored answer with each MEDIA: tag whose image this answer came with shown as that image: the n-th time a path
+/// comes in it, the n-th image it had for that path. Any other tag stays, and shows as the note, never an old image.
+fn inline(text: &str, kept: &Kept) -> String {
+    let Some(images) = (!kept.is_empty()).then(|| kept.get(&answer_key(text))).flatten() else { return text.to_owned() };
+    let mut seen: HashMap<&str, usize> = HashMap::new();
     let mut out = String::new();
     let mut at = 0;
-    for (start, end, path) in media_tags(text) {
-        let Some(list) = images.get(&path).filter(|l| !l.is_empty()) else { continue };
-        let n = seen.entry(path).or_insert(0);
-        out.push_str(&text[at..start]);
-        out.push_str(&format!("![image]({})", list[(*n).min(list.len() - 1)]));
+    let tags = media_tags(text);
+    for (start, end, path) in &tags {
+        let n = seen.entry(path.as_str()).or_insert(0);
+        let Some(url) = images.get(path).and_then(|l| l.get(*n)) else { continue };
         *n += 1;
-        at = end;
+        out.push_str(&text[at..*start]);
+        out.push_str(&format!("![image]({url})"));
+        at = *end;
     }
     out.push_str(&text[at..]);
     out
 }
 
 /// A session's stored messages as chat lines.
-fn history_lines(st: &mut State, h: &Value, images: &HashMap<String, Vec<String>>) -> Vec<String> {
+fn history_lines(st: &mut State, h: &Value, images: &Kept) -> Vec<String> {
     let messages = h.as_array().or(h["messages"].as_array()).or(h["data"].as_array()).cloned().unwrap_or_default();
     let mut tools = HashMap::new();
-    let mut seen = HashMap::new();
     let mut out = vec![];
     for m in &messages {
         match m["role"].as_str().unwrap_or("") {
             "user" => out.push(json!({"kind":"user","id":st.id(),"text":text(m)}).to_string()),
             "assistant" => {
-                let t = inline(&text(m), images, &mut seen);
+                let t = inline(&text(m), images);
                 let line = answer(st.id(), &t);
                 if line["text"].as_str().is_some_and(|t| !t.trim().is_empty()) {
                     out.push(line.to_string());
@@ -1612,7 +1649,7 @@ s.serve_forever()
         assert_eq!(answer("4".into(), "plain  ")["text"], "plain  ", "without a comment the text stays as it came");
         let s = temp("zui");
         let mut st = s.lock().unwrap();
-        let h = history_lines(&mut st, &json!({"messages":[{"role":"user","content":"x <!-- zurafa: {\"replies\":[\"y\"]} -->"},{"role":"assistant","content":"<!-- zurafa: {\"replies\":[\"y\"]} -->"}]}), &HashMap::new());
+        let h = history_lines(&mut st, &json!({"messages":[{"role":"user","content":"x <!-- zurafa: {\"replies\":[\"y\"]} -->"},{"role":"assistant","content":"<!-- zurafa: {\"replies\":[\"y\"]} -->"}]}), &Kept::new());
         assert_eq!(h.len(), 1, "an answer that is only a comment is no line");
         assert!(serde_json::from_str::<Value>(&h[0]).unwrap().get("replies").is_none(), "a user's pasted comment counts for nothing");
     }
@@ -1652,24 +1689,30 @@ s.serve_forever()
         assert!(media_tags("MEDIA: `open").is_empty() && media_tags("MEDIA:").is_empty());
         let (a, b) = ("data:image/png;base64,QUFB", "data:image/png;base64,QkJC");
         // /big.png stayed a tag (too large for Hermes to inline): the rest line up.
-        assert_eq!(learn("MEDIA:/a.png MEDIA:/big.png MEDIA:/b.png", &format!("![image]({a}) MEDIA:/big.png ![image]({b})")),
-            vec![("/a.png".to_owned(), a.to_owned()), ("/b.png".to_owned(), b.to_owned())]);
-        assert!(learn("MEDIA:/a.png", "no image").is_empty());
-        assert!(learn("MEDIA:/a.png", "![image](data:image/svg+xml;base64,PHN2Zz4=)").is_empty(), "images only");
+        let finished = format!("Look ![image]({a}) MEDIA:/big.png ![image]({b})");
+        let (key, pairs) = learn("Look MEDIA:/a.png MEDIA:/big.png  MEDIA:/b.png", &finished).unwrap();
+        assert_eq!(pairs, vec![("/a.png".to_owned(), a.to_owned()), ("/b.png".to_owned(), b.to_owned())]);
+        assert_eq!(key, answer_key("Look MEDIA:/a.png\nMEDIA:/big.png MEDIA:/b.png"), "the stored answer has the same key");
+        assert!(learn("MEDIA:/a.png", "no image").is_none());
+        assert!(learn("MEDIA:/a.png", "![image](data:image/svg+xml;base64,PHN2Zz4=)").is_none(), "images only");
+        assert!(learn("MEDIA:/a.bmp", "![image](data:image/bmp;base64,Qk0=)").is_none(), "no chat shows BMP");
         let dir = std::env::temp_dir().join(format!("zurafa-hermes-mediatags-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        remember(&dir, "s1", &[("/shot.png".into(), a.into())]);
-        remember(&dir, "s1", &[("/shot.png".into(), b.into())]);
-        remember(&dir, "s2", &[("/other.png".into(), b.into())]);
+        // Hermes overwrites /shot.png every day: monday's answer came inlined, tuesday's didn't (another client).
+        let monday = format!("Monday: ![image]({a})");
+        let (k1, p1) = learn("Monday: MEDIA:/shot.png", &monday).unwrap();
+        remember(&dir, "s1", &k1, &p1);
+        let (k2, p2) = learn("Twice: MEDIA:/shot.png MEDIA:/shot.png", &format!("Twice: ![image]({a}) ![image]({b})")).unwrap();
+        remember(&dir, "s1", &k2, &p2);
+        remember(&dir, "s2", &answer_key("Other"), &[("/other.png".into(), b.into())]);
         let kept = remembered(&dir, "s1");
-        assert_eq!(kept["/shot.png"], vec![a.to_owned(), b.to_owned()]);
-        assert!(!kept.contains_key("/other.png"), "per session");
-        let mut seen = HashMap::new();
-        let first = inline("Look: MEDIA:/shot.png", &kept, &mut seen);
-        let second = inline("Again `MEDIA:/shot.png` and MEDIA:/gone.png", &kept, &mut seen);
-        assert_eq!(first, format!("Look: ![image]({a})"), "the first message gets the first image");
-        assert_eq!(second, format!("Again ![image]({b}) and MEDIA:/gone.png"), "the next one the next; unknown paths stay");
-        assert_eq!(history_lines(&mut temp("inl").lock().unwrap(), &json!([{"role":"user","content":"MEDIA:/shot.png"}]), &kept).len(), 1);
+        assert_eq!(kept.len(), 2, "per session, per answer");
+        assert_eq!(inline("Monday: MEDIA:/shot.png", &kept), format!("Monday: ![image]({a})"));
+        assert_eq!(inline("Tuesday: MEDIA:/shot.png", &kept), "Tuesday: MEDIA:/shot.png", "another answer never gets monday's image");
+        assert_eq!(inline("Twice: MEDIA:/shot.png `MEDIA:/shot.png`", &kept), format!("Twice: ![image]({a}) ![image]({b})"), "in order within the answer");
+        assert_eq!(inline("Monday: MEDIA:/shot.png MEDIA:/shot.png", &kept), format!("Monday: ![image]({a}) MEDIA:/shot.png"), "past the images it had: the note, not the last image");
+        assert_eq!(inline("Sunday: MEDIA:/shot.png", &kept), "Sunday: MEDIA:/shot.png", "another text is another answer");
+        assert_eq!(history_lines(&mut temp("inl").lock().unwrap(), &json!([{"role":"user","content":"Monday: MEDIA:/shot.png"}]), &kept)[0].contains("data:"), false, "a user's line stays");
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1679,7 +1722,7 @@ s.serve_forever()
         let _ = fs::remove_dir_all(&dir);
         let big = format!("data:image/png;base64,{}", "A".repeat(5 << 20));
         for n in 0..14 {
-            remember(&dir, &format!("s{n}"), &[("/p.png".into(), big.clone())]);
+            remember(&dir, &format!("s{n}"), "k", &[("/p.png".into(), big.clone())]);
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         let total: u64 = fs::read_dir(&dir).unwrap().flatten().map(|e| e.metadata().unwrap().len()).sum();

@@ -164,7 +164,8 @@ struct HermesScreen: View {
         }
         .defaultScrollAnchor(.bottom)
         .scrollDismissesKeyboard(.interactively)
-        .safeAreaInset(edge: .top) {
+        // A bar, not a bare inset: messages scrolling under the pill fade out (iOS 26's scroll edge) instead of showing through it.
+        .modifier(TopBar {
             VStack(spacing: 6) {
                 HermesTaskPill { tasksOpen = true }
                 // With a Mac the start screen, where these ask, isn't shown: ⓘ asks instead.
@@ -183,7 +184,7 @@ struct HermesScreen: View {
                 }
             }
             .padding(.top, 4)
-        }
+        })
         .safeAreaInset(edge: .bottom) {
             VStack(alignment: .leading, spacing: 6) {
                 if let problem { Text(problem).font(.footnote).foregroundStyle(.red).padding(.horizontal, 10) }
@@ -366,5 +367,13 @@ private struct EventSheet: UIViewControllerRepresentable {
         let done: () -> Void
         init(_ done: @escaping () -> Void) { self.done = done }
         func eventEditViewController(_: EKEventEditViewController, didCompleteWith _: EKEventEditViewAction) { done() }
+    }
+}
+
+/// `bar` on top of a scroll view: a safe-area bar with the system's scroll edge on iOS 26, a plain inset before.
+private struct TopBar<Bar: View>: ViewModifier {
+    @ViewBuilder let bar: () -> Bar
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) { content.safeAreaBar(edge: .top, content: bar) } else { content.safeAreaInset(edge: .top, content: bar) }
     }
 }

@@ -295,9 +295,9 @@ enum HermesKeychain {
             logs[chat, default: [HermesRules.mode]] += turn.event(name, v)
             end = end ?? (name.hasPrefix("run.") ? HermesRules.runEnd(v) : nil)
         }
-        if !turn.learned.isEmpty {
-            HermesMedia.remember(chat, turn.learned)
-            turn.learned = []
+        if let learned = turn.learned {
+            HermesMedia.remember(chat, key: learned.key, learned.images)
+            turn.learned = nil
         }
         live[run] = turn
         return end
@@ -743,7 +743,8 @@ enum HermesKeychain {
                 ["role": "tool", "tool_call_id": "c1", "content": "ok"],
                 ["role": "assistant", "content": "Hier deine Woche:\n\nMEDIA:/home/hermes/.hermes/shots/steps.png\n\nDonnerstag war dein bester Tag. Den von gestern habe ich nicht mehr: MEDIA:/home/hermes/.hermes/shots/alt.png"],
             ]]
-            let kept = ["/home/hermes/.hermes/shots/steps.png": ["data:image/png;base64," + chart.base64EncodedString()]]
+            let answer = (stored["messages"] as! [[String: Any]]).last!["content"] as! String
+            let kept = [HermesMedia.key(answer): ["/home/hermes/.hermes/shots/steps.png": ["data:image/png;base64," + chart.base64EncodedString()]]]
             logs["s-rain"] = [HermesRules.mode] + HermesRules.history(stored, images: kept)
         }
         if mode == "images" {

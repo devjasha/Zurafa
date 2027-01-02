@@ -123,17 +123,16 @@ enum HermesRules {
     }
 
     /// A session's stored messages (`GET /api/sessions/{id}/messages`) as chat lines.
-    static func history(_ reply: Any, images: [String: [String]] = [:]) -> [String] {
+    static func history(_ reply: Any, images: [String: [String: [String]]] = [:]) -> [String] {
         let object = reply as? [String: Any]
         let messages = reply as? [[String: Any]] ?? object?["messages"] as? [[String: Any]] ?? object?["data"] as? [[String: Any]] ?? []
         var tools: [String: String] = [:]
-        var seen: [String: Int] = [:]
         var out: [String] = []
         for m in messages {
             switch m["role"] as? String {
             case "user": out.append(line(["kind": "user", "id": id(), "text": text(m)]))
             case "assistant":
-                let a = answer(HermesMedia.inline(text(m), images, seen: &seen))
+                let a = answer(HermesMedia.inline(text(m), images))
                 if !(a["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { out.append(line(a)) }
                 for call in m["tool_calls"] as? [[String: Any]] ?? [] {
                     let mine = id()
@@ -314,8 +313,8 @@ struct HermesTurn {
     private var lastTool: String?
     /// A `run.*` event came: the answer finished, failed or was cancelled.
     private(set) var ended = false
-    /// MEDIA: paths and the images Hermes inlined for them, for the session's image cache (`HermesMedia`).
-    var learned: [(path: String, url: String)] = []
+    /// This answer's key and the images Hermes inlined for its MEDIA: paths, for the session's image cache (`HermesMedia`).
+    var learned: (key: String, images: [(path: String, url: String)])?
 
     mutating func event(_ name: String, _ v: [String: Any]) -> [String] {
         // run.started and run.queued say it goes on.
@@ -402,7 +401,8 @@ struct HermesSSE {
 }
 
 /// The images Hermes sent: a session's history names only the MEDIA: paths on its machine, which nobody here may read,
-/// while a finished answer may have come with them inlined. Kept per session like the chat cache (Caches, file protection
+/// while a finished answer may have come with them inlined. Kept per session and per answer (`key`: a path Hermes reuses
+/// can't show another answer's image) like the chat cache (Caches, file protection
 /// until first unlock), at most `cap` bytes in all, the least recently written sessions going first. The daemon keeps its
 /// own the same way (hermes.rs `remember`).
 enum HermesMedia {
@@ -441,9 +441,29 @@ enum HermesMedia {
         return out
     }
 
-    /// The paths Hermes inlined, each with its image: the streamed text's tags the finished one no longer has, in order,
-    /// against its data images. Nothing when they don't add up; only the types Hermes inlines, base64, at most 5 MB.
-    static func learn(streamed: String, finished: String) -> [(path: String, url: String)] {
+    /// An answer's key: its text without images or MEDIA: tags, whitespace collapsed, hashed (as the daemon's
+    /// `answer_key`). The finished answer (images inlined) and its stored copy (bare tags) come out the same.
+    static func key(_ text: String) -> String {
+        var bare = text
+        while let img = bare.range(of: "](data:image/"), let open = bare[..<img.lowerBound].range(of: "![", options: .backwards),
+              let close = bare[img.upperBound...].firstIndex(of: ")") {
+            bare.removeSubrange(open.lowerBound...close)
+        }
+        var plain = ""
+        var at = bare.startIndex
+        for t in tags(bare) {
+            plain += bare[at..<t.range.lowerBound]
+            at = t.range.upperBound
+        }
+        plain += bare[at...]
+        let words = plain.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return SHA256.hash(data: Data(words.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// The answer's key and the paths Hermes inlined in it, each with its image: the streamed text's tags the finished one
+    /// no longer has, in order, against its data images. Nil when they don't add up; only the types the chats show
+    /// (not BMP), base64, at most 5 MB.
+    static func learn(streamed: String, finished: String) -> (key: String, images: [(path: String, url: String)])? {
         var left = tags(finished).map(\.path)
         let resolved = tags(streamed).map(\.path).filter { p in
             guard let k = left.firstIndex(of: p) else { return true }
@@ -451,25 +471,27 @@ enum HermesMedia {
             return false
         }
         let urls = finished.components(separatedBy: "](data:image/").dropFirst().compactMap { $0.split(separator: ")", maxSplits: 1, omittingEmptySubsequences: false).first.map { "data:image/" + $0 } }
-        guard resolved.count == urls.count else { return [] }
+        guard !resolved.isEmpty, resolved.count == urls.count else { return nil }
         let ok = { (u: String) in
-            ["png", "jpeg", "gif", "webp", "bmp"].contains { u.hasPrefix("data:image/\($0);base64,") } && u.utf8.count <= (5 << 20) / 3 * 4 + 200
+            ["png", "jpeg", "gif", "webp"].contains { u.hasPrefix("data:image/\($0);base64,") } && u.utf8.count <= (5 << 20) / 3 * 4 + 200
                 && !u.contains { $0.isWhitespace || $0 == "\"" || $0 == "<" }
         }
-        return zip(resolved, urls).filter { ok($0.1) }.map { ($0.0, $0.1) }
+        let pairs = zip(resolved, urls).filter { ok($0.1) }.map { (path: $0.0, url: $0.1) }
+        return pairs.isEmpty ? nil : (key(finished), pairs)
     }
 
-    /// `text` with each tag whose image was kept shown as that image: the n-th time a path comes in the session's
-    /// history, the n-th image that came for it (the last one past that). Other tags stay.
-    static func inline(_ text: String, _ images: [String: [String]], seen: inout [String: Int]) -> String {
-        guard !images.isEmpty else { return text }
+    /// A stored answer with each MEDIA: tag whose image this answer came with shown as that image: the n-th time a path
+    /// comes in it, the n-th image it had for that path. Any other tag stays, and shows as the note, never an old image.
+    static func inline(_ text: String, _ kept: [String: [String: [String]]]) -> String {
+        guard !kept.isEmpty, let images = kept[key(text)] else { return text }
+        var seen: [String: Int] = [:]
         var out = ""
         var at = text.startIndex
         for t in tags(text) {
-            guard let list = images[t.path], !list.isEmpty else { continue }
             let n = seen[t.path, default: 0]
-            out += text[at..<t.range.lowerBound] + "![image](\(list[min(n, list.count - 1)]))"
+            guard let list = images[t.path], n < list.count else { continue }
             seen[t.path] = n + 1
+            out += text[at..<t.range.lowerBound] + "![image](\(list[n]))"
             at = t.range.upperBound
         }
         return out + text[at...]
@@ -479,22 +501,25 @@ enum HermesMedia {
         dir.appendingPathComponent(SHA256.hash(data: Data(session.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined() + ".json")
     }
 
-    /// A session's kept images by path, in the order they came.
-    static func remembered(_ session: String, in dir: URL = dir) -> [String: [String]] {
-        guard let data = try? Data(contentsOf: file(session, in: dir)),
-              let v = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], v["session"] as? String == session else { return [:] }
-        return v["images"] as? [String: [String]] ?? [:]
+    /// A session's kept images: by answer key, then by path in the order they came in that answer.
+    static func remembered(_ session: String, in dir: URL = dir) -> [String: [String: [String]]] {
+        Dictionary(answers(session, in: dir).compactMap { a in (a["key"] as? String).map { ($0, a["images"] as? [String: [String]] ?? [:]) } }) { _, new in new }
     }
 
-    /// Keeps `learned` for `session`; a failure only loses the images after a reload.
-    static func remember(_ session: String, _ learned: [(path: String, url: String)], in dir: URL = dir) {
-        var images = remembered(session, in: dir)
-        for (path, url) in learned {
-            images[path, default: []].append(url)
-            // shortcut: 20 images per path, the oldest of a path Hermes reuses more often goes; enough for one chat.
-            if images[path]!.count > 20 { images[path]!.removeFirst() }
-        }
-        guard let body = try? JSONSerialization.data(withJSONObject: ["session": session, "images": images]), body.count <= cap,
+    private static func answers(_ session: String, in dir: URL) -> [[String: Any]] {
+        guard let data = try? Data(contentsOf: file(session, in: dir)),
+              let v = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], v["session"] as? String == session else { return [] }
+        return v["answers"] as? [[String: Any]] ?? []
+    }
+
+    /// Keeps one answer's images for `session`; a failure only loses them after a reload.
+    static func remember(_ session: String, key: String, _ learned: [(path: String, url: String)], in dir: URL = dir) {
+        var images: [String: [String]] = [:]
+        for (path, url) in learned { images[path, default: []].append(url) }
+        var all = answers(session, in: dir).filter { $0["key"] as? String != key } + [["key": key, "images": images]]
+        // shortcut: the last 200 answers with images per session; older ones show their note again.
+        all = Array(all.suffix(200))
+        guard let body = try? JSONSerialization.data(withJSONObject: ["session": session, "answers": all]), body.count <= cap,
               (try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)) != nil else { return }
         let mine = file(session, in: dir)
         guard (try? body.write(to: mine, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil else { return }
